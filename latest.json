@@ -1,0 +1,6 @@
+{
+  "version": "1.7.0",
+  "notes": "Surreal is now open source under GPL-3.0, with its code on GitHub.\nCheck for updates needs no access token any more; an old saved token is removed.\nAbout links to the source code.",
+  "zip": "Surreal-1.7.0-portable.zip",
+  "sha256": "723de6c32847cf9376d4bdd6fab9813a6ed204349288d64434a4b9fdf7583041"
+}
