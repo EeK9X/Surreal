@@ -1,10 +1,10 @@
 # Builds fake Unreal Engine game installs, config folders and a fake UE4SS package inside a Wine prefix,
 # so Surreal's detection, apply, Live mode, verification and uninstall can be tested without real games.
 # Usage: python3 make_fixtures.py <WINEPREFIX>
-import os, sys, shutil, struct
+import getpass, os, sys, shutil, struct
 pfx = sys.argv[1]
 c = os.path.join(pfx, "drive_c")
-user = os.path.join(c, "users", os.environ.get("WUSER", "root"))
+user = os.path.join(c, "users", os.environ.get("WUSER", getpass.getuser()))
 local = os.path.join(user, "AppData", "Local")
 games = os.path.join(c, "Games")
 shutil.rmtree(games, ignore_errors=True)

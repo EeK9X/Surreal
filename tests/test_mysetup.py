@@ -1,12 +1,13 @@
 # My setup tests under Wine: save (read only), compare, the three-way switch, byte-for-byte return, "Add to Surreal",
 # mod files untouched, full restore and uninstall turning switched-off lines back on.
 # Usage: python3 tests/test_mysetup.py <wine runner script> <WINEPREFIX> <path to Surreal.exe>
-import os, sys, shutil, subprocess, hashlib
+import getpass, os, sys, shutil, subprocess, hashlib
 
 W, PFX, EXE = sys.argv[1], sys.argv[2], sys.argv[3]
 C = os.path.join(PFX, "drive_c")
+WUSER = getpass.getuser()   # Wine names the profile folder after the Linux user (root here, runner on GitHub)
 APP = os.path.join(C, "surreal-my")
-LOCAL = os.path.join(C, "users", "root", "AppData", "Local")
+LOCAL = os.path.join(C, "users", WUSER, "AppData", "Local")
 fails = 0
 def check(cond, what):
     global fails
