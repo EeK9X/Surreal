@@ -90,6 +90,12 @@ check(open(os.path.join(cfg, "Engine.ini"), "rb").read() == orig, "Game's own re
 check(not os.path.exists(os.path.join(cfg, "Game.ini")) and not os.path.exists(os.path.join(cfg, "Input.ini")), "files Surreal created are removed")
 bk = os.listdir(os.path.join(APP, "Data", "Backups", "manual_c383ce3ae00f"))
 check(len(bk) >= 3, "a backup per apply")
+# two applies within the same second keep two backups (the second used to overwrite the first)
+os.environ["SURREAL_TEST_BACKUP_STAMP"] = "20000101-000000"
+run("--apply", HB, "--profile", "2"); run("--apply", HB, "--profile", "0")
+del os.environ["SURREAL_TEST_BACKUP_STAMP"]
+bk2 = os.listdir(os.path.join(APP, "Data", "Backups", "manual_c383ce3ae00f"))
+check("20000101-000000" in bk2 and "20000101-000000-2" in bk2, "two applies in the same second keep both backups")
 
 # ---- unknown config folder
 o = run("--apply", FF, "--profile", "1")
