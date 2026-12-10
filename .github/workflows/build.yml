@@ -52,7 +52,13 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            mingw-w64 wine wine64 wine32:i386 xvfb imagemagick python3-pip >/dev/null
+            mingw-w64 xvfb imagemagick python3-pip >/dev/null
+          # WineHQ stable, the Wine the tests are written against (Ubuntu's older Wine measures text differently).
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -q -O /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -q -NP /etc/apt/sources.list.d/ "https://dl.winehq.org/wine-builds/ubuntu/dists/$(lsb_release -cs)/winehq-$(lsb_release -cs).sources"
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --install-recommends winehq-stable >/dev/null
           pip install -q --break-system-packages lupa
 
       - name: Build, rule checks and Lua mod test

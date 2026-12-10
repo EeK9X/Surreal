@@ -33,6 +33,7 @@ for theme in ("dark", "light"):
     o = shot("settings-300-" + theme, "--settings", "--size", "1320x860", "--scale", "3", "--theme", theme)
     m = re.search(r"kofi (-?\d+) (-?\d+) (\d+) (\d+) of (\d+)", o)
     check(m is not None and int(m.group(3)) > 100, "About shows the Ko-fi link (%s)" % theme)
+    if m is None or int(m.group(3)) <= 100: print("  shot said: " + o.strip().replace("\n", " | "))
     if m:
         x, w, page = int(m.group(1)), int(m.group(3)), int(m.group(5))
         check(x >= 0 and x + w <= page - 32, "the Ko-fi link fits at 300%% (%s)" % theme)
