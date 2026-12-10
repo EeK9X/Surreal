@@ -1,0 +1,95 @@
+name: Build and test
+
+# Actions minutes rules (app rules, "CI minutes"):
+# - Draft pull requests run the rule checks, the build and the Lua mod test only.
+# - The Wine tests run once the pull request is marked ready, on every push after that, and on request
+#   (Actions > Build and test > Run workflow). A push to main skips them when the merged pull request already passed.
+# - A newer push to a pull request cancels its build that is still running. Markdown-only changes start no build.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-test:
+    name: Build and tests (Wine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rule checks (US English, themed dialogs, no personal paths)
+        run: |
+          git fetch -q --depth=1 origin main || true
+          bash tools/lint.sh
+
+      - name: Decide which tests run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          full=true
+          if [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.draft }}" = true ]; then full=false; fi
+          if [ "${{ github.event_name }}" = push ] && bash tools/tested-on-pr.sh "Build and test" "Wine tests: games, settings, My setup, updates, window"; then full=false; fi
+          echo "FULL_TESTS=$full" >> "$GITHUB_ENV"
+
+      - name: Install tools
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            mingw-w64 wine wine64 wine32:i386 xvfb imagemagick python3-pip >/dev/null
+          pip install -q --break-system-packages lupa
+
+      - name: Build, rule checks and Lua mod test
+        run: bash tests/run_all.sh fast
+
+      - name: "Wine tests: games, settings, My setup, updates, window"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 40
+        run: bash tests/run_all.sh
+
+      - name: Screenshots at 300% (Dark and Light)
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          WINEPREFIX="$PWD/build/wineprefix" xvfb-run -a sh tests/screenshots.sh build/wine.sh "$PWD/build/wineprefix" build/Surreal.exe build/shots >/dev/null
+
+      - name: Package
+        run: sh tools/package.sh
+
+      # Builds must not reveal the build machine (app rules: privacy in builds).
+      - name: Check the build for build paths
+        run: |
+          if strings -a -el build/Surreal.exe | cat - <(strings -a build/Surreal.exe) | grep -F -e "$GITHUB_WORKSPACE" -e "/home/runner" -q; then
+            echo "::error::Surreal.exe contains a build path"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always() && env.FULL_TESTS == 'true'
+        with:
+          name: Surreal-screenshots
+          path: build/shots/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Surreal-portable
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,38 @@
+Third-party software used by Surreal
+
+UE4SS (RE-UE4SS) v4.0.0
+  https://github.com/UE4SS-RE/RE-UE4SS
+  MIT License, Copyright (c) the UE4SS team.
+  Not included in this download. Surreal downloads the official release from GitHub only when you turn on
+  the in-game check for a game, and copies it into that game's folder. Surreal removes it when you turn the
+  check off, restore the game, or uninstall Surreal.
+
+PresentMon v2.6.0
+  https://github.com/GameTechDev/PresentMon
+  MIT License, Copyright (C) 2017-2024 Intel Corporation.
+  Not included in this download. Surreal downloads the official console build from GitHub the first time you run a
+  stutter check, checks its SHA-256 against the official file, and keeps it in Surreal's Data folder.
+
+SCSKiller
+  A separate app by BlueHeisenberg. Not included. Surreal opens its releases page and runs it if you install it.
+
+Ishimura Patch (Dead Space, by lukeman3000)
+  A separate community mod whose license doesn't allow redistribution. Not included. Surreal links to its official
+  page, reads its log and edits only the lines of its ishimurapatch.ini that you choose, putting them back on Restore.
+
+REFramework (by praydog)
+  A separate community mod framework for RE Engine games. Not included. Surreal checks whether it is installed and
+  links to its official releases page.
+
+Universal Unreal Engine Unlocker (UUU)
+  A separate paid app by Otis_Inf. Not included. Surreal finds it if you have it and prepares commands for it.
+
+Ideas, not code
+  Some fixes follow published findings: Digital Foundry (Star Wars Jedi: Survivor's interpolated rendering and
+  DLSS Ray Reconstruction), the Ishimura Patch by lukeman3000 (graphics memory residency waits, frame-time hitch
+  counting) and the 21 Sacraments Patch by bigbullet3 (ray-tracing build budget). Surreal reimplements them as
+  engine settings and contains none of their code. The Unity options use the launch options and boot.config keys
+  in Unity's documentation; the Frostbite options are user.cfg console lines that the Frostbite community uses.
+
+Inter typeface (used only by the test screenshots, not shipped)
+  SIL Open Font License 1.1.

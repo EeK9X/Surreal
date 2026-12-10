@@ -1,0 +1,144 @@
+// Surreal: application state shared by the window code (app.cpp) and the screens (views.cpp).
+#pragma once
+#include "surreal.h"
+#include "ui.h"
+
+enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_COUNT };   // drawn in tab_order (views.cpp); numbers kept for --tab
+enum BtnKind { K_PRIMARY, K_SECONDARY, K_GHOST, K_DANGER };
+enum GameStatus { GS_NONE, GS_APPLIED, GS_VERIFIED, GS_WARN };
+
+struct Dialog {
+    wstr title, body;
+    std::vector<wstr> buttons;      // left to right
+    int primary = -1, danger = -1;
+    int ghost = -1;                 // drawn as a quiet button on the far left
+    int link = -1;                  // drawn as a text link under the body
+    bool cancelable = false;        // progress: shows Cancel
+    std::function<void(int)> done;  // index of the button, -1 for Esc
+    bool progress = false;
+    double frac = -1;               // <0: indeterminate
+    wstr detail;
+};
+
+static const float GRIP = 16;       // size of the bottom-right resize grip, in design units
+#define KOFI_TEXT L"Support me on Ko-fi: ko-fi.com/eek9x"
+#define KOFI_URL L"https://ko-fi.com/eek9x"
+
+struct AppState {
+    HWND hwnd = nullptr;
+    float scale = 1;                // pixels per design unit: dpi * zoom
+    float dpi = 1;                  // the monitor's Windows scale (1 = 100%)
+    float zoom = 1;                 // size of the whole UI: the text size when Surreal opens, then follows the window's width
+    int text_size = 100;            // Settings > Text size, in percent (100, 125, 150, 175)
+    bool shot = false;              // rendering to a PNG (no native controls)
+    std::vector<Game> games;
+    std::vector<int> status;        // GameStatus per game
+    int sel = -1;
+    Selection s;
+    Caps caps;
+    Report report;
+    std::vector<Entry> entries;
+    wstr entry_errors;
+    // what the last Apply put in the game, to show what's changed
+    std::map<str, int> applied_picks;
+    bool applied_ever = false, applied_live = false, applied_lock = true, applied_dp = true, applied_console = false;
+    wstr applied_custom;
+    unsigned long long applied_when = 0;
+    int tab = TAB_OVERVIEW;
+    bool settings_open = false;
+    bool scanning = false;
+    wstr scan_text;
+    float body_scroll = 0, body_max = 0, side_scroll = 0, side_max = 0;
+    wstr search;
+    std::unique_ptr<Dialog> dlg;
+    wstr toast; ULONGLONG toast_until = 0; int toast_kind = 0;
+    wstr tip; float tip_x = 0, tip_y = 0;   // tooltip under the mouse this frame
+    wstr tip_shown; ULONGLONG tip_since = 0; // the tooltip text being timed: shows after 500 ms, hides after 8 s
+    bool show_tech = false;
+    bool running = false;
+    unsigned long long watch_since = 0;
+    wstr theme_pref = L"dark";
+    // native text boxes (hidden when not on screen)
+    HWND ed_search = nullptr, ed_custom = nullptr, ed_args = nullptr;
+    R r_kofi;                       // where About drew the Ko-fi link this frame (tests check it fits)
+    bool update_checking = false;   // a check is running
+    wstr update_status;             // last check's result, shown under About
+    R r_search, r_custom, r_args;   // where the screens want them this frame (empty: hide)
+    bool busy = false;              // a background job is running
+    // stutter check
+    std::vector<Run> runs;          // for the selected game, oldest first
+    bool measuring = false;
+    wstr measuring_id;              // game being measured
+    ULONGLONG measure_t0 = 0, measure_ms = 0;
+    std::vector<Upscaler> upscalers;
+    // other engines (refreshed with the rest in refresh_derived)
+    Ishimura ish;
+    UnityLog ulog;
+    bool reframework = false;
+    wstr shader_cache;              // RE Engine shader cache in the game folder
+    bool shader_saved = false;      // Surreal holds the previous one
+    wstr proof_result;              // "yes" / "no" / "" from the last proof test (read once per refresh, not per frame)
+    bool ish_switched = false;      // Surreal renamed Ishimura Patch's loader to dinput8.dll
+    // My setup (Unreal games)
+    MySetup my;                     // the saved copy
+    MyState mys;                    // what's in the game's files now
+    std::vector<CmpRow> cmp;        // compared with Surreal's settings (cmp_profile)
+    int cmp_profile = P_RECOMMENDED;
+    Selection my_target;            // Surreal's settings that "Add to Surreal" changes: the kept-aside ones while Game's own or My setup is in use
+    bool my_stash = false;          // my_target is the kept-aside copy
+    int my_now = 0;                 // the user's own lines in the files now (before saving)
+    wstr my_now_files;              // "Engine.ini, Scalability.ini"
+    int cmp_filter = -1;            // CmpKind shown, 4 all, -1 not chosen yet
+    wstr my_prev;                   // when the previous copy was saved (file time text), empty if none
+};
+extern AppState A;
+
+Game* G();
+void select_game(int i);
+void refresh_derived();            // entries, report, pending
+int pending_count();
+bool tweak_changed(const Tweak& t);
+void set_pick(const Tweak& t, int choice);
+void set_profile(int p);
+void discard_changes();
+void do_apply(bool play_after);
+void do_play();
+void show_toast(const wstr& text, int kind = 0);
+void invalidate();
+void show_dialog(const wstr& title, const wstr& body, std::vector<wstr> buttons, int primary, std::function<void(int)> done, int danger = -1);
+void start_scan();
+void add_game_dialog();
+void find_config_by_launching();
+void choose_config_folder();
+void open_settings_backup_choice(bool first_run);
+void uninstall_flow();
+void check_updates_flow();
+void apply_theme_pref();
+void set_text_size(int percent);  // saves it and resizes the window to that size's default at once
+void proof_start();
+void proof_end(int result);    // 0: cancel, 1: looked blurry, 2: looked normal
+void toggle_live(bool on);
+void restore_game_flow();
+void copy_uuu_commands();
+void pick_uuu_client();
+void pick_scskiller();
+void update_status(int i);
+void measure_flow();
+void measure_stop();
+void clear_runs_flow();
+void game_settings_flow();
+void rescan_upscalers();
+void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)
+void ishimura_switch_flow();
+void rebuild_cache_flow();
+wstr play_args(const Game& g);     // start-up options from the applied settings
+void restore_cache_flow();
+bool tab_shown(int tab);          // the tab applies to the selected game's engine
+void mysetup_save_flow();
+void mysetup_switch_flow(int target);   // 0 Game's own, 1 My setup, 2 Surreal's settings
+void mysetup_add(const std::vector<CmpRow>& rows);   // the rows' own values into Surreal's Advanced lines
+void mysetup_remove(const CmpRow& r);
+bool mysetup_added(const CmpRow& r);
+void mysetup_previous_flow();
+
+void draw_app();

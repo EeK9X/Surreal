@@ -1,0 +1,121 @@
+# Surreal
+
+Surreal fixes and upgrades Unreal Engine games (UE4 and UE5) on Windows: shader and traversal stutter, chromatic aberration, vignette, film grain and other lens effects, quality past the game's own menus, and lighting upgrades the game already contains (for example hardware ray-traced Lumen in a game that shipped with software Lumen). It finds your games, writes the settings into the right files, and checks that the game actually uses them.
+
+It also finds Unity, Frostbite (for example Dead Space) and RE Engine games, and accepts any other game through Add game, with the fixes that are real for each engine (see Other engines below).
+
+## Download
+
+Get `Surreal-<version>-portable.zip` from [Releases](https://github.com/EeK9X/Surreal/releases/latest). Each release also has `SHA256SUMS.txt` to check the download.
+
+## Requirements
+
+- Windows 10 or 11 (64-bit)
+- Games from Steam, Epic Games, GOG, the Xbox app, the EA app, or any game folder you pick
+
+## Portable by default
+
+Surreal is portable. Unzip `Surreal-1.6.0-portable.zip` anywhere you can write to (not Program Files) and run `Surreal.exe`. Everything it keeps is in the `Data` folder next to it. Deleting the folder removes Surreal completely.
+
+The one exception is optional: on first run Surreal asks whether to keep a backup of your settings in `%APPDATA%\Surreal Settings` (or a folder you choose). That copy survives deleting the Surreal folder, and a new copy of Surreal offers to restore it. You can change this later under Settings.
+
+## How to use it
+
+1. Pick a game on the left. Steam, Epic Games, GOG, the Xbox app and the EA app are found automatically. Use Add game for anything else: pick the game's program file (.exe).
+2. Choose a profile: Fixes only, Recommended or Max quality. Fine-tune any tab if you want.
+3. Press Apply (or Apply & Play).
+4. Start the game once and close it. Surreal checks what took effect and shows it on the Verify tab.
+
+For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat.
+
+Some games get fixes made just for them, shown first on the Stutter tab under "Fixes for this game". The first is Star Wars Jedi: Survivor's hidden camera and animation stutter fix that Digital Foundry found. It only works inside the running game, so turn on the in-game check (or use UUU).
+
+## My setup
+
+For Unreal Engine games you've already tuned (by hand, or with another tool or mod), the My setup tab keeps your work:
+
+1. Press **Save my setup**. Surreal copies the game's settings files as they are now into `Data\Games`, leaving its own lines out. Nothing in the game changes.
+2. **Compare** lists your lines next to Surreal's settings: different values, lines only you have (kept exactly as you wrote them), lines only Surreal has, and lines that match. "Game decides" means a line isn't set, so the game uses its own value.
+3. **In the game now** switches between three states with one click: **Game's own** (your lines and Surreal's switched off, not deleted), **My setup** (your saved files put back byte for byte, Surreal adds nothing) and **Surreal's settings** (the game's own settings plus Surreal's profile). Run the stutter check in each to compare.
+4. **Add to Surreal** takes one of your lines (or all of them) into Surreal's settings for that game, so they come with Surreal's settings from then on.
+
+Only settings files change, always with a backup first. DLL swaps (such as a newer DLSS), pak mods and game files are never touched. Save again replaces the copy and keeps the previous one, which you can put back. Restore and uninstall turn any lines that Game's own switched off back on.
+
+## Other engines
+
+Each engine keeps its settings differently, so each one gets only the tabs and fixes that work for it. The profile bar has Game's own and Recommended.
+
+- **Unity**: Stutter (use more processor cores for drawing, experimental; graphics mode DirectX 11, 12 or Vulkan) and Input lag (fullscreen mode, open on screen). Surreal writes the game's `boot.config` in its `<Game>_Data` folder; graphics mode and the display options are start-up options, so they only apply when you start the game with Play in Surreal (Advanced shows them to copy into Steam's launch options). Epic Games, EA app and Xbox app games can't take start-up options from Surreal; for Epic and EA, Surreal shows where to add them in that launcher. After the game runs, Verify reads its own log to show which graphics mode and processor cores it actually used.
+- **Frostbite**: frames prepared ahead (preset to 3 for Dead Space only), a frame-rate cap just under your screen's refresh rate, a frame-time graph for testing, motion blur and triple buffering, written as console lines to `user.cfg` next to the game. Newer Frostbite games can ignore that file, so Verify has a proof test: it turns on the game's own frame-rate counter for one start. Tools explains how to turn off Control Flow Guard for one game in Windows Security, which players report reduces stutter in Frostbite games on DirectX 12. Surreal doesn't change Windows settings itself.
+- **Dead Space (2023)**: works with the Ishimura Patch, a separate community fix you install from its own page (Surreal can't include it). When it's installed, the Stutter tab has its memory packing (off in presets on 8 to 12 GB graphics cards, where its author reports crashes) and its frame-rate cap. Tools shows whether it loaded and how many hitches it logged, and can switch it to the loader name the EA app version needs.
+- **RE Engine**: nothing to change in the game's files. Tools has SCSKiller, REFramework (found or not, with its page) and Rebuild shader cache, which moves the game's `shader.cache2` into Surreal's backups so the game builds a fresh one (and can put the old one back).
+- **Any other game**: the stutter check and the upscaler list.
+
+Every line Surreal changes in these files is recorded with what it was before, so Restore and uninstall put the files back exactly. Surreal adds no markers to them.
+
+## Stutter check
+
+Verify > Stutter check measures one minute of play and counts stutters and freezes, with the average frame rate and the slowest 1% of frames. Start the game, press Measure one minute, allow the Windows permission prompt (reading frame timing needs administrator rights), switch to the game within 10 seconds and play somewhere it usually stutters. A chime plays when it's done. Measure the same route with Game's own and with your Surreal settings to see the difference. It uses PresentMon, Intel's free frame-timing tool, downloaded once from GitHub (about 1 MB, checked against the official file) into `Data\Cache`.
+
+## Upscalers
+
+Tools > Upscalers in this game lists the DLSS, FSR, XeSS, Reflex and frame-generation files the game ships, with their versions, and says when the NVIDIA app or AMD's driver can use a newer version. When a game ships DLSS Ray Reconstruction but leaves it off, the Lighting tab offers to turn it on (NVIDIA cards, with DLSS chosen in the game's menu).
+
+Tools has SCSKiller (pre-compiles shaders, a separate free app) and UUU (a separate paid app for games that ignore settings files). Surreal finds and drives them; it doesn't include them.
+
+## Text size and window size
+
+Settings > Appearance > **Text size** (100%, 125%, 150%, 175%) sets the size of all of Surreal's text and its window. Surreal always opens at that size (smaller only if the screen can't fit it), at the place you left it. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Reset window size** puts it back at once.
+
+## Updates
+
+Surreal never checks for updates on its own. Settings > About > **Check for updates** looks for a newer version on the `builds` branch of Surreal's GitHub repository. If there is one, it shows the version and what's new, with **Install update** and **Not now**. Installing downloads the portable zip, checks it against its published SHA-256 checksum, backs up your settings to `Data\settings.pre-update`, replaces Surreal's files and restarts. If anything fails, the current version stays as it was.
+
+Surreal's repository is public, so checking needs no account or sign-in. GitHub allows about 60 checks an hour from one internet connection; past that, Surreal says to try again later.
+
+## Uninstall
+
+Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to keep your settings (copied to the backup folder) or delete everything. Surreal takes its lines out of every game it changed (including Unity's `boot.config`, Frostbite's `user.cfg` and Ishimura Patch's settings, and switches the patch's loader back if Surreal renamed it), unlocks those files, removes the in-game check from games, deletes its own files and removes itself. A shader cache moved by Rebuild shader cache is deleted with Surreal's Data folder; the game has already built a new one. It never deletes the folder you unzipped into unless the folder ends up empty.
+
+## Writes outside its folder
+
+| What | Where | When | Removed by |
+|---|---|---|---|
+| Settings lines between `; >>> Surreal` markers | Each game's `Saved\Config\<Windows\|WindowsNoEditor\|WinGDK>\Engine.ini`, `Game.ini`, `Input.ini`, `DeviceProfiles.ini` | When you press Apply | Restore, Game's own profile, or uninstall |
+| Read-only flag on those files | Same files | Apply with Lock on | Same |
+| Your own lines switched off (`;Surreal-mine-off: ` in front) or your saved copy put back | The same files, plus `Scalability.ini` | Only when you switch in My setup | Switching to My setup, Restore, or uninstall |
+| Changed lines (originals recorded in `Data\Games`) | Unity: `<Game>_Data\boot.config`. Frostbite: `user.cfg` next to the game. Dead Space: `ishimurapatch.ini` | When you press Apply | Restore, Game's own profile, or uninstall |
+| `winmm.dll` renamed to `dinput8.dll` (Ishimura Patch's loader) | Dead Space's game folder | Only when you press Switch to EA app version | Switch back, or uninstall |
+| The game's shader cache, moved | RE Engine game folder to `Data\Backups` | Only when you press Rebuild shader cache | Put the old one back |
+| UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall |
+| PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
+| Settings backup | `%APPDATA%\Surreal Settings` or a chosen folder | Only if you opt in | Uninstall with "delete everything" |
+| Update download, settings copy before an update | `Data\update`, `Data\update.ini`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |
+
+Backups of every game file Surreal changes are kept in `Data\Backups` (the last 15 per game).
+
+## Limits
+
+- A game built without ray tracing can't gain it from outside. Surreal turns on what the game contains and says when something isn't there.
+- Games with anti-cheat get settings-file changes only.
+- Some online games reset edited files. The Verify tab shows when that happens.
+- The stutter check needs a Windows permission prompt each time, and only measures while the game is in front.
+- Frostbite games can't report settings back; the proof test shows whether a game reads `user.cfg`. Unity start-up options only apply when Surreal starts the game. A game update can replace `boot.config` or `user.cfg`; Surreal notices and asks you to apply again.
+
+## Build from source
+
+1. On Linux (or WSL), install MinGW-w64 (`sudo apt install mingw-w64`).
+2. Run `./build.sh`. The result is `build/Surreal.exe`, one file with no runtime DLLs.
+3. `sh tools/package.sh` makes the portable zip and `latest.json` in `dist/`.
+
+Tests run under Wine on Linux: `sh tests/run_all.sh` (needs WineHQ stable, Xvfb and `pip install lupa`). The version is set in one place, `src/version.h`.
+
+## License
+
+Copyright (c) 2026 EeK9X. Licensed under the GNU General Public License v3.0 (GPL-3.0). See [LICENSE.txt](LICENSE.txt). Shared copies and changed versions must stay under GPL-3.0 with their source code.
+
+## Credits
+
+Developed by EeK9X. Support: [ko-fi.com/eek9x](https://ko-fi.com/eek9x).
+
+Third-party tools Surreal downloads or works with (UE4SS, PresentMon, SCSKiller, UUU, Ishimura Patch, REFramework) and the findings it builds on are listed with their licenses in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

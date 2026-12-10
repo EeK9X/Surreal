@@ -1,0 +1,291 @@
+// Surreal: game model, tweak catalog, apply engine, Live mode and external tools.
+#pragma once
+#include "common.h"
+
+// ---------------------------------------------------------------- games
+enum Store { ST_STEAM, ST_EPIC, ST_GOG, ST_XBOX, ST_MANUAL, ST_EA };
+enum Engine { E_UNREAL, E_UNITY, E_FROSTBITE, E_RE, E_OTHER, E_COUNT };
+enum Tri { T_UNKNOWN = -1, T_NO = 0, T_YES = 1 };
+
+struct Game {
+    wstr id;                 // steam:1462040, epic:<AppName>, gog:<id>, xbox:<folder>, manual:<hash>
+    wstr name;
+    int store = ST_MANUAL;
+    wstr install_dir;        // the store's install folder (game root)
+    wstr exe;                // the real (shipping) executable
+    wstr bin_dir;            // folder of exe, with slash (Binaries\Win64\ or WinGDK\)
+    wstr project;            // Unreal project name (folder above Binaries)
+    wstr platform;           // Windows | WindowsNoEditor | WinGDK (Saved\Config subfolder)
+    int ue_major = 0, ue_minor = 0;
+    bool ver_guessed = true;
+    wstr ver_source;         // "build string", "IoStore", "pak", "file version", "guess"
+    wstr anticheat;          // name of the anti-cheat found, empty if none
+    bool exe_readable = true;
+    wstr config_dir;         // ...\Saved\Config\<Platform>\ (empty: unknown yet)
+    bool config_confirmed = false;   // the game itself wrote there (GameUserSettings.ini or Engine.ini present)
+    wstr saved_dir;          // ...\Saved\ (with slash)
+    wstr steam_appid, epic_app, epic_ns, epic_item, gog_id;
+    wstr art_hero, art_capsule;      // local library art, may be empty
+    // Engines other than Unreal (engines.cpp)
+    int engine = E_UNREAL;
+    int eng_ver = 0;                 // Unity: year*100+minor (2022.3 -> 202203, 5.6 -> 506); 0 unknown or no versions
+    wstr eng_text;                   // "2022.3.20f1"
+    wstr data_dir;                   // Unity: <Game>_Data\ (boot.config lives here)
+    bool il2cpp = false;             // Unity: compiled scripts (GameAssembly.dll) rather than Mono
+    int ver() const { return ue_major * 100 + ue_minor; }
+    int ev() const { return engine == E_UNREAL ? ver() : eng_ver; }   // version for catalog guards
+    bool unreal() const { return engine == E_UNREAL; }
+    wstr engine_name() const;        // "Unreal Engine 5.3", "Unity 2022.3.20f1", "Frostbite", "RE Engine", "Other engine"
+    bool ue5() const { return ue_major >= 5; }
+    wstr ver_text() const { return ue_major ? fmt(L"%d.%d", ue_major, ue_minor) : wstr(L"?"); }
+    wstr store_text() const;
+};
+
+int game_group(const Game& g);   // sidebar group: 0 UE5, 1 UE4, 2 Unity, 3 Frostbite, 4 RE Engine, 5 other
+std::vector<Game> scan_games(const std::function<void(const wstr&)>& progress);
+bool game_from_path(const wstr& exe_or_folder, Game& g, wstr& why);   // manual add
+void detect_engine(Game& g);
+void resolve_config(Game& g);
+wstr find_config_written_since(const Game& g, unsigned long long since);   // watches for the game creating its config folder
+wstr detect_anticheat(const wstr& root, const wstr& bin_dir);
+std::vector<wstr> saved_candidates(const Game& g);
+bool game_running(const Game& g);
+wstr launch_game(const Game& g, const wstr& args);   // returns an error text, empty on success
+
+// ---------------------------------------------------------------- tweak catalog
+enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_COUNT };
+enum Need : unsigned { N_RT = 1, N_LUMEN = 2, N_NANITE = 4, N_HWRT_LUMEN = 8, N_NO_LUMEN = 16, N_DX12 = 32,
+                      N_DLSS_RR = 64,      // the game ships DLSS Ray Reconstruction and this PC has an NVIDIA card
+                      N_VRAM12 = 128,      // not preset below 12 GB of graphics memory (shown with a warning)
+                      N_VRAM16 = 256,      // hidden below 16 GB of graphics memory
+                      N_ISHIMURA = 512,    // Dead Space with Ishimura Patch installed
+                      N_NO_ISHIMURA = 1024 };   // hidden when Ishimura Patch is installed (it does the same job)
+enum TFlag : unsigned { F_COSTLY = 1, F_EXPERIMENTAL = 2, F_MENU = 4, F_ULTRAWIDE = 8, F_RISKY = 16,
+                        F_LIVE = 32,       // only takes effect when set in the running game (in-game check or UUU)
+                        F_LAG = 64,        // adds some input lag
+                        F_DLSS = 128,      // needs DLSS chosen in the game's menu
+                        F_ARGS = 256 };    // a launch option: only when the game is started from Surreal
+enum Profile { P_GAME, P_FIXES, P_RECOMMENDED, P_MAX, P_CUSTOM };
+
+struct Choice { const wchar_t* label; const wchar_t* lines; };
+struct Tweak {
+    const char* id;
+    int cat;
+    const wchar_t* group;      // section inside the tab
+    const wchar_t* title;
+    const wchar_t* desc;
+    const wchar_t* tag;        // short caps tag ("RAY TRACING", "UE5", "DX12"), may be null
+    int min_ver, max_ver;      // 0 / 9999 = any
+    unsigned needs, flags;
+    int pre[3];                // choice index for Fixes only, Recommended, Max quality
+    Choice ch[6];              // ch[0] is always the game's own value (no lines)
+    const wchar_t* only = nullptr;   // game-specific: "steam:1774580|project:SwGame|exe:Name.exe" (null: every game)
+    int engine = E_UNREAL;           // the engine the lines are for
+    int count() const { int n = 0; while (n < 6 && ch[n].label) ++n; return n; }
+};
+extern const Tweak TWEAKS[];
+extern const int TWEAK_COUNT;
+const wchar_t* cat_name(int c);
+int tweak_index(const char* id);
+bool tweak_for_game(const Tweak& t, const Game& g);
+
+// Capabilities, learned from Live mode's probe or the game's log
+struct Caps {
+    int rt = T_UNKNOWN;          // the game ships with ray tracing (r.RayTracing project setting)
+    int lumen_gi = T_UNKNOWN;    // uses Lumen global illumination
+    int lumen_refl = T_UNKNOWN;
+    int hw_lumen = T_UNKNOWN;    // already uses hardware Lumen
+    int nanite = T_UNKNOWN;
+    int vsm = T_UNKNOWN;
+    int dfields = T_UNKNOWN;     // mesh distance fields built
+    int readback = T_UNKNOWN;    // the engine can read CVars back (KismetSystemLibrary getters)
+    wstr source;                 // "Live mode, 21 Nov 22:14" or "game log"
+    unsigned long long when = 0;
+};
+
+// Per-game choices, saved in Data\Games\<id>.ini
+struct Selection {
+    int profile = P_RECOMMENDED;
+    std::map<str, int> pick;     // tweak id -> choice
+    wstr custom;                 // Advanced: extra lines (same syntax as the catalog)
+    bool live = false;           // Live mode (UE4SS + Surreal's Lua mod)
+    bool lock_file = true;       // set Engine.ini read-only after writing
+    bool device_profile = true;  // also write CVars into DeviceProfiles.ini (beats the game's device profile)
+    bool console = false;        // unlock the in-game console (Live mode)
+    wstr launch_args;            // extra launch options (-dx11 / -dx12 ...)
+};
+
+struct Availability { bool shown = true, usable = true; wstr why; };
+Availability tweak_available(const Tweak& t, const Game& g, const Caps& c);
+int preset_choice(const Tweak& t, int profile, const Game& g, const Caps& c);
+void load_selection(const Game& g, Selection& s);
+void save_selection(const Game& g, const Selection& s);
+Caps load_caps(const Game& g);
+void save_caps(const Game& g, const Caps& c);
+int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Caps& c);
+int detect_profile(const Selection& s, const Game& g, const Caps& c);   // P_CUSTOM when picks differ from every preset
+bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
+int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
+wstr game_file(const Game& g, const wstr& ext);  // Data\Games\<id><ext>
+void settings_changed();                         // mirrors settings to the optional backup folder (app.cpp)
+
+// ---------------------------------------------------------------- apply engine
+struct Entry {               // one concrete setting
+    wstr file;               // Engine | Game | Input | DeviceProfiles
+    wstr section;            // SystemSettings, /Script/Engine.StreamingSettings, ...
+    wstr key, value;
+    bool cvar = false;       // a console variable (Live mode sets it and reads it back)
+    bool startup = false;    // only read at startup: Live mode verifies but doesn't set it
+    str tweak;               // owning tweak id ("custom" for Advanced lines)
+};
+std::vector<Entry> build_entries(const Game& g, const Selection& s, const Caps& c, wstr* errors = nullptr);
+bool parse_lines(const wstr& lines, const Game& g, const str& tweak, std::vector<Entry>& out, wstr* errors);
+str entries_signature(const Game& g, const Selection& s, const std::vector<Entry>& e);
+
+struct ApplyResult { bool ok = true; wstr summary, error; int count = 0, args = 0; std::vector<wstr> files; };   // args: start-up options (other engines)
+ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c);
+ApplyResult restore_game(const Game& g, bool remove_live);       // removes Surreal's blocks and Live mode
+bool has_surreal_blocks(const Game& g);
+wstr backups_dir(const Game& g);
+std::vector<wstr> list_backups(const Game& g);
+bool restore_backup(const Game& g, const wstr& stamp, wstr& err);
+wstr config_file(const Game& g, const wstr& name);               // <config_dir>\<name>.ini
+bool proof_test(const Game& g, bool on, wstr& err);              // 25% render scale for one start
+bool proof_test_on(const Game& g);
+bool engine_has_tweaks(const Game& g);            // any catalog entry for this engine is shown
+int tab_count_for(const Game& g, int cat);       // visible catalog rows in a category
+
+// My setup (Unreal games): the user's own lines (by hand or from other tools), saved in Data\Games, compared and switched.
+struct MyLine { wstr file, section, key, value; };   // file: Engine | Game | Input | Scalability | DeviceProfiles
+struct MySetup { bool have = false; unsigned long long when = 0; std::vector<wstr> files; std::vector<MyLine> lines; };
+MySetup mysetup_load(const Game& g);
+std::vector<MyLine> mysetup_lines_now(const Game& g);           // the user's lines in the game's files now (Surreal's left out)
+bool mysetup_save(const Game& g, int& count, wstr& err);        // reads only; the previous copy is kept as .mysetup-previous
+struct MyState { bool surreal = false, mine_off = false, matches = false; };
+MyState mysetup_state(const Game& g, const MySetup& m);         // mine_off: "Game defaults" switched the saved lines off
+bool mysetup_use(const Game& g, bool mine, wstr& err);          // mine: the saved copy back; else the saved lines switched off. Run after restore_game.
+bool mysetup_turn_on(const Game& g);
+bool mysetup_put_back_previous(const Game& g, wstr& err);       // swaps the saved copy with the previous one                            // switched-off lines back on (restore, uninstall)
+enum CmpKind { CMP_DIFF, CMP_MINE, CMP_REC, CMP_SAME };
+struct CmpRow { int kind = CMP_SAME; wstr file, section, key, mine, rec, def, title; str tweak; bool cvar = false; };
+std::vector<CmpRow> mysetup_compare(const Game& g, const MySetup& m, const Selection& s, const Caps& c);   // s: Surreal's settings to compare with
+wstr mysetup_custom_line(const CmpRow& r);                      // the row's own value as an Advanced line
+
+// Verification
+enum VStat { V_CONFIRMED, V_OVERRIDDEN, V_ABSENT, V_STARTUP_MISMATCH, V_NOT_CHECKED, V_ALREADY, V_SET_NO_READBACK };
+struct VRow { wstr name, wanted, got; int stat = V_NOT_CHECKED; str tweak; wstr note; };
+struct Report {
+    bool have = false;
+    wstr source;             // "Live mode", "game log", "UUU dump"
+    unsigned long long when = 0;
+    std::vector<VRow> rows;
+    int confirmed = 0, overridden = 0, absent = 0, unchecked = 0;
+    wstr engine;             // as the runtime saw it
+    bool ini_intact = true;  // Surreal's block still in Engine.ini after the game ran
+};
+Report load_report(const Game& g, const std::vector<Entry>& wanted);
+bool ini_block_intact(const Game& g);
+wstr latest_game_log(const Game& g);
+bool caps_from_log(const Game& g, Caps& c);
+
+// ---------------------------------------------------------------- Live mode (UE4SS + Surreal's Lua mod)
+struct LiveState {
+    bool installed = false;      // our mod present
+    bool ue4ss = false;          // a UE4SS install present in the game
+    bool ours = false;           // Surreal installed that UE4SS (and may remove it)
+    wstr ue4ss_version;
+    wstr ue4ss_dir;              // the folder with UE4SS.dll (bin_dir\ue4ss\ or bin_dir)
+    wstr log_problem;            // from UE4SS.log: why it didn't start, if it didn't
+};
+LiveState live_state(const Game& g);
+// Downloads (or reuses) UE4SS, installs it with Surreal's mod. progress(text, fraction)
+bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err);
+bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err);
+bool live_remove(const Game& g, wstr& err);
+wstr ue4ss_cache_dir();
+wstr live_report_path(const Game& g);
+bool read_live_caps(const Game& g, Caps& c);
+
+// ---------------------------------------------------------------- upscalers and frame generation in the game folder
+struct Upscaler { wstr what, file, version, path; };
+std::vector<Upscaler> game_upscalers(const Game& g, bool rescan = false);   // cached per game
+bool game_has_file(const Game& g, const wchar_t* file_name);               // from the same scan
+bool nvidia_gpu();
+
+// ---------------------------------------------------------------- stutter measurement (PresentMon, MIT, Intel; downloaded once)
+struct Run {
+    unsigned long long when = 0;   // file time
+    wstr label;                    // the settings in effect ("Game's own settings", "Recommended", ...)
+    double seconds = 0, avg_fps = 0, low1 = 0, low01 = 0, stutter_pct = 0, worst_ms = 0;
+    int frames = 0, stutters = 0, freezes = 0;
+};
+extern const int MEASURE_SECONDS, MEASURE_LEAD;
+wstr presentmon_exe();                                                     // cached copy, empty until downloaded
+bool presentmon_ensure(const std::function<void(const wstr&, double)>& progress, wstr& err);
+bool measure_capture(const Game& g, const wstr& csv, const std::function<void()>& started, wstr& err);   // elevated; blocks until done
+bool analyze_frames(const wstr& csv, const wstr& exe_name, double skip_seconds, Run& r, wstr& err);
+std::vector<Run> load_runs(const Game& g);                                 // oldest first
+void save_run(const Game& g, const Run& r);
+void clear_runs(const Game& g);
+wstr run_compare(const std::vector<Run>& runs, int* better = nullptr);     // latest run against the last one with other settings; better: 1, -1, 0 mixed
+
+// ---------------------------------------------------------------- external tools
+wstr scs_folder();                       // SCSKiller install with cli\scskiller.exe, empty if none
+wstr scs_cli();
+bool scs_compile(const Game& g, const std::function<void(const wstr&)>& line, wstr& err);
+bool scs_cache_size(wstr& err);
+bool scs_install(const std::function<void(const wstr&, double)>& progress, wstr& err);
+wstr uuu_client();                       // UuuClient.exe chosen once, empty if none
+void set_uuu_client(const wstr& p);
+wstr uuu_command_line(const std::vector<Entry>& entries);   // commands chained with '|'
+Report load_uuu_dump(const Game& g, const std::vector<Entry>& wanted);
+wstr uuu_dump_path(const Game& g);
+bool uuu_game_settings(const Game& g, wstr& out_file, int& count, wstr& err);   // game-made settings from the dump, written to a text file
+
+// ---------------------------------------------------------------- engines other than Unreal (engines.cpp)
+const wchar_t* engine_label(int e);              // sidebar group: "Unity", "Frostbite", "RE Engine", "Other games"
+bool detect_other_engine(Game& g, const wstr& root);   // Unity, Frostbite or RE Engine in this folder
+void other_engine_fill(Game& g);                 // config_dir and friends for a non-Unreal game
+wstr launch_args_for(const Game& g, const Selection& s, const std::vector<Entry>& entries);
+int refresh_rate();                              // main display, Hz (60 if unknown)
+// what Apply writes for non-Unreal engines (boot.config, user.cfg, ishimurapatch.ini) with undo
+ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c);
+ApplyResult restore_other(const Game& g);
+bool other_has_changes(const Game& g);
+wstr other_file_path(const Game& g, const wstr& file);   // Boot, UserCfg, Ishimura -> full path
+std::vector<std::pair<wstr, wstr>> backup_files(const Game& g);   // name, path of every file Surreal may change
+bool other_proof_test(const Game& g, bool on, wstr& err);
+bool other_proof_on(const Game& g);
+Report other_report(const Game& g, const std::vector<Entry>& wanted);
+bool other_intact(const Game& g);                // the files still hold what Surreal wrote
+// Unity log
+struct UnityLog { bool have = false; unsigned long long when = 0; wstr path, version, api, jobs, gpu; };
+UnityLog unity_log(const Game& g);
+// Ishimura Patch (Dead Space; a separate mod by lukeman3000 that Surreal can't redistribute)
+struct Ishimura { bool installed = false; wstr asi, ini, loader, log; unsigned long long log_time = 0; int hitches = 0; bool ran = false; };
+Ishimura ishimura_state(const Game& g);
+bool ishimura_game(const Game& g);
+bool ishimura_switch_loader(const Game& g, wstr& err);   // winmm.dll <-> dinput8.dll
+// RE Engine
+bool reframework_installed(const Game& g);
+wstr re_shader_cache(const Game& g);             // shader.cache2 / shader.cache in the game folder, empty if none
+bool re_rebuild_shader_cache(const Game& g, wstr& err);   // moves it into Surreal's backups
+bool scs_supports(const Game& g);                // SCSKiller handles this engine
+wstr make_backup(const Game& g);                 // copies every file Surreal may change into Data\Backups\<id>\<stamp>
+bool ishimura_installed_fast(const Game& g);     // cached, for the catalog
+
+// ---------------------------------------------------------------- updates (update.cpp): manual check and install from the builds branch
+struct UpdateInfo { wstr version, notes, zip, sha256; };
+struct UpdateCheck { enum { FAILED, UP_TO_DATE, NEWER } ; int state = FAILED; UpdateInfo info; wstr message; };
+int compare_versions(const wstr& a, const wstr& b);          // <0 older, 0 same, >0 newer
+bool parse_latest_json(const str& text, UpdateInfo& out, wstr& err);
+void update_forget_token();                                 // removes the access token older versions kept
+UpdateCheck update_check();                                   // blocking: call on a worker thread
+bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(const wstr&, double)>& progress);   // blocking
+void update_rollback();                                       // puts the old files back
+bool update_start_new(wstr& err);                             // starts the new Surreal.exe /updated <pid> and waits until it's up; rolls back if not
+DWORD update_started_by(int argc, wchar_t** argv);            // the old copy's pid after /updated, else 0
+void update_signal_started(DWORD old_pid);                    // the new copy: "my window is up"
+void update_wait_for(DWORD old_pid);                          // the new copy: wait for the old one to close
+wstr update_finish();                                         // removes the old files (or undoes an interrupted swap); returns the installed version
+std::vector<wstr> update_leftovers();                         // .old files an update may leave, for uninstall

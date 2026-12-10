@@ -1,0 +1,42 @@
+# UI tests under Wine: the real window driven from outside (tests/ui_window.c), and Settings at 300% where the
+# Ko-fi link must show and fit. Usage: python3 tests/test_ui.py <wine runner> <WINEPREFIX> <Surreal.exe> <ui_window.exe> <version>
+import os, re, shutil, subprocess, sys
+
+W, PFX, EXE, UIW, VER = sys.argv[1:6]
+C = os.path.join(PFX, "drive_c")
+APP = os.path.join(C, "surreal-ui")
+fails = 0
+def check(cond, what):
+    global fails
+    print(("PASS " if cond else "FAIL ") + what, flush=True)
+    if not cond: fails += 1
+
+shutil.rmtree(APP, ignore_errors=True); os.makedirs(os.path.join(APP, "Data"))
+shutil.copy(EXE, APP); shutil.copy(UIW, APP)
+open(os.path.join(APP, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\n")
+
+r = subprocess.run(["timeout", "240", W, os.path.join(APP, "ui_window.exe"), r"C:\surreal-ui", VER], cwd=APP,
+                   capture_output=True, text=True, errors="replace")
+for line in r.stdout.splitlines():
+    if line.startswith(("PASS", "FAIL")): check(line.startswith("PASS"), "window: " + line[5:])
+    elif line.startswith("  "): print(line)
+check(r.returncode == 0, "window test finished")
+
+def shot(name, *args):
+    out = os.path.join(APP, "o.txt")
+    if os.path.exists(out): os.remove(out)
+    subprocess.run(["timeout", "90", W, os.path.join(APP, "Surreal.exe"), "--shot", "C:\\surreal-ui\\%s.png" % name, *args,
+                    "--out", r"C:\surreal-ui\o.txt"], cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+
+for theme in ("dark", "light"):
+    o = shot("settings-300-" + theme, "--settings", "--size", "1320x860", "--scale", "3", "--theme", theme)
+    m = re.search(r"kofi (-?\d+) (-?\d+) (\d+) (\d+) of (\d+)", o)
+    check(m is not None and int(m.group(3)) > 100, "About shows the Ko-fi link (%s)" % theme)
+    if m:
+        x, w, page = int(m.group(1)), int(m.group(3)), int(m.group(5))
+        check(x >= 0 and x + w <= page - 32, "the Ko-fi link fits at 300%% (%s)" % theme)
+    check(os.path.exists(os.path.join(APP, "settings-300-%s.png" % theme)), "Settings renders at 300%% (%s)" % theme)
+
+print("%d failed" % fails)
+sys.exit(1 if fails else 0)

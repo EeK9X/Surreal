@@ -1,0 +1,300 @@
+// Surreal: manual update check and install (Settings > About > Check for updates).
+//
+// Runs only when the user clicks: never at start, never on a timer. Reads latest.json and the portable zip from
+// the `builds` branch of Surreal's own GitHub repository (SURREAL_REPO) through the contents API, with WinHTTP.
+// The repository is public, so no sign-in or token is needed.
+//
+// Install: download into Data\update, check the SHA-256 from latest.json, unpack with Windows' tar.exe, back up
+// the settings to Data\settings.pre-update, rename each current file to <name>.old.<ext> (works while Surreal runs),
+// move the new files in. The caller starts the new Surreal.exe with /updated and closes; the new copy removes the
+// .old files. Any failure puts the old files back.
+#include "surreal.h"
+#include <cwctype>
+
+static wstr update_ini() { return g_data_dir + L"update.ini"; }
+static wstr staging() { return g_data_dir + L"update\\"; }
+static wstr swapped_list() { return staging() + L"swapped.txt"; }
+
+// ---------------------------------------------------------------- versions and latest.json
+static bool parse_version(const wstr& v, int out[3]) {
+    out[0] = out[1] = out[2] = 0;
+    wstr t = trim(v);
+    if (!t.empty() && (t[0] == L'v' || t[0] == L'V')) t = t.substr(1);
+    auto p = split(t, L'.');
+    if (p.empty() || p.size() > 3) return false;
+    for (size_t i = 0; i < p.size(); ++i) {
+        if (p[i].empty() || p[i].size() > 6) return false;
+        for (wchar_t c : p[i]) if (!iswdigit(c)) return false;
+        out[i] = _wtoi(p[i].c_str());
+    }
+    return true;
+}
+int compare_versions(const wstr& a, const wstr& b) {
+    int x[3], y[3];
+    parse_version(a, x); parse_version(b, y);
+    for (int i = 0; i < 3; ++i) if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
+    return 0;
+}
+// Only "Surreal-<version>-portable.zip": a plain file name, never a path.
+static bool safe_zip_name(const wstr& z, const wstr& version) { return z == L"Surreal-" + version + L"-portable.zip"; }
+static bool is_hex64(const wstr& h) { if (h.size() != 64) return false; for (wchar_t c : h) if (!iswxdigit(c)) return false; return true; }
+
+bool parse_latest_json(const str& text, UpdateInfo& out, wstr& err) {
+    Json j;
+    if (!json_parse(text, j) || j.type != Json::OBJ) { err = L"The update information on GitHub couldn't be read."; return false; }
+    int v[3];
+    out.version = trim(widen(j.text("version")));
+    out.notes = widen(j.text("notes"));
+    out.zip = trim(widen(j.text("zip")));
+    out.sha256 = lower(trim(widen(j.text("sha256"))));
+    if (out.version.empty() || !parse_version(out.version, v)) { err = L"The update information on GitHub has no valid version."; return false; }
+    if (!safe_zip_name(out.zip, out.version)) { err = L"The update information on GitHub names an unexpected file, so Surreal won't use it."; return false; }
+    if (!is_hex64(out.sha256)) { err = L"The update information on GitHub has no valid checksum, so Surreal won't use it."; return false; }
+    return true;
+}
+
+// Older versions kept an encrypted access token for the private repository in Data\update.ini. It isn't needed
+// any more: remove it (and the file, if nothing else is in it).
+void update_forget_token() {
+    wstr f = update_ini();
+    if (!is_file(f)) return;
+    if (ini_read(f, L"Update", L"TokenEnc").empty() && ini_read(f, L"Update", L"Token").empty()) return;
+    ini_write(f, L"Update", L"Token", nullptr);
+    ini_write(f, L"Update", L"TokenEnc", nullptr);
+    if (ini_keys(f, L"Update").empty()) delete_file(f);
+    log_line(L"Removed the old update access token");
+}
+
+// ---------------------------------------------------------------- GitHub
+// Tests point this at a local server; only a loopback address is accepted.
+static wstr contents_base() {
+    wstr t = env(L"SURREAL_TEST_UPDATE_BASE");
+    if (starts_with_i(t, L"http://127.0.0.1:")) return t.back() == L'/' ? t : t + L"/";
+    return wstr(L"https://api.github.com/repos/") + SURREAL_REPO + L"/contents/";
+}
+// A file on the builds branch, raw. A redirect to GitHub's file host is followed (https only).
+static int get_builds_file(const wstr& name, str* body, const wstr& to_file,
+                           const std::function<void(unsigned long long, unsigned long long)>& progress) {
+    const unsigned long long limit = body ? (1ull << 20) : (200ull << 20);   // latest.json: 1 MB; the zip: 200 MB
+    HttpOpts o;
+    o.follow = false; o.timeouts = true; o.max_bytes = limit;
+    wstr loc; o.location = &loc;
+    o.headers = L"Accept: application/vnd.github.raw+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
+    int st = http_request(contents_base() + name + L"?ref=builds", o, body, to_file, progress);
+    for (int hop = 0; hop < 3 && (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) && !loc.empty(); ++hop) {
+        HttpOpts p; p.follow = false; p.timeouts = true; p.max_bytes = limit; p.headers = L"Accept: application/octet-stream\r\n";
+        wstr next = loc; loc.clear(); p.location = &loc;
+        bool local = starts_with_i(contents_base(), L"http://127.0.0.1:");
+        if (!starts_with_i(next, L"https://") && !(local && starts_with_i(next, L"http://127.0.0.1:"))) return 0;
+        if (body) body->clear();
+        st = http_request(next, p, body, to_file, progress);
+    }
+    return st;
+}
+static wstr problem(int st, const wchar_t* what) {
+    if (st == 0) return L"Surreal couldn't reach GitHub. Check the internet connection and try again.";
+    if (st == 403 || st == 429) return L"GitHub's hourly limit for update checks was reached. Try again in an hour.";
+    if (st == 404) return wstr(L"No ") + what + L" was found on GitHub. No build may be published yet.";
+    return fmt(L"GitHub answered with error %d.", st);
+}
+
+UpdateCheck update_check() {
+    UpdateCheck r;
+    str body;
+    int st = get_builds_file(L"latest.json", &body, L"", nullptr);
+    if (st != 200) { r.message = problem(st, L"update information"); log_line(fmt(L"Update check: HTTP %d", st)); return r; }
+    if (!parse_latest_json(body, r.info, r.message)) return r;
+    r.state = compare_versions(r.info.version, SURREAL_VERSION) > 0 ? UpdateCheck::NEWER : UpdateCheck::UP_TO_DATE;
+    log_line(L"Update check: newest " + r.info.version + L", running " SURREAL_VERSION);
+    return r;
+}
+
+// ---------------------------------------------------------------- install
+// "Surreal.exe" -> "Surreal.old.exe" (and .failed for a roll-back's leftovers)
+static wstr renamed(const wstr& file, const wchar_t* tag) {
+    size_t dot = file.find_last_of(L'.'), slash = file.find_last_of(L'\\');
+    if (dot == wstr::npos || (slash != wstr::npos && dot < slash)) return file + tag;
+    return file.substr(0, dot) + tag + file.substr(dot);
+}
+static wstr old_name(const wstr& file) { return renamed(file, L".old"); }
+static wstr failed_name(const wstr& file) { return renamed(file, L".failed"); }
+static bool move_file(const wstr& from, const wstr& to) { return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH) != 0; }
+
+// One install at a time, across processes; a second Surreal started meanwhile leaves the update folder alone.
+static const wchar_t* MUTEX = L"Local\\SurrealUpdateInstall";
+struct InstallLock {
+    HANDLE h = nullptr; bool owned = false;
+    InstallLock() { h = CreateMutexW(nullptr, FALSE, MUTEX); if (h) { DWORD w = WaitForSingleObject(h, 0); owned = w == WAIT_OBJECT_0 || w == WAIT_ABANDONED; } }
+    ~InstallLock() { if (owned) ReleaseMutex(h); if (h) CloseHandle(h); }
+};
+
+static bool unpack(const wstr& zip, const wstr& to, wstr& err) {
+    wstr tar = known_folder(FOLDERID_System) + L"\\tar.exe";
+    int code = is_file(tar) ? run_process(tar, L"-xf \"" + zip + L"\" -C \"" + no_slash(to) + L"\"", to, true, nullptr, nullptr, 120000) : -1;
+    if (code != 0) {
+        // Older Windows without tar.exe: PowerShell's Expand-Archive, into an emptied folder.
+        delete_tree(no_slash(to)); mkdirs(to);
+        wstr ps = known_folder(FOLDERID_System) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+        auto q = [](const wstr& p) { wstr o; for (wchar_t c : p) { o += c; if (c == L'\'' || c == 0x2018 || c == 0x2019 || c == 0x201A || c == 0x201B) o += c; } return o; };
+        code = run_process(ps, L"-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + q(zip) + L"' -DestinationPath '" + q(no_slash(to)) + L"' -Force\"", to, true, nullptr, nullptr, 180000);
+    }
+    if (code != 0) { err = L"The update couldn't be unpacked. Windows' tar.exe and PowerShell both failed."; return false; }
+    return true;
+}
+static void backup_settings() {
+    wstr dst = g_data_dir + L"settings.pre-update\\";
+    delete_tree(no_slash(dst));
+    mkdirs(dst + L"Games");
+    copy_file(app_ini(), dst + L"Surreal.ini");
+    for (auto& f : list_dir(g_data_dir + L"Games", L"*")) copy_file(g_data_dir + L"Games\\" + f, dst + L"Games\\" + f);
+}
+static wstr version_of(const wstr& exe) {
+    auto p = split(file_version(exe), L'.');   // "1.3.0.0"
+    return p.size() >= 3 ? p[0] + L"." + p[1] + L"." + p[2] : wstr();
+}
+
+bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(const wstr&, double)>& progress) {
+    if (!safe_zip_name(info.zip, info.version) || !is_hex64(info.sha256)) { err = L"The update information is incomplete, so Surreal won't use it."; return false; }
+    InstallLock lock;
+    if (!lock.owned) { err = L"Another Surreal window is installing an update."; return false; }
+    wstr st_dir = staging(), zip = st_dir + info.zip, fresh = st_dir + L"new\\";
+    delete_tree(no_slash(st_dir));
+    if (!mkdirs(fresh)) { err = L"Surreal couldn't create its update folder in " + g_data_dir + L"."; return false; }
+    auto give_up = [&](const wstr& e) { delete_tree(no_slash(st_dir)); err = e; return false; };
+    // 1. Download.
+    if (progress) progress(L"Downloading", 0);
+    int st = get_builds_file(info.zip, nullptr, zip, [&](unsigned long long got, unsigned long long total) {
+        if (progress) progress(total ? fmt(L"Downloading  \x00B7  %.1f of %.1f MB", got / 1048576.0, total / 1048576.0) : fmt(L"Downloading  \x00B7  %.1f MB", got / 1048576.0),
+                               total ? 0.8 * got / (double)total : -1);
+    });
+    if (g_http_cancel) return give_up(L"Canceled.");
+    if (st != 200 || !is_file(zip)) return give_up(problem(st, L"portable zip"));
+    // 2. Verify.
+    if (progress) progress(L"Checking the download", 0.82);
+    str hex;
+    if (!sha256_file(zip, hex) || widen(lowera(hex)) != info.sha256) {
+        log_line(L"Update refused: SHA-256 mismatch for " + info.zip);
+        return give_up(L"The download doesn't match its published SHA-256 checksum, so it wasn't installed. Nothing was changed.");
+    }
+    // 3. Unpack and check that it is Surreal of the promised version.
+    if (progress) progress(L"Unpacking", 0.86);
+    if (!unpack(zip, fresh, err)) return give_up(err);
+    wstr src = is_file(fresh + L"Surreal.exe") ? fresh : is_file(fresh + L"Surreal\\Surreal.exe") ? fresh + L"Surreal\\" : wstr();
+    if (src.empty()) return give_up(L"The update has no Surreal.exe, so it wasn't installed.");
+    wstr fv = version_of(src + L"Surreal.exe");
+    if (fv.empty() || compare_versions(fv, info.version) != 0)
+        return give_up(L"The downloaded Surreal.exe is version " + (fv.empty() ? wstr(L"unknown") : fv) + L", not " + info.version + L", so it wasn't installed.");
+    // Only plain files at the top of the package are installed (never a Data folder). Surreal.exe goes last.
+    std::vector<wstr> files;
+    for (auto& f : list_dir(src, L"*", false, true)) if (!ieq(f, L"Surreal.exe")) files.push_back(f);
+    files.push_back(L"Surreal.exe");
+    if (g_http_cancel) return give_up(L"Canceled.");
+    // 4. Back up the settings. From here on the install can't be canceled.
+    if (progress) progress(L"Backing up your settings", 0.9);
+    backup_settings();
+    // 5. Swap. Each step is written down before it happens, so an interrupted swap can be undone at the next start.
+    if (progress) progress(L"Installing", 0.95);
+    wstr list;
+    for (auto& name : files) {
+        wstr target = g_app_dir + name, old = old_name(target);
+        delete_file(old);
+        bool had_file = is_file(target);
+        list += name + (had_file ? L"|old\r\n" : L"|new\r\n");
+        if (!write_file(swapped_list(), encode_text(list, ENC_UTF8BOM))) { err = L"Surreal couldn't write in its Data folder."; update_rollback(); return false; }
+        if (had_file && !MoveFileExW(target.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            err = L"Surreal couldn't replace " + name + L". Is its folder read-only?";
+            update_rollback();
+            return false;
+        }
+        if (!move_file(src + name, target)) { err = L"Surreal couldn't install " + name + L"."; update_rollback(); return false; }
+    }
+    write_file(staging() + L"version.txt", narrow(info.version));   // the swap is complete
+    delete_file(zip);
+    delete_tree(no_slash(fresh));
+    log_line(L"Update installed: " + info.version + L" (was " SURREAL_VERSION L")");
+    return true;
+}
+
+static std::vector<std::pair<wstr, bool>> read_swapped() {
+    std::vector<std::pair<wstr, bool>> v; str raw;
+    if (!read_file(swapped_list(), raw)) return v;
+    int enc; wstr w = decode_text(raw, &enc);
+    for (auto& l : split(replace_all(w, L"\r", L""), L'\n')) {
+        size_t bar = l.find(L'|');
+        if (bar == wstr::npos) continue;
+        wstr name = l.substr(0, bar);
+        if (name.empty() || name.find(L'\\') != wstr::npos || name.find(L'/') != wstr::npos || name.find(L"..") != wstr::npos || name.find(L':') != wstr::npos) continue;
+        v.push_back({ name, l.substr(bar + 1) == L"old" });
+    }
+    return v;
+}
+void update_rollback() {
+    auto v = read_swapped();
+    for (auto it = v.rbegin(); it != v.rend(); ++it) {
+        wstr target = g_app_dir + it->first, old = old_name(target);
+        if (it->second) {
+            if (!is_file(old)) continue;                                  // never renamed: the original is still in place
+            if (is_file(target)) move_file(target, failed_name(target));  // the new file (renaming works even while it runs)
+            move_file(old, target);
+        } else if (is_file(target)) move_file(target, failed_name(target));
+        delete_file(failed_name(target));                                 // fails only while it still runs: removed at the next start
+    }
+    delete_tree(no_slash(staging()));
+    log_line(L"Update rolled back");
+}
+static wstr started_event(DWORD pid) { return fmt(L"Local\\SurrealUpdated-%lu", pid); }
+bool update_start_new(wstr& err) {
+    wstr exe = g_app_dir + L"Surreal.exe";
+    DWORD me = GetCurrentProcessId();
+    HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, started_event(me).c_str());
+    wstr cmd = L"\"" + exe + L"\" /updated " + fmt(L"%lu", me);
+    STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(0);
+    bool ok = CreateProcessW(exe.c_str(), cl.data(), nullptr, nullptr, FALSE, 0, nullptr, g_app_dir.c_str(), &si, &pi) != 0;
+    if (ok) {
+        // The new version says it is up by setting the event once its window shows. Exiting or hanging instead means it's broken.
+        HANDLE waits[2] = { ev, pi.hProcess };
+        DWORD w = ev ? WaitForMultipleObjects(2, waits, FALSE, 30000) : WAIT_OBJECT_0;
+        ok = w == WAIT_OBJECT_0;
+        if (!ok) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    }
+    if (ev) CloseHandle(ev);
+    if (!ok) {
+        update_rollback();
+        err = L"The new version didn't start properly, so Surreal put " SURREAL_VERSION L" back.";
+        log_line(L"Update: new version failed to start, rolled back");
+        return false;
+    }
+    return true;
+}
+DWORD update_started_by(int argc, wchar_t** argv) { return argc >= 3 && !wcscmp(argv[1], L"/updated") ? wcstoul(argv[2], nullptr, 10) : 0; }
+void update_signal_started(DWORD old_pid) {
+    if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, started_event(old_pid).c_str())) { SetEvent(ev); CloseHandle(ev); }
+}
+void update_wait_for(DWORD old_pid) {
+    if (HANDLE h = old_pid ? OpenProcess(SYNCHRONIZE, FALSE, old_pid) : nullptr) { WaitForSingleObject(h, 60000); CloseHandle(h); }
+}
+wstr update_finish() {
+    if (!is_file(swapped_list())) {
+        for (auto& f : update_leftovers()) if (is_file(f)) delete_file(f);   // .failed files from a roll-back
+        return wstr();
+    }
+    InstallLock lock;
+    if (!lock.owned) return wstr();   // another Surreal is installing right now
+    str ver;
+    if (!read_file(staging() + L"version.txt", ver)) { update_rollback(); return wstr(); }   // the swap was interrupted: undo it
+    bool left = false;
+    for (auto& [name, had] : read_swapped()) {
+        wstr old = old_name(g_app_dir + name);
+        if (had && is_file(old) && !delete_file(old)) left = true;   // still in use: next start
+    }
+    if (!left) delete_tree(no_slash(staging()));
+    return trim(widen(ver));
+}
+// Files an update may leave behind, for uninstall and clean-up.
+std::vector<wstr> update_leftovers() {
+    std::vector<wstr> v;
+    for (auto f : { L"Surreal.exe", L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" }) { v.push_back(g_app_dir + old_name(f)); v.push_back(g_app_dir + failed_name(f)); }
+    return v;
+}

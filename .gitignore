@@ -1,0 +1,8 @@
+build/
+*.o
+__pycache__/
+dist/
+release/
+Data/
+*.zip
+.env
