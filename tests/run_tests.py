@@ -1,13 +1,14 @@
 # End-to-end scenario tests for Surreal under Wine: detection, catalog, apply, idempotence, undo, encodings,
 # read-only lock, DeviceProfiles layer, Live mode install/report/removal, anti-cheat, proof test, backups, uninstall.
 # Usage: python3 tests/run_tests.py <wine runner script> <WINEPREFIX> <path to Surreal.exe>
-import os, sys, shutil, subprocess, time, stat
+import getpass, os, sys, shutil, subprocess, time, stat
 
 W, PFX, EXE = sys.argv[1], sys.argv[2], sys.argv[3]
 C = os.path.join(PFX, "drive_c")
+WUSER = getpass.getuser()   # Wine names the profile folder after the Linux user (root here, runner on GitHub)
 APP = os.path.join(C, "surreal-test")
-LOCAL = os.path.join(C, "users", "root", "AppData", "Local")
-ROAM = os.path.join(C, "users", "root", "AppData", "Roaming")
+LOCAL = os.path.join(C, "users", WUSER, "AppData", "Local")
+ROAM = os.path.join(C, "users", WUSER, "AppData", "Roaming")
 fails = 0
 def check(cond, what):
     global fails
@@ -26,7 +27,7 @@ shutil.rmtree(APP, ignore_errors=True); os.makedirs(APP)
 shutil.copy(EXE, APP)
 shutil.rmtree(os.path.join(ROAM, "Surreal Settings"), ignore_errors=True)
 for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
-shutil.rmtree(os.path.join(C, "users", "root", "AppData", "LocalLow", "Pine Studio"), ignore_errors=True)
+shutil.rmtree(os.path.join(C, "users", WUSER, "AppData", "LocalLow", "Pine Studio"), ignore_errors=True)
 subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, os.path.join(APP, "Data")], check=True, stdout=subprocess.DEVNULL)
 HB, HOL, FF, AC = "manual:c383ce3ae00f", "manual:8def512991de", "manual:36904a21f95f", "manual:d1b136c8dd1d"
 
@@ -89,6 +90,12 @@ check(open(os.path.join(cfg, "Engine.ini"), "rb").read() == orig, "Game's own re
 check(not os.path.exists(os.path.join(cfg, "Game.ini")) and not os.path.exists(os.path.join(cfg, "Input.ini")), "files Surreal created are removed")
 bk = os.listdir(os.path.join(APP, "Data", "Backups", "manual_c383ce3ae00f"))
 check(len(bk) >= 3, "a backup per apply")
+# two applies within the same second keep two backups (the second used to overwrite the first)
+os.environ["SURREAL_TEST_BACKUP_STAMP"] = "20000101-000000"
+run("--apply", HB, "--profile", "2"); run("--apply", HB, "--profile", "0")
+del os.environ["SURREAL_TEST_BACKUP_STAMP"]
+bk2 = os.listdir(os.path.join(APP, "Data", "Backups", "manual_c383ce3ae00f"))
+check("20000101-000000" in bk2 and "20000101-000000-2" in bk2, "two applies in the same second keep both backups")
 
 # ---- unknown config folder
 o = run("--apply", FF, "--profile", "1")
@@ -261,7 +268,7 @@ o = run("--apply", UN, "--profile", "2", "--pick", "u_gfxjobs=1,u_api=2", "--cus
 check(rb(vb).decode() == bc, "Unity apply is idempotent")
 en = run("--engine", UN)
 check("args -force-d3d12" in en and r"path Boot C:\Games\Valley\Valley_Data\boot.config" in en and "tabs 2 0 0 0 2" in en, "launch options built; Stutter and Input lag tabs only (no old-Unity option)")
-ll = os.path.join(C, "users", "root", "AppData", "LocalLow", "Pine Studio", "Valley Days")
+ll = os.path.join(C, "users", WUSER, "AppData", "LocalLow", "Pine Studio", "Valley Days")
 os.makedirs(ll, exist_ok=True)
 time.sleep(1)
 open(os.path.join(ll, "Player.log"), "w").write("Mono path[0] = 'x'\nInitialize engine version: 2022.3.20f1 (61c2feb0970d)\nGfxDevice: creating device client; threaded=1; jobified=1\nDirect3D:\n    Version:  Direct3D 12 [level 12.1]\n    Renderer: NVIDIA GeForce RTX 4090 (ID=0x2684)\n")

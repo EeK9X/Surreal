@@ -1,9 +1,15 @@
 name: Release
 
-# Pushing a tag like v1.7.0 builds Surreal on GitHub and publishes a release with the portable zip and its checksum.
+# Pushing a tag like v1.7.0 (or publishing a release with a new tag on github.com) builds Surreal on GitHub and attaches
+# the portable zip and its checksum to that release, creating the release if it doesn't exist yet.
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
+
+concurrency:
+  group: release-${{ github.ref_name }}
 
 permissions:
   contents: write
@@ -29,4 +35,9 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/Surreal-*-portable.zip dist/SHA256SUMS.txt --title "Surreal ${GITHUB_REF_NAME#v}" --notes-file tools/notes.txt
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/Surreal-*-portable.zip dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/Surreal-*-portable.zip dist/SHA256SUMS.txt --title "Surreal ${GITHUB_REF_NAME#v}" --notes-file tools/notes.txt
+          fi

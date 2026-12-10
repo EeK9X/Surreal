@@ -6,7 +6,7 @@ D="$P/drive_c/surreal"
 HERE=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$D"; mkdir -p "$D/shots" "$O"
 cp "$EXE" "$D/"
-rm -rf "$P/drive_c/users/root/AppData/LocalLow/Pine Studio" "$P/drive_c/users/root/AppData/Local/Hellblade2" "$P/drive_c/users/root/AppData/Local/Oregon" "$P/drive_c/users/root/AppData/Local/Arena" "$P/drive_c/users/root/AppData/Local/End" "$P/drive_c/users/root/AppData/Local/SwGame"
+rm -rf "$P/drive_c/users/$(id -un)/AppData/LocalLow/Pine Studio" "$P/drive_c/users/$(id -un)/AppData/Local/Hellblade2" "$P/drive_c/users/$(id -un)/AppData/Local/Oregon" "$P/drive_c/users/$(id -un)/AppData/Local/Arena" "$P/drive_c/users/$(id -un)/AppData/Local/End" "$P/drive_c/users/$(id -un)/AppData/Local/SwGame"
 export SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090"
 python3 "$HERE/make_fixtures.py" "$P" "$D/Data" >/dev/null
 cd "$D" || exit 1
@@ -105,7 +105,7 @@ shot 42-deadspace-light --game $DS --tab 1 --theme light
 shot 43-unity-300 --game $UN --tab 0 --size 1280x800 --scale 3
 shot 44-cfg-dialog --game $DS --tab 7 --dialog cfg
 # My setup: a hand-tuned High On Life, saved, with Recommended on top; Hellblade II not saved yet
-HC="$P/drive_c/users/root/AppData/Local/Oregon/Saved/Config/WindowsNoEditor"
+HC="$P/drive_c/users/$(id -un)/AppData/Local/Oregon/Saved/Config/WindowsNoEditor"
 printf '[SystemSettings]\r\nr.FilmGrain=1\r\nr.Foliage.LODDistanceScale=3\r\ngrass.CullDistanceScale=2\r\nr.ViewDistanceScale=1.5\r\n' > "$HC/Engine.ini"
 printf '[FoliageQuality@3]\r\nfoliage.DensityScale=1.5\r\n' > "$HC/Scalability.ini"
 printf 'MZ' > "$P/drive_c/Games/High On Life/Oregon/Binaries/Win64/nvngx_dlss.dll"

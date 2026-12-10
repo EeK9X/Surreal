@@ -131,6 +131,10 @@ static const wchar_t* FILES[] = { L"Engine", L"Game", L"Input", L"Scalability", 
 wstr make_backup(const Game& g) {
     SYSTEMTIME t; GetLocalTime(&t);
     wstr stamp = fmt(L"%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    if (wstr fixed = env(L"SURREAL_TEST_BACKUP_STAMP"); !fixed.empty()) stamp = fixed;   // tests: two applies in one second
+    // Two applies within the same second get their own folders (-2, -3...), so a backup is never overwritten.
+    wstr base = stamp;
+    for (int n = 2; is_dir(backups_dir(g) + stamp); ++n) stamp = base + fmt(L"-%d", n);
     wstr dir = backups_dir(g) + stamp + L"\\";
     bool any = false;
     wstr where;
