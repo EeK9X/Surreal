@@ -8,6 +8,13 @@ It also finds Unity, Frostbite (for example Dead Space) and RE Engine games, and
 
 Get `Surreal-<version>-portable.zip` from [Releases](https://github.com/EeK9X/Surreal/releases/latest). Each release also has `SHA256SUMS.txt` to check the download.
 
+## First run on Windows
+
+Surreal isn't code-signed yet, so Windows may warn you the first time you run it.
+
+- **"Windows protected your PC"** (Microsoft Defender SmartScreen): click **More info**, then **Run anyway**.
+- **Smart App Control** (Windows 11): when it's on, Windows blocks apps that aren't signed. There's no Run anyway button and no way to allow a single app, so Surreal can't run on a PC with Smart App Control on.
+
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
