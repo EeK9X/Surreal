@@ -12,12 +12,13 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Updates: manual "Check for updates" only, from `latest.json` on the `builds` branch. Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
 - Experimental channel for risky features (system/driver/display changes, hooks, flicker, untestable on CI, per-frame work, EeK unsure); own off-by-default setting; fully reversible. Moves to Stable only with EeK's go.
 - US English everywhere. No personal data, usernames, machine names, absolute paths or secrets in code, docs, commits or builds.
+- Update tokens (private repos only): before a public release, remove the token code and every token value from code, history and builds; never mention tokens in release notes, `latest.json`, changelogs or READMEs. Remind EeK to delete the token on GitHub once no private build needs it.
 - Tests: new features and settings get tests; bug fixes get a test that fails without the fix. Never skip or weaken a test.
 - Private repos: no GitHub Actions; Claude runs all tests (Wine for Windows UI) and builds in its session. Public repos: full CI on GitHub (free). If a private app can't be tested or built in Claude's session, stop, tell EeK exactly why in plain words, and offer options before using GitHub.
 
 ## Budget (tokens and Actions minutes)
 - Run every test that works in the session before pushing; pipe output through `tail`. PRs stay drafts until done, then marked ready once.
-- At most one merge + builds publish per app per day; batch small changes.
+- Batch Stable releases (one merge and builds publish per app per day); urgent fixes (crashes, broken features, security) and Experimental builds may ship anytime.
 - Specialists are skills (research-first, design-pass, speed-pass, bug-hunt, simplify-pass). At most one helper agent at a time; code search uses Explore on Haiku. Medium effort by default.
 - Every helper agent brief restates: no personal data or secrets; no outside tools; read and report only; nothing destructive.
 - Quick check after each batch of edits, full gate once before ready (commands in the project notes below).
@@ -36,9 +37,8 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Nothing destructive without EeK's approval of that exact action. EeK does repo settings, tokens, force-pushes and deleting unmerged branches by hand; give the steps.
 - EeK is not a developer: deliver finished results and exact next steps for Windows and the Claude desktop app. Scripts ship zipped with a double-click `.cmd` that keeps its window open.
 <!-- eek-app-rules:end -->
-
 # Surreal notes
 
-- Version: `src/version.h` only. Release notes for `latest.json`: `tools/notes.txt` (one short line per change). Package: `sh tools/package.sh`.
+- Version: `src/version.h` only. Release notes for `latest.json` and the GitHub release: `tools/notes.txt` (one short line per user-visible change since the last release; rewrite it for each release). Notes say only what changed for users, never tokens (`tools/lint.sh` checks notes.txt and README). Package: `sh tools/package.sh`.
 - Public repo (from 1.7): CI on GitHub runs `tests/run_all.sh` (fast on drafts, full when ready). Quick check after edits: `sh tests/run_all.sh fast` (rule checks, unused-code check, build, Lua mod test). Full gate before ready: `sh tests/run_all.sh` (Wine: scenarios, My setup, window/UI, updates). Wine: WineHQ stable (`/opt/wine-stable`), Ubuntu's wine crashes in cloud sessions.
 - Screens for review: `sh tests/screenshots.sh <wine runner> <WINEPREFIX> build/Surreal.exe <out folder>`.

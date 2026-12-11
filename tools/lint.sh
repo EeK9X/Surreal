@@ -17,6 +17,10 @@ report "no MessageBox/TaskDialog" "$(files 'src/**' | xargs -r grep -nE '\b(Mess
 # Privacy: no absolute personal paths or e-mail addresses (APP_RULES "Privacy").
 report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]{2,}|/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|me|io))' 2>/dev/null | grep -viE 'Users\\\\?(<you>|Public|Default|runneradmin)|/home/runner/|noreply@|@users\.noreply|example\.(com|org)|git@github\.com|https?://[a-z]+@')"
 
+# Release notes (latest.json and the GitHub release both come from tools/notes.txt) and the README say only what
+# changed for users and never mention access tokens (APP_RULES "Update tokens and going public").
+report "no token mentions in release notes or README" "$(grep -nHiE 'token|\bPAT\b' tools/notes.txt README.md 2>/dev/null)"
+
 # Checks can't be weakened quietly (APP_RULES "Working with Claude"): no newly added skip markers or lint-disable comments.
 # Compares with LINT_BASE (default origin/main) when that ref exists; a PR that needs one says why and gets EeK's OK.
 base="${LINT_BASE:-origin/main}"
