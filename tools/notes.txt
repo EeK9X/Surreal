@@ -1,3 +1,1 @@
-Surreal is now open source under GPL-3.0, with its code on GitHub.
-Check for updates needs no access token any more; an old saved token is removed.
-About links to the source code.
+Two Apply clicks within one second no longer overwrite the first backup.
