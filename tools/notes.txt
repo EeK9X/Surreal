@@ -1,1 +1,2 @@
 Two Apply clicks within one second no longer overwrite the first backup.
+New Bloom setting under Lens effects turns off the glow around bright lights.
