@@ -20,13 +20,15 @@ static const TdPalette kLight = {RGB(240, 240, 240), RGB(255, 255, 255), RGB(234
                                  RGB(255, 255, 255), RGB(196, 43, 28)};
 
 static int g_dark = 1;
-static float g_text_scale = 1.0f;
+static float g_text_scale = 14.0f / 12.0f;
 
 void td_set_style(int dark, float text_scale)
 {
     g_dark = dark ? 1 : 0;
-    g_text_scale = text_scale < 0.5f ? 1.0f : text_scale;
+    /* 100% = 14 px body (9 pt x 14/12), like the app's own text. */
+    g_text_scale = (text_scale < 0.5f ? 1.0f : text_scale) * (14.0f / 12.0f);
 }
+
 
 typedef struct TdItem {
     RECT rc;
@@ -174,7 +176,7 @@ static void layout(TdDlg *d)
     d->g = (float)d->dpi / 96.0f * g_text_scale;
     d->f_text = make_font(d, 9.0f, FW_NORMAL);
     d->f_head = make_font(d, 12.0f, FW_SEMIBOLD);
-    d->f_bold = make_font(d, 10.0f, FW_SEMIBOLD);
+    d->f_bold = make_font(d, 9.0f, FW_SEMIBOLD);
     if (d->hwnd) mon = MonitorFromWindow(d->hwnd, MONITOR_DEFAULTTONEAREST);
     else if (d->owner) mon = MonitorFromWindow(d->owner, MONITOR_DEFAULTTONEAREST);
     else { GetCursorPos(&pt); mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST); }

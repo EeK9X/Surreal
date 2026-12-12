@@ -20,7 +20,7 @@ typedef struct TdButton {
 
 enum { TD_NORMAL = 0, TD_PRIMARY = 1, TD_DANGER = 2 };
 
-/* dark: 1 dark, 0 light. text_scale: 1.0 = Segoe UI 9 pt at the Windows scale (the app's Text size). */
+/* dark: 1 dark, 0 light. text_scale: 1.0 = 14 px text at the Windows scale (the app's Text size). */
 void td_set_style(int dark, float text_scale);
 
 /* Shows a modal dialog over owner (or centered on the screen) and returns the pressed id, or cancel_id.
