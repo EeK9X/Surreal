@@ -102,6 +102,19 @@ int wmain(int argc, wchar_t** argv) {
     check(labs(cr.right - expected_w(h, 100)) <= 2, "opens at the default width for text size 100%");
     stop(h, pi);
 
+    /* The Text size slider has 7 stops (70-200%): each opens at its default width. */
+    static const int stops[] = { 70, 85, 150, 175, 200 };
+    for (int i = 0; i < 5; i++) {
+        write_size(dir, stops[i]);
+        pi = start(dir);
+        h = wait_window();
+        if (!h) { check(0, "the window opens at a slider stop"); return 1; }
+        GetClientRect(h, &cr);
+        char msg[96]; snprintf(msg, sizeof(msg), "opens at the default width for text size %d%%", stops[i]);
+        check(labs(cr.right - expected_w(h, stops[i])) <= 2, msg);
+        stop(h, pi);
+    }
+
     /* A text size that isn't offered opens at 100%; a window place saved by 1.5 (left top right bottom maximized)
        opens at its corner, at the default size and not maximized. */
     write_ini(dir, L"TextSize", L"999");

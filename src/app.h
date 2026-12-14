@@ -29,7 +29,7 @@ struct AppState {
     float scale = 1;                // pixels per design unit: dpi * zoom
     float dpi = 1;                  // the monitor's Windows scale (1 = 100%)
     float zoom = 1;                 // size of the whole UI: the text size when Surreal opens, then follows the window's width
-    int text_size = 100;            // Settings > Text size, in percent (100, 125, 150, 175)
+    int text_size = 100;            // Settings > Text size, in percent (70, 85, 100, 125, 150, 175, 200)
     bool shot = false;              // rendering to a PNG (no native controls)
     std::vector<Game> games;
     std::vector<int> status;        // GameStatus per game
@@ -114,6 +114,7 @@ void open_settings_backup_choice(bool first_run);
 void uninstall_flow();
 void check_updates_flow();
 void apply_theme_pref();
+extern const int TEXT_STOPS[7];   // Settings > Text size: the 7 stops
 void set_text_size(int percent);  // saves it and resizes the window to that size's default at once
 void proof_start();
 void proof_end(int result);    // 0: cancel, 1: looked blurry, 2: looked normal

@@ -1060,8 +1060,8 @@ void check_updates_flow() {
 // everything larger); height only shows more or less. Surreal always opens at the default size for the text size,
 // made smaller only when the screen is too small for it. A dragged size is never saved.
 static const float DESIGN_W = 1320, DESIGN_H = 860, MIN_ZOOM = 0.5f, MAX_ZOOM = 4.f;
-static const int TEXT_SIZES[] = { 100, 125, 150, 175 };
-static int clamp_text_size(int v) { for (int t : TEXT_SIZES) if (t == v) return v; return 100; }
+const int TEXT_STOPS[7] = { 70, 85, 100, 125, 150, 175, 200 };
+static int clamp_text_size(int v) { for (int t : TEXT_STOPS) if (t == v) return v; return 100; }
 static RECT work_area(HWND h) {
     MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
     return mi.rcWork;
@@ -1149,6 +1149,9 @@ static void apply_zoom(float zoom) {
     if (std::fabs(zoom - A.zoom) < 0.0005f && std::fabs(A.scale - A.dpi * zoom) < 0.0005f) return;
     A.zoom = zoom; A.scale = A.dpi * zoom;
     if (g_rt) g_rt->SetDpi(96 * A.scale, 96 * A.scale);
+    static float font_zoom = 1;   // small fonts follow the zoom only below 0.9, in half-DIP steps
+    float need = zoom < 0.9f ? std::ceil(20.f / zoom) / 2.f : 0.f;
+    if (need != font_zoom) { font_zoom = need; fonts_create(zoom); }
     make_fonts();
     A.tip.clear();
 }

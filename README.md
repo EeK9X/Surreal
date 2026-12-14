@@ -72,7 +72,7 @@ Tools has SCSKiller (pre-compiles shaders, a separate free app) and UUU (a separ
 
 ## Text size and window size
 
-Settings > Appearance > **Text size** (100%, 125%, 150%, 175%) sets the size of all of Surreal's text and its window. Surreal always opens at that size (smaller only if the screen can't fit it), at the place you left it. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Reset window size** puts it back at once.
+Settings > Appearance > **Text size** slider (70% to 200%) sets the size of all of Surreal's text and its window. Surreal always opens at that size (smaller only if the screen can't fit it), at the place you left it. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Reset window size** puts it back at once.
 
 ## Updates
 
