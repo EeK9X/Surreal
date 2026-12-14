@@ -83,6 +83,29 @@ static int segmented(int id, R r, const std::vector<wstr>& labels, int sel, bool
     }
     return out;
 }
+// Slider with one stop per label, 32 DIPs tall: click or drag, choose on release (the thumb follows the pointer
+// meanwhile). The chosen label is shown after the track. Returns the stop chosen or -1.
+static const float SLIDER_VALUE_W = 56;
+static int slider_stop(const R& r, int n, float mx) {
+    float x0 = r.x + 10, x1 = r.x + r.w - SLIDER_VALUE_W - 10, step = (x1 - x0) / (n - 1);
+    int best = 0;
+    for (int i = 1; i < n; ++i) if (std::fabs(x0 + step * i - mx) < std::fabs(x0 + step * best - mx)) best = i;
+    return best;
+}
+static int slider(int id, R r, const std::vector<wstr>& labels, int sel) {
+    int n = (int)labels.size();
+    R track(r.x, r.y, r.w - SLIDER_VALUE_W, r.h);
+    ui.hit(id, track);
+    bool drag = ui.pressed == id && ui.mouse_down;
+    int shown = drag ? slider_stop(r, n, ui.mx) : sel;
+    float x0 = r.x + 10, x1 = r.x + r.w - SLIDER_VALUE_W - 10, step = (x1 - x0) / (n - 1), cy = r.cy(), tx = x0 + step * shown;
+    ui.fill(R(x0, cy - 2, x1 - x0, 4), T.border2, 2);
+    ui.fill(R(x0, cy - 2, tx - x0, 4), T.acc, 2);
+    for (int i = 0; i < n; ++i) if (i != shown) ui.circle(x0 + step * i, cy, 2.5f, i < shown ? T.on_acc : T.border2);
+    ui.circle(tx, cy, 9, drag || ui.hot == id ? T.acc_hover : T.acc);
+    ui.text(R(r.x + r.w - SLIDER_VALUE_W + 4, r.y, SLIDER_VALUE_W - 4, r.h), labels[shown], F_LABEL, T.text, A_LEFT);
+    return ui.take_click(id) ? slider_stop(r, n, ui.mx) : -1;
+}
 static float pill(float x, float y, const wstr& t, Col fg, Col bg, float h = 20) {
     float w = ui.text_w(t, F_CAPS) + 14;
     ui.fill(R(x, y, w, h), bg, 4);
@@ -1499,8 +1522,8 @@ static void draw_settings(float x0, float w0) {
     // appearance: theme, then text size under it
     {
         std::vector<wstr> th = { L"Dark", L"Light", L"Match Windows" };
-        std::vector<wstr> ts = { L"100%", L"125%", L"150%", L"175%" };
-        float sw = seg_w(th), tw2 = seg_w(ts), rw = btn_w(L"Reset window size", false);
+        std::vector<wstr> ts = { L"70%", L"85%", L"100%", L"125%", L"150%", L"175%", L"200%" };
+        float sw = seg_w(th), tw2 = 330, rw = btn_w(L"Reset window size", false);
         float lw = std::max(ui.text_w(L"Theme", F_BODY_B), ui.text_w(L"Text size", F_BODY_B));
         wstr hint = L"Size of all text and of the window. Surreal always opens at this size; dragging its width resizes everything until it closes.";
         float hx = x + 20 + lw + 12;
@@ -1517,9 +1540,10 @@ static void draw_settings(float x0, float w0) {
         ry += SEG_H + 16;
         ui.line(x + 20, ry - 8, x + w - 20, ry - 8, T.border);
         ui.text(R(x + 20, ry, lw + 2, SEG_H), L"Text size", F_BODY, T.text2);
-        int tcur = A.text_size == 125 ? 1 : A.text_size == 150 ? 2 : A.text_size == 175 ? 3 : 0;
-        int t = segmented(uid("textsize"), R(hx, ry, tw2, SEG_H), ts, tcur);
-        if (t >= 0 && t != tcur) ui.defer([t] { set_text_size(100 + 25 * t); });
+        int tcur = 2;
+        for (int i = 0; i < 7; ++i) if (TEXT_STOPS[i] == A.text_size) tcur = i;
+        int t = slider(uid("textsize"), R(hx, ry, tw2, SEG_H), ts, tcur);
+        if (t >= 0 && t != tcur) ui.defer([t] { set_text_size(TEXT_STOPS[t]); });
         R rr(hx + tw2 + 12, ry - 2, rw, 36);
         if (button(uid("winreset"), rr, L"Reset window size", K_SECONDARY)) ui.defer([] { set_text_size(A.text_size); });
         tip(rr, L"Puts the window back to its size for this text size.");

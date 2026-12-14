@@ -57,7 +57,9 @@ static wstr pick(std::initializer_list<const wchar_t*> names) {
     for (auto n : names) if (family_exists(n)) return n;
     return L"Segoe UI";
 }
-void fonts_create(float) {
+// zoom: below about 0.9 the small fonts are raised so no text is under 10 px at 100% Windows scaling.
+void fonts_create(float zoom) {
+    float floor_dip = zoom > 0.f ? 10.f / zoom : 0.f;
     for (int i = 0; i < F_COUNT; ++i) { if (g_fonts[i]) g_fonts[i]->Release(); g_fonts[i] = nullptr; if (g_ellipsis[i]) g_ellipsis[i]->Release(); g_ellipsis[i] = nullptr; }
     wstr text = pick({ L"Segoe UI Variable Text", L"Segoe UI", L"Inter" });
     wstr disp = pick({ L"Segoe UI Variable Display", L"Segoe UI", L"Inter Display", L"Inter" });
@@ -72,6 +74,7 @@ void fonts_create(float) {
         { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_BRAND, &disp, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL_R, &text, 13, DWRITE_FONT_WEIGHT_NORMAL },
     };
     for (auto& d : ds) {
+        if (d.size < floor_dip) d.size = floor_dip;
         g_dw->CreateTextFormat(d.fam->c_str(), nullptr, d.w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, d.size, L"en-us", &g_fonts[d.id]);
         if (g_fonts[d.id]) { g_fonts[d.id]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); g_dw->CreateEllipsisTrimmingSign(g_fonts[d.id], &g_ellipsis[d.id]); }
     }
