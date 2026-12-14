@@ -1,6 +1,6 @@
 {
-  "version": "1.7.1",
-  "notes": "Two Apply clicks within one second no longer overwrite the first backup.\nNew Bloom setting under Lens effects turns off the glow around bright lights.\nDialog text is larger and easier to read (14 px, Windows 11 style).",
-  "zip": "Surreal-1.7.1-portable.zip",
-  "sha256": "609be13cc6959c755fc65126d4dae4f819a02aab20068cff8068634eece1dc5a"
+  "version": "1.8.0",
+  "notes": "Text size is now a slider: 70% to 200%.",
+  "zip": "Surreal-1.8.0-portable.zip",
+  "sha256": "4d010fa11797db2e4783947075a0798ceb25ff9f2c42255dde49fac4693bfc75"
 }
