@@ -992,9 +992,11 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH);
     wstr cmd = L"cmd.exe /d /c ping 127.0.0.1 -n 4 >nul & del /f /q \"" + wstr(me) + L"\" & rmdir \"" + no_slash(g_app_dir) + L"\"";
     STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
+    si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(0);
     wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH);
-    if (CreateProcessW(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, sys, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it and Windows then shows a console for ping.
+    if (CreateProcessW(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
     wstr done = L"Surreal is removed.";
     if (reverted) done += fmt(L" Its settings were taken out of %d %s.", reverted, reverted == 1 ? L"game" : L"games");
     if (lived) done += fmt(L" The in-game check was removed from %d %s.", lived, lived == 1 ? L"game" : L"games");
