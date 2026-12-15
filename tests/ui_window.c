@@ -43,8 +43,22 @@ static int expected_w(HWND h, int pct) {
     return (int)lroundf(1320 * dpi * zoom);
 }
 
+/* Real mouse messages to the window: move, press, release (a frame is drawn between them). The real pointer goes
+   there too, or the system repeats its old place as a mouse move after the window resizes. */
+static void click(HWND h, int x, int y) {
+    LPARAM lp = MAKELPARAM(x, y);
+    POINT pt = { x, y }; ClientToScreen(h, &pt); SetCursorPos(pt.x, pt.y); Sleep(200);
+    PostMessageW(h, WM_MOUSEMOVE, 0, lp); Sleep(400); RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+    PostMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, lp); Sleep(400); RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+    PostMessageW(h, WM_LBUTTONUP, 0, lp); Sleep(400); RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW); Sleep(800);
+}
+static int saved_size(const wchar_t* dir) {
+    wchar_t ini[MAX_PATH]; swprintf(ini, MAX_PATH, L"%ls\\Data\\Surreal.ini", dir);
+    return (int)GetPrivateProfileIntW(L"App", L"TextSize", -1, ini);
+}
+
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 3) { printf("usage: ui_window <folder> <version>\n"); return 2; }
+    if (argc < 3) { printf("usage: ui_window <folder> <version> [settings-button-x slider-x0 slider-x1 slider-y, in design units]\n"); return 2; }
     const wchar_t* dir = argv[1];
     wchar_t want[64]; swprintf(want, 64, L"Surreal %ls", argv[2]);
 
@@ -102,7 +116,7 @@ int wmain(int argc, wchar_t** argv) {
     check(labs(cr.right - expected_w(h, 100)) <= 2, "opens at the default width for text size 100%");
     stop(h, pi);
 
-    /* The Text size slider has 7 stops (70-200%): each opens at its default width. */
+    /* The Text size slider has 5 stops (70-150%): each opens at its default width; an older 175% or 200% opens as 150%. */
     static const int stops[] = { 70, 85, 150, 175, 200 };
     for (int i = 0; i < 5; i++) {
         write_size(dir, stops[i]);
@@ -111,7 +125,33 @@ int wmain(int argc, wchar_t** argv) {
         if (!h) { check(0, "the window opens at a slider stop"); return 1; }
         GetClientRect(h, &cr);
         char msg[96]; snprintf(msg, sizeof(msg), "opens at the default width for text size %d%%", stops[i]);
-        check(labs(cr.right - expected_w(h, stops[i])) <= 2, msg);
+        check(labs(cr.right - expected_w(h, stops[i] > 150 ? 150 : stops[i])) <= 2, msg);
+        stop(h, pi);
+    }
+
+    /* The Text size slider: open Settings and click every stop, in an order that jumps both ways; each click is saved
+       and resizes the window. Needs the layout numbers from `Surreal.exe --shot ... --settings`. */
+    if (argc >= 7) {
+        float sbx = (float)_wtof(argv[3]), x0 = (float)_wtof(argv[4]), x1 = (float)_wtof(argv[5]), sy = (float)_wtof(argv[6]);
+        write_size(dir, 100);
+        pi = start(dir);
+        h = wait_window();
+        if (!h) { check(0, "the window opens for the slider test"); return 1; }
+        GetClientRect(h, &cr);
+        float sc = cr.right / 1320.f;
+        click(h, (int)(sbx * sc), (int)(cr.bottom - 28 * sc));
+        static const int order[] = { 4, 0, 1, 3, 2, 4, 2, 0 };
+        static const int pct[] = { 70, 85, 100, 125, 150 };
+        for (int k = 0; k < 8; k++) {
+            GetClientRect(h, &cr); sc = cr.right / 1320.f;
+            int i = order[k];
+            click(h, (int)((x0 + (x1 - x0) * i / 4) * sc), (int)(sy * sc));
+            char msg[96]; snprintf(msg, sizeof(msg), "clicking the slider stop %d%% saves %d%%", pct[i], pct[i]);
+            check(saved_size(dir) == pct[i], msg);
+            GetClientRect(h, &cr);
+            snprintf(msg, sizeof(msg), "the window resizes to its default size for %d%%", pct[i]);
+            check(labs(cr.right - expected_w(h, pct[i])) <= 2, msg);
+        }
         stop(h, pi);
     }
 
