@@ -207,6 +207,9 @@ std::vector<wstr> saved_candidates(const Game& g) {
         c.push_back(la + L"\\" + g.project + L"\\Saved\\");
         c.push_back(docs + L"\\My Games\\" + g.project + L"\\Saved\\");
         if (!g.name.empty()) c.push_back(docs + L"\\My Games\\" + g.name + L"\\Saved\\");
+        wstr spaced;   // OblivionRemastered -> "Oblivion Remastered": some games name the Documents folder from the project in words
+        for (size_t i = 0; i < g.project.size(); ++i) { if (i && iswupper(g.project[i]) && !iswupper(g.project[i - 1])) spaced += L' '; spaced += g.project[i]; }
+        if (spaced != g.project) c.push_back(docs + L"\\My Games\\" + spaced + L"\\Saved\\");
         c.push_back(join(parent_of(parent_of(no_slash(g.bin_dir))), L"Saved\\"));     // <Root>\<Project>\Saved (non-installed builds)
         wstr sg = known_folder(FOLDERID_SavedGames);
         if (!sg.empty()) c.push_back(sg + L"\\" + g.project + L"\\Saved\\");

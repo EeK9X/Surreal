@@ -20,6 +20,21 @@ const Tweak TWEAKS[] = {
   0, 9999, N_VRAM12, F_LIVE | F_LAG, { 1, 1, 1 }, { GAME_OWN, { L"On", L"respawn.InterpolatedRendering=1" }, END_CH },
   L"steam:1774580|exe:JediSurvivor.exe" },   // not project:SwGame, which Jedi: Fallen Order uses too
 
+// Oblivion Remastered (UE 5.3). Lines from the Oblivion Remastered Performance Fix (MIT, LTSharpe), which sets them inside the game; checked against Epic's CVar list.
+#define OBLV L"steam:2623190|exe:OblivionRemastered-Win64-Shipping.exe"
+{ "oblv_collision", C_STUTTER, L"Fixes for this game", L"Faster collision checks",
+  L"Oblivion's world has about 730 huge collision shapes that every check looked through first. This files them like everything else, which cut main-processor time by about 1 ms a frame in the author's tests. For much bigger gains, the free Oblivion Remastered Performance Fix mod patches the game itself.", nullptr,
+  500, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"^p.MaxPayloadSize=10000000" }, END_CH }, OBLV },
+{ "oblv_nanite", C_STUTTER, L"Fixes for this game", L"No freeze when traveling",
+  L"Starts Nanite's memory block at the size Oblivion always grows to, so the game doesn't freeze for up to 1.7 seconds while it resizes it at 4K. Uses 32 MB more graphics memory.", nullptr,
+  500, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"^r.Nanite.Streaming.NumInitialRootPages=3072" }, END_CH }, OBLV },
+{ "oblv_physics", C_STUTTER, L"Fixes for this game", L"Fewer physics steps on slow frames",
+  L"Simulates frames up to 30 ms (not 20 ms) in one physics step, so a slightly slow frame doesn't make the next one slower. Falling objects and ragdolls move the same but in coarser steps.", nullptr,
+  500, 9999, 0, 0, { 0, 0, 0 }, { GAME_OWN, { L"On", L"[Engine:/Script/Engine.PhysicsSettings]MaxSubstepDeltaTime=0.03\nMaxSubsteps=4" }, END_CH }, OBLV },
+{ "oblv_foliage", C_STUTTER, L"Fixes for this game", L"Simpler distant foliage",
+  L"Draws distant trees, grass and rocks with fewer triangles when you use DLSS or FSR. Saves about 1.5 ms a frame in dense forests; far leaves and rock edges look slightly simpler.", nullptr,
+  500, 9999, 0, 0, { 0, 0, 0 }, { GAME_OWN, { L"On", L"^r.Nanite.ViewMeshLODBias.Min=0.5" }, END_CH }, OBLV },
+
 // ======================================================== Stutter
 { "pipelinecache", C_STUTTER, L"Shader compilation", L"Shader pipeline cache",
   L"Uses the shader list the game ships with, so shaders are prepared during loading instead of mid-game.", nullptr,
@@ -278,6 +293,8 @@ Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
     if ((t.needs & N_VRAM12) && vram && vram < 11500)
         a.why = L"Your graphics card has less than 12 GB of memory. Digital Foundry found this makes stutter worse on such cards, so presets leave it off.";
     if (!strcmp(t.id, "pool") && pool_mb() == 0) { a.shown = false; a.usable = false; return a; }
+    if (t.only && !strncmp(t.id, "oblv_", 5) && is_file(g.bin_dir + L"OblivionPerfFix.ini"))
+        a.why = L"Oblivion Remastered Performance Fix is installed. It sets this itself, so this line only repeats it.";
     if ((t.needs & N_ISHIMURA) && !ishimura_installed_fast(g)) { a.shown = false; a.usable = false; return a; }
     if ((t.flags & F_ARGS) && (g.store == ST_XBOX || g.store == ST_EPIC || g.store == ST_EA)) {
         // Surreal can only pass start-up options through Steam or by starting the program itself.

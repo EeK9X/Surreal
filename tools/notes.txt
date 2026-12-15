@@ -1,1 +1,2 @@
 Uninstalling no longer flashes a console window.
+Oblivion Remastered gets its own fixes: collision checks, no freeze when traveling, physics steps and distant foliage.
