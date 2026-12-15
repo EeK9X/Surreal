@@ -165,6 +165,20 @@ e = run("--entries", JD, "--profile", "2")
 check("respawn.InterpolatedRendering" not in e, "Jedi fix left out of presets below 12 GB")
 e = run("--entries", JD, "--profile", "2", "--pick", "jedi_interp=1")
 check("respawn.InterpolatedRendering=1" in e, "Jedi fix can still be picked below 12 GB")
+
+# Oblivion Remastered-like game: its own tweaks, settings found under Documents\\My Games\\Oblivion Remastered
+o = run("--add", r"C:\Games\Oblivion")
+OB = o.split()[1] if o.startswith("added") else ""
+check(OB.startswith("manual:"), "Oblivion Remastered-like game added")
+e = run("--entries", OB, "--profile", "2")
+check("p.MaxPayloadSize=10000000|oblv_collision" in e and "NumInitialRootPages=3072|oblv_nanite" in e, "Oblivion: collision and Nanite fixes in Recommended")
+check("MaxSubsteps" not in e and "ViewMeshLODBias.Min" not in e, "Oblivion: physics and foliage trades are off by default")
+e = run("--entries", OB, "--profile", "2", "--pick", "oblv_physics=1,oblv_foliage=1")
+check("MaxSubstepDeltaTime=0.03" in e and "MaxSubsteps=4" in e and "ViewMeshLODBias.Min=0.5" in e, "Oblivion: physics and foliage can be picked")
+e = run("--entries", HB, "--profile", "3")
+check("MaxPayloadSize" not in e and "NumInitialRootPages" not in e, "Oblivion tweaks not offered to other games")
+ol = [l.split("|") for l in run("--list").splitlines() if l.startswith(OB)]
+check(ol and "My Games\\Oblivion Remastered\\Saved\\Config" in ol[0][5] and ol[0][6] == "confirmed", "Oblivion: settings folder found under Documents\\My Games\\Oblivion Remastered")
 e = run("--entries", HB, "--profile", "2", "--pick", "residency=1")
 check("ResidencyManagement" not in e, "memory swapping fix hidden below 16 GB")
 e = run("--entries", HB, "--profile", "3")

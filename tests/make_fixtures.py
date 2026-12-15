@@ -61,6 +61,13 @@ w(os.path.join(root, "SwGame", "Binaries", "Win64", "amd_fidelityfx_dx12.dll"), 
 w(os.path.join(local, "SwGame", "Saved", "Config", "Windows", "GameUserSettings.ini"), b"[x]\r\n")
 
 
+# 5b. Oblivion Remastered-like: UE5.3 project OblivionRemastered, Documents\\My Games\\Oblivion Remastered keeps its settings
+root = os.path.join(games, "Oblivion")
+exe(os.path.join(root, "OblivionRemastered", "Binaries", "Win64", "OblivionRemastered-Win64-Shipping.exe"), "++UE5+Release-5.3-CL-29314046")
+os.makedirs(os.path.join(root, "OblivionRemastered", "Content", "Paks"), exist_ok=True)
+docs = os.path.join(user, "Documents") if os.path.isdir(os.path.join(user, "Documents")) else os.path.join(user, "My Documents")
+w(os.path.join(docs, "My Games", "Oblivion Remastered", "Saved", "Config", "Windows", "GameUserSettings.ini"), b"[x]\r\n")
+
 # 6. Unity 2022.3 (IL2CPP) with an existing boot.config
 root = os.path.join(games, "Valley")
 w(os.path.join(root, "Valley.exe"), b"MZ" + b"\0" * 5000)

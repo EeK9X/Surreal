@@ -35,7 +35,7 @@ The one exception is optional: on first run Surreal asks whether to keep a backu
 
 For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat.
 
-Some games get fixes made just for them, shown first on the Stutter tab under "Fixes for this game". The first is Star Wars Jedi: Survivor's hidden camera and animation stutter fix that Digital Foundry found. It only works inside the running game, so turn on the in-game check (or use UUU).
+Some games get fixes made just for them, shown first on the Stutter tab under "Fixes for this game". The first is Star Wars Jedi: Survivor's hidden camera and animation stutter fix that Digital Foundry found. It only works inside the running game, so turn on the in-game check (or use UUU). Oblivion Remastered gets four of its own: faster collision checks and no freeze when traveling (on by default), plus fewer physics steps and simpler distant foliage (off by default). The settings come from the free Oblivion Remastered Performance Fix mod (MIT), which does far more by patching the game itself; Surreal notes when it's installed.
 
 ## My setup
 
