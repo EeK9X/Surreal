@@ -1,1 +1,1 @@
-Text size is now a slider: 70% to 200%.
+Uninstalling no longer flashes a console window.

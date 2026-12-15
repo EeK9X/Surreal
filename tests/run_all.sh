@@ -27,12 +27,13 @@ x86_64-w64-mingw32-gcc -O2 -s -o "$T/tar.exe" tests/fake_tar.c
 x86_64-w64-mingw32-windres tests/fake_broken.rc -O coff -o "$T/broken.o"
 x86_64-w64-mingw32-gcc -s -o "$T/broken.exe" tests/fake_broken.c "$T/broken.o"
 x86_64-w64-mingw32-gcc -O2 -s -municode -o "$T/ui_window.exe" tests/ui_window.c -luser32 -lgdi32
+x86_64-w64-mingw32-gcc -O2 -s -municode -o "$T/ui_uninstall.exe" tests/ui_uninstall.c -luser32
 V=$(awk '/define SURREAL_VER_(MAJOR|MINOR|PATCH) /{v=v (v==""?"":".") $3} END{print v}' src/version.h)
 
 fail=0
 for t in "tests/run_tests.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_mysetup.py $W $WINEPREFIX build/Surreal.exe" \
-         "tests/test_ui.py $W $WINEPREFIX build/Surreal.exe $T/ui_window.exe $V" \
+         "tests/test_ui.py $W $WINEPREFIX build/Surreal.exe $T/ui_window.exe $V $T/ui_uninstall.exe" \
          "tests/test_update.py $W $WINEPREFIX build/Surreal.exe $T/Surreal-9.9.9.exe $T/tar.exe $T/broken.exe"; do
   echo "== $t" | cut -d' ' -f1-2
   timeout 1500 python3 $t > "$T/out.txt" 2>&1 || fail=1
