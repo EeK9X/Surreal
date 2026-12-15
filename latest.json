@@ -1,6 +1,6 @@
 {
-  "version": "1.8.0",
-  "notes": "Text size is now a slider: 70% to 200%.",
-  "zip": "Surreal-1.8.0-portable.zip",
-  "sha256": "4d010fa11797db2e4783947075a0798ceb25ff9f2c42255dde49fac4693bfc75"
+  "version": "1.8.1",
+  "notes": "Uninstalling no longer flashes a console window.",
+  "zip": "Surreal-1.8.1-portable.zip",
+  "sha256": "3b7fae7b0f6bf2e3be72816b43b61e352402459af251e8d26e2ffdf105ac9164"
 }
