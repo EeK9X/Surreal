@@ -1062,8 +1062,8 @@ void check_updates_flow() {
 // everything larger); height only shows more or less. Surreal always opens at the default size for the text size,
 // made smaller only when the screen is too small for it. A dragged size is never saved.
 static const float DESIGN_W = 1320, DESIGN_H = 860, MIN_ZOOM = 0.5f, MAX_ZOOM = 4.f;
-const int TEXT_STOPS[7] = { 70, 85, 100, 125, 150, 175, 200 };
-static int clamp_text_size(int v) { for (int t : TEXT_STOPS) if (t == v) return v; return 100; }
+const int TEXT_STOPS[TEXT_STOP_COUNT] = { 70, 85, 100, 125, 150 };
+int clamp_text_size(int v) { for (int t : TEXT_STOPS) if (t == v) return v; return v > 150 && v <= 200 ? 150 : 100; }
 static RECT work_area(HWND h) {
     MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
     return mi.rcWork;
@@ -1312,6 +1312,7 @@ static int find_game(const wstr& key) {
 static wstr tri_s(int t) { return t == T_YES ? L"yes" : t == T_NO ? L"no" : L"unknown"; }
 static int shot(const wstr& path, int game, int tab, int w, int h, float scale, bool settings, const wstr& dialog, float scroll) {
     A.shot = true;
+    A.text_size = clamp_text_size(_wtoi(ini_read(app_ini(), L"App", L"TextSize", L"100").c_str()));
     if (game >= 0) select_game(game); else A.sel = -1;
     A.tab = tab; A.settings_open = settings;
     if (dialog == L"firstrun") open_settings_backup_choice(true);
@@ -1339,6 +1340,8 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     bool ok = save_png(bmp, path);
     rt->Release(); bmp->Release();
     out(ok ? L"shot " + path : L"shot failed");
+    if (settings) out(fmt(L"slider %.1f %.1f %.1f", A.r_slider.x, A.r_slider.r(), A.r_slider.y));
+    out(fmt(L"settingsbtn %.1f %.1f", A.r_settings_btn.cx(), A.r_settings_btn.cy()));
     if (settings) out(fmt(L"kofi %d %d %d %d of %d", (int)A.r_kofi.x, (int)A.r_kofi.y, (int)A.r_kofi.w, (int)A.r_kofi.h, (int)ui.W));
     return ok ? 0 : 4;
 }
@@ -1537,6 +1540,12 @@ static int cli(int argc, wchar_t** argv) {
             wstr c = run_compare(runs);
             if (!c.empty()) out(L"compare " + c);
         }
+        return 0;
+    }
+    if (!arg(L"--textsize").empty()) {   // the stop a saved Text size loads as, and the list of stops
+        out(fmt(L"textsize %d", clamp_text_size(_wtoi(arg(L"--textsize").c_str()))));
+        wstr l; for (int t : TEXT_STOPS) l += fmt(L"%d ", t);
+        out(L"stops " + l);
         return 0;
     }
     if (!arg(L"--upscalers").empty()) {

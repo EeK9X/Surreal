@@ -99,10 +99,16 @@ static int slider(int id, R r, const std::vector<wstr>& labels, int sel) {
     bool drag = ui.pressed == id && ui.mouse_down;
     int shown = drag ? slider_stop(r, n, ui.mx) : sel;
     float x0 = r.x + 10, x1 = r.x + r.w - SLIDER_VALUE_W - 10, step = (x1 - x0) / (n - 1), cy = r.cy(), tx = x0 + step * shown;
-    ui.fill(R(x0, cy - 2, x1 - x0, 4), T.border2, 2);
+    // 4 px track (accent up to the thumb, muted gray after it), an 8 px dot at every stop, then a 20 px thumb:
+    // control fill with a thin border around a 12 px accent center.
+    ui.fill(R(x0, cy - 2, x1 - x0, 4), T.text3, 2);
     ui.fill(R(x0, cy - 2, tx - x0, 4), T.acc, 2);
-    for (int i = 0; i < n; ++i) if (i != shown) ui.circle(x0 + step * i, cy, 2.5f, i < shown ? T.on_acc : T.border2);
-    ui.circle(tx, cy, 9, drag || ui.hot == id ? T.acc_hover : T.acc);
+    for (int i = 0; i < n; ++i) ui.circle(x0 + step * i, cy, 4, i <= shown ? T.acc : T.text3);
+    bool hot = drag || ui.hot == id;
+    ui.circle(tx, cy, 10, T.border2);
+    ui.circle(tx, cy, 9.5f, T.surf2);
+    ui.circle(tx, cy, 6, hot ? T.acc_hover : T.acc);
+    A.r_slider = R(x0, cy, x1 - x0, 0); A.r_slider.y += A.body_scroll;
     ui.text(R(r.x + r.w - SLIDER_VALUE_W + 4, r.y, SLIDER_VALUE_W - 4, r.h), labels[shown], F_LABEL, T.text, A_LEFT);
     return ui.take_click(id) ? slider_stop(r, n, ui.mx) : -1;
 }
@@ -259,6 +265,7 @@ static void draw_sidebar() {
     float half = (SW - 24) / 2;
     if (button(uid("add"), R(8, ui.H - 46, half, 36), L"Add game", K_GHOST, I_PLUS)) ui.defer([] { add_game_dialog(); });
     R sr(16 + half, ui.H - 46, half, 36);
+    A.r_settings_btn = sr;
     if (A.settings_open) ui.fill(sr, sel_row(), 6);
     if (button(uid("settings"), sr, L"Settings", K_GHOST, I_GEAR)) ui.defer([] { A.settings_open = !A.settings_open; A.body_scroll = 0; });
 }
@@ -1522,7 +1529,7 @@ static void draw_settings(float x0, float w0) {
     // appearance: theme, then text size under it
     {
         std::vector<wstr> th = { L"Dark", L"Light", L"Match Windows" };
-        std::vector<wstr> ts = { L"70%", L"85%", L"100%", L"125%", L"150%", L"175%", L"200%" };
+        std::vector<wstr> ts = { L"70%", L"85%", L"100%", L"125%", L"150%" };
         float sw = seg_w(th), tw2 = 330, rw = btn_w(L"Reset window size", false);
         float lw = std::max(ui.text_w(L"Theme", F_BODY_B), ui.text_w(L"Text size", F_BODY_B));
         wstr hint = L"Size of all text and of the window. Surreal always opens at this size; dragging its width resizes everything until it closes.";
@@ -1541,7 +1548,7 @@ static void draw_settings(float x0, float w0) {
         ui.line(x + 20, ry - 8, x + w - 20, ry - 8, T.border);
         ui.text(R(x + 20, ry, lw + 2, SEG_H), L"Text size", F_BODY, T.text2);
         int tcur = 2;
-        for (int i = 0; i < 7; ++i) if (TEXT_STOPS[i] == A.text_size) tcur = i;
+        for (int i = 0; i < TEXT_STOP_COUNT; ++i) if (TEXT_STOPS[i] == A.text_size) tcur = i;
         int t = slider(uid("textsize"), R(hx, ry, tw2, SEG_H), ts, tcur);
         if (t >= 0 && t != tcur) ui.defer([t] { set_text_size(TEXT_STOPS[t]); });
         R rr(hx + tw2 + 12, ry - 2, rw, 36);

@@ -29,7 +29,7 @@ struct AppState {
     float scale = 1;                // pixels per design unit: dpi * zoom
     float dpi = 1;                  // the monitor's Windows scale (1 = 100%)
     float zoom = 1;                 // size of the whole UI: the text size when Surreal opens, then follows the window's width
-    int text_size = 100;            // Settings > Text size, in percent (70, 85, 100, 125, 150, 175, 200)
+    int text_size = 100;            // Settings > Text size, in percent (70, 85, 100, 125, 150)
     bool shot = false;              // rendering to a PNG (no native controls)
     std::vector<Game> games;
     std::vector<int> status;        // GameStatus per game
@@ -60,6 +60,8 @@ struct AppState {
     wstr theme_pref = L"dark";
     // native text boxes (hidden when not on screen)
     HWND ed_search = nullptr, ed_custom = nullptr, ed_args = nullptr;
+    R r_slider;                     // the Text size track this frame: x0, x1 = x + w, y (tests click it)
+    R r_settings_btn;               // the sidebar's Settings button this frame (tests click it)
     R r_kofi;                       // where About drew the Ko-fi link this frame (tests check it fits)
     bool update_checking = false;   // a check is running
     wstr update_status;             // last check's result, shown under About
@@ -114,7 +116,9 @@ void open_settings_backup_choice(bool first_run);
 void uninstall_flow();
 void check_updates_flow();
 void apply_theme_pref();
-extern const int TEXT_STOPS[7];   // Settings > Text size: the 7 stops
+#define TEXT_STOP_COUNT 5
+extern const int TEXT_STOPS[TEXT_STOP_COUNT];   // Settings > Text size: the 5 stops, 100% in the middle
+int clamp_text_size(int percent);   // a stop; 175% and 200% (older versions) become 150%, anything else 100%
 void set_text_size(int percent);  // saves it and resizes the window to that size's default at once
 void proof_start();
 void proof_end(int result);    // 0: cancel, 1: looked blurry, 2: looked normal

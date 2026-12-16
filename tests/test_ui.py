@@ -15,19 +15,23 @@ shutil.rmtree(APP, ignore_errors=True); os.makedirs(os.path.join(APP, "Data"))
 shutil.copy(EXE, APP); shutil.copy(UIW, APP)
 open(os.path.join(APP, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\n")
 
-r = subprocess.run(["timeout", "240", W, os.path.join(APP, "ui_window.exe"), r"C:\surreal-ui", VER], cwd=APP,
-                   capture_output=True, text=True, errors="replace")
-for line in r.stdout.splitlines():
-    if line.startswith(("PASS", "FAIL")): check(line.startswith("PASS"), "window: " + line[5:])
-    elif line.startswith("  "): print(line)
-check(r.returncode == 0, "window test finished")
-
+# Layout of Settings (design units) for the slider clicks in ui_window.exe.
 def shot(name, *args):
     out = os.path.join(APP, "o.txt")
     if os.path.exists(out): os.remove(out)
     subprocess.run(["timeout", "90", W, os.path.join(APP, "Surreal.exe"), "--shot", "C:\\surreal-ui\\%s.png" % name, *args,
                     "--out", r"C:\surreal-ui\o.txt"], cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+lay = shot("layout", "--settings", "--size", "1320x860")
+ms, mb = re.search(r"slider (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)", lay), re.search(r"settingsbtn (-?[\d.]+)", lay)
+check(ms is not None and mb is not None, "the shot reports where the slider and the Settings button are")
+geom = [mb.group(1), ms.group(1), ms.group(2), ms.group(3)] if ms and mb else []
+r = subprocess.run(["timeout", "400", W, os.path.join(APP, "ui_window.exe"), r"C:\surreal-ui", VER, *geom], cwd=APP,
+                   capture_output=True, text=True, errors="replace")
+for line in r.stdout.splitlines():
+    if line.startswith(("PASS", "FAIL")): check(line.startswith("PASS"), "window: " + line[5:])
+    elif line.startswith("  "): print(line)
+check(r.returncode == 0, "window test finished")
 
 for theme in ("dark", "light"):
     o = shot("settings-300-" + theme, "--settings", "--size", "1320x860", "--scale", "3", "--theme", theme)

@@ -1,1 +1,1 @@
-Uninstalling no longer flashes a console window.
+The Text size slider has five stops (70%, 85%, 100%, 125%, 150%) with 100% in the middle and a dot at every stop; a saved 175% or 200% now opens as 150%.
