@@ -1,6 +1,6 @@
 {
-  "version": "1.8.1",
-  "notes": "Uninstalling no longer flashes a console window.",
-  "zip": "Surreal-1.8.1-portable.zip",
-  "sha256": "3b7fae7b0f6bf2e3be72816b43b61e352402459af251e8d26e2ffdf105ac9164"
+  "version": "1.8.2",
+  "notes": "The Text size slider has five stops (70%, 85%, 100%, 125%, 150%) with 100% in the middle and a dot at every stop; a saved 175% or 200% now opens as 150%.",
+  "zip": "Surreal-1.8.2-portable.zip",
+  "sha256": "cd910f4ee905895792d9ee6382953039195662791c4960e37c0704ae1c9ec3be"
 }
