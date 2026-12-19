@@ -1,7 +1,11 @@
 #!/bin/sh
 # Renders every screen to PNG through Surreal's --shot mode, from a fresh fixture state.
-# Usage: tests/screenshots.sh <wine runner> <WINEPREFIX> <Surreal.exe> <output folder>
-W="$1"; P="$2"; EXE="$3"; O="$4"
+# Usage: tests/screenshots.sh <wine runner> <WINEPREFIX> <Surreal.exe> <output folder> [readme]
+#   readme: only the README gallery (docs/screenshots), rendered at 500% and downscaled once to 2400 px wide.
+#   Needs Microsoft's Segoe UI Variable (Text, Display, Small; every weight under one family name) in the
+#   prefix's Fonts folder and listed under HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts, or
+#   DirectWrite falls back to another font: check the pictures. Never commit the font files. Made-up games only.
+W="$1"; P="$2"; EXE="$3"; O="$4"; R="$5"
 D="$P/drive_c/surreal"
 HERE=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$D"; mkdir -p "$D/shots" "$O"
@@ -11,8 +15,9 @@ export SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090"
 python3 "$HERE/make_fixtures.py" "$P" "$D/Data" >/dev/null
 cd "$D" || exit 1
 HB=manual:c383ce3ae00f; HOL=manual:8def512991de; FF=manual:36904a21f95f; AC=manual:d1b136c8dd1d
+rshot() { [ -n "$R" ] || return 0; name=$1; shift; timeout 180 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" --scale 5 "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
 run() { timeout 90 "$W" Surreal.exe "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; }
-shot() { name=$1; shift; timeout 90 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
+shot() { [ -n "$R" ] && return; name=$1; shift; timeout 90 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
 printf '[App]\r\nFirstRunDone=1\r\n' > Data/Surreal.ini
 run --add 'C:\Games\Hellblade2\Hellblade2\Binaries\Win64\Hellblade2-Win64-Shipping.exe' --name "Senua's Saga: Hellblade II"
 run --add 'C:\Games\High On Life' --name 'High On Life'
@@ -84,6 +89,15 @@ shot 30-jedi-lighting --game $JD --tab 4
 shot 31-verify-stutter-light --game $JD --tab 6 --scroll 420 --theme light
 shot 32-verify-stutter-300 --game $JD --tab 6 --scroll 420 --size 1280x800 --scale 3
 shot 33-verify-stutter-tech --game $JD --tab 6 --scroll 420 --tech
+rshot overview --game $HB --tab 0
+rshot stutter --game $HB --tab 1
+rshot clarity --game $HB --tab 2
+rshot quality --game $HB --tab 3
+rshot lighting --game $HB --tab 4
+rshot input-lag --game $HB --tab 5
+rshot verify --game $HB --tab 6 --scroll 640
+rshot tools --game $HB --tab 7
+rshot settings --game $HB --settings
 # 1.2: other engines
 export SURREAL_TEST_HZ=144
 add_id() { run --add "$1" --name "$2"; sed -n 's/^added \([^ ]*\).*/\1/p' o.txt | tr -d '\r'; }
@@ -121,4 +135,9 @@ run --my-add $HOL --key r.Foliage.LODDistanceScale
 shot 49-mysetup-added --game $HOL --tab 9 --scroll 300
 shot 50-mysetup-empty --game $HB --tab 9
 shot 51-mysetup-narrow --game $HOL --tab 9 --size 1100x720 --scroll 300
-cp shots/*.png "$O"/
+rshot my-setup --game $HOL --tab 9
+if [ -n "$R" ]; then
+  for f in shots/*.png; do convert "$f" -filter Lanczos -resize 2400x -strip "$O/$(basename "$f")"; done
+else
+  cp shots/*.png "$O"/
+fi

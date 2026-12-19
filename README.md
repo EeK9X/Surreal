@@ -4,6 +4,33 @@ Surreal fixes and upgrades Unreal Engine games (UE4 and UE5) on Windows: shader 
 
 It also finds Unity, Frostbite (for example Dead Space) and RE Engine games, and accepts any other game through Add game, with the fixes that are real for each engine (see Other engines below).
 
+## Screenshots
+
+Made-up games, Dark theme, default window size. Click a picture for full size.
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="420" alt="Overview tab. What Surreal changes in a game, tab by tab, and what the in-game check confirmed."></a><br><sub>Overview: what Surreal changes in a game, tab by tab, and what the in-game check confirmed.</sub></td>
+<td align="center"><a href="docs/screenshots/stutter.png"><img src="docs/screenshots/stutter.png" width="420" alt="Stutter tab. Shader caching, streaming and memory fixes, each with a plain explanation."></a><br><sub>Stutter: shader caching, streaming and memory fixes, each with a plain explanation.</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/clarity.png"><img src="docs/screenshots/clarity.png" width="420" alt="Clarity tab. Turn off chromatic aberration, vignette, film grain and other lens effects."></a><br><sub>Clarity: turn off chromatic aberration, vignette, film grain and other lens effects.</sub></td>
+<td align="center"><a href="docs/screenshots/quality.png"><img src="docs/screenshots/quality.png" width="420" alt="Quality tab. Shadows, view distance and detail past the game's own menus."></a><br><sub>Quality: shadows, view distance and detail past the game's own menus.</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/lighting.png"><img src="docs/screenshots/lighting.png" width="420" alt="Lighting tab. Ray-traced lighting and reflections the game already contains."></a><br><sub>Lighting: ray-traced lighting and reflections the game already contains.</sub></td>
+<td align="center"><a href="docs/screenshots/input-lag.png"><img src="docs/screenshots/input-lag.png" width="420" alt="Input lag tab. Frames queued ahead, frame-rate cap, intro videos."></a><br><sub>Input lag: frames queued ahead, frame-rate cap, intro videos.</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/verify.png"><img src="docs/screenshots/verify.png" width="420" alt="Verify tab. What the running game actually uses, setting by setting."></a><br><sub>Verify: what the running game actually uses, setting by setting.</sub></td>
+<td align="center"><a href="docs/screenshots/tools.png"><img src="docs/screenshots/tools.png" width="420" alt="Tools tab. SCSKiller, Universal Unreal Engine Unlocker and the upscalers found in the game."></a><br><sub>Tools: SCSKiller, Universal Unreal Engine Unlocker and the upscalers found in the game.</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/my-setup.png"><img src="docs/screenshots/my-setup.png" width="420" alt="My setup tab. Keep your own tuning, compare it with Surreal's and switch with one click."></a><br><sub>My setup: keep your own tuning, compare it with Surreal's and switch with one click.</sub></td>
+<td align="center"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Settings tab. Theme, text size, settings backup, updates and About."></a><br><sub>Settings: theme, text size, settings backup, updates and About.</sub></td>
+</tr>
+</table>
+
 ## Download
 
 Get `Surreal-<version>-portable.zip` from [Releases](https://github.com/EeK9X/Surreal/releases/latest). Each release also has `SHA256SUMS.txt` to check the download.
