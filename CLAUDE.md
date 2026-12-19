@@ -8,6 +8,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
 - Text at 100%: body 14 px Regular, Semibold >= 14 px, captions 12 px Regular only, headings 16-20 px Semibold, max 3 sizes per screen, Segoe UI Variable Text else Segoe UI.
 - Must fit at 4K / 300% at every text size (slider, 5 stops: 70/85/100/125/150%, 100% default in the middle, a dot on the track at each stop); window opens at its default size; content scales with width.
+- README screenshots: one per main tab or feature; screens that need a game, hardware or live data use a screenshot build with made-up sample data (compile switch, off by default, never in a release, a build check enforces it). Real Segoe UI Variable under Wine via dev-rules `snippets/screenshots/setup-segoe-wine.sh`; never a stand-in font, never EeK's PC. Window at 400-500%, Dark, default size, client area cropped exactly, downscaled once (Lanczos) to 2400 px wide when wider, PNG under about 1 MB in `docs/screenshots/`, checked at 100%; re-capture after visible changes.
 - Admin rights: if the app asks for them, About and the README say exactly why, what it does not do, and what works without them.
 - Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.
 - Updates: manual "Check for updates" only, from `latest.json` on the `builds` branch. Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
@@ -36,7 +37,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Before ready: `/code-review` and `/simplify`. Handoff notes go in the PR description.
 
 ## Git and safety
-- Work on a branch with a PR. Apps with a `builds` branch: once checks pass (all green; private or no CI: build and test the up-to-date branch in the session, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
+- Work on a branch with a PR. Apps with a builds location: once checks pass (all green; private or no CI: build and test the up-to-date branch in the session, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
 - Websites and live databases: open the PR and wait for EeK's go. Docs-only changes may go straight to main.
 - Nothing destructive without EeK's approval of that exact action. EeK does repo settings, tokens, force-pushes and deleting unmerged branches by hand; give the steps.
 - EeK is not a developer: deliver finished results and exact next steps for Windows and the Claude desktop app. Scripts ship zipped with a double-click `.cmd` that keeps its window open.
@@ -45,5 +46,5 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 
 - Version: `src/version.h` only. Release notes for `latest.json` and the GitHub release: `tools/notes.txt` (one short line per user-visible change since the last release; rewrite it for each release). Notes say only what changed for users, never tokens (`tools/lint.sh` checks notes.txt and README). Package: `sh tools/package.sh`.
 - Public repo (from 1.7): CI on GitHub runs `tests/run_all.sh` (fast on drafts, full when ready). Quick check after edits: `sh tests/run_all.sh fast` (rule checks, unused-code check, build, Lua mod test). Full gate before ready: `sh tests/run_all.sh` (Wine: scenarios, My setup, window/UI, updates). Wine: WineHQ stable (`/opt/wine-stable`), Ubuntu's wine crashes in cloud sessions.
-- Screens for review: `sh tests/screenshots.sh <wine runner> <WINEPREFIX> build/Surreal.exe <out folder>`.
+- Screens for review: `sh tests/screenshots.sh <wine runner> <WINEPREFIX> build/Surreal.exe <out folder>`. README gallery (`docs/screenshots`): add `readme` and an absolute out folder; it renders at 500% through `--shot` (exact client area) and downscales once. DirectWrite only sees fonts listed under the registry's Fonts key, so register the Segoe UI Variable files there (Text, Display, Small, each weight under one typographic family) and check a 100% crop for Inter.
 - Branch rule (2026-12-17): `main` requires the `gate` check, so every change, docs included, goes through a pull request; Claude merges a docs-only one once `gate` passes. Never make `gate` conditional or require any other job.
