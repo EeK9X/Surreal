@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 bash tools/lint.sh
 sh tools/unused.sh
+bash tools/release-due-test.sh
 ./build.sh >/dev/null
 python3 tests/test_lua_mod.py | tail -1
 [ "$1" = "fast" ] && exit 0
