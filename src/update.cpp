@@ -2,7 +2,8 @@
 //
 // Runs only when the user clicks: never at start, never on a timer. Reads latest.json and the portable zip from
 // the `builds` branch of Surreal's own GitHub repository (SURREAL_REPO) through the contents API, with WinHTTP.
-// The repository is public, so no sign-in or token is needed.
+// The repository is public, so no sign-in or token is needed. The API allows 60 requests an hour per internet address;
+// once it says that limit is reached, the same file comes from raw.githubusercontent.com (up to 5 minutes behind).
 //
 // Install: download into Data\update, check the SHA-256 from latest.json, unpack with Windows' tar.exe, back up
 // the settings to Data\settings.pre-update, rename each current file to <name>.old.<ext> (works while Surreal runs),
@@ -66,34 +67,53 @@ void update_forget_token() {
 }
 
 // ---------------------------------------------------------------- GitHub
-// Tests point this at a local server; only a loopback address is accepted.
-static wstr contents_base() {
+// Tests point this at a local server; only a loopback address is accepted. Empty: the real GitHub.
+static wstr test_base() {
     wstr t = env(L"SURREAL_TEST_UPDATE_BASE");
-    if (starts_with_i(t, L"http://127.0.0.1:")) return t.back() == L'/' ? t : t + L"/";
-    return wstr(L"https://api.github.com/repos/") + SURREAL_REPO + L"/contents/";
+    if (!starts_with_i(t, L"http://127.0.0.1:")) return L"";
+    return t.back() == L'/' ? t : t + L"/";
 }
-// A file on the builds branch, raw. A redirect to GitHub's file host is followed (https only).
-static int get_builds_file(const wstr& name, str* body, const wstr& to_file,
-                           const std::function<void(unsigned long long, unsigned long long)>& progress) {
+static wstr api_url(const wstr& name) {
+    wstr t = test_base();
+    return (t.empty() ? wstr(L"https://api.github.com/repos/") + SURREAL_REPO + L"/" : t) + L"contents/" + name + L"?ref=builds";
+}
+static wstr plain_url(const wstr& name) {
+    wstr t = test_base();
+    return t.empty() ? wstr(L"https://raw.githubusercontent.com/") + SURREAL_REPO + L"/builds/" + name : t + L"plain/" + name;
+}
+using Progress = std::function<void(unsigned long long, unsigned long long)>;
+// One GET. A redirect to GitHub's file host is followed (https only).
+static int get_file(const wstr& url, const wchar_t* headers, str* body, const wstr& to_file, const Progress& progress) {
     const unsigned long long limit = body ? (1ull << 20) : (200ull << 20);   // latest.json: 1 MB; the zip: 200 MB
     HttpOpts o;
     o.follow = false; o.timeouts = true; o.max_bytes = limit;
     wstr loc; o.location = &loc;
-    o.headers = L"Accept: application/vnd.github.raw+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
-    int st = http_request(contents_base() + name + L"?ref=builds", o, body, to_file, progress);
+    o.headers = headers;
+    if (body) body->clear();
+    int st = http_request(url, o, body, to_file, progress);
     for (int hop = 0; hop < 3 && (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) && !loc.empty(); ++hop) {
         HttpOpts p; p.follow = false; p.timeouts = true; p.max_bytes = limit; p.headers = L"Accept: application/octet-stream\r\n";
         wstr next = loc; loc.clear(); p.location = &loc;
-        bool local = starts_with_i(contents_base(), L"http://127.0.0.1:");
-        if (!starts_with_i(next, L"https://") && !(local && starts_with_i(next, L"http://127.0.0.1:"))) return 0;
+        if (!starts_with_i(next, L"https://") && !(!test_base().empty() && starts_with_i(next, L"http://127.0.0.1:"))) return 0;
         if (body) body->clear();
         st = http_request(next, p, body, to_file, progress);
     }
     return st;
 }
+static bool github_limited(int st) { return st == 403 || st == 429; }
+// A file on the builds branch, raw. The API comes first because it always has the newest file; the plain address is
+// asked only at the API's limit. When that gives no answer either, the limit is the reason to show. A check and a
+// download each read one file, so neither asks the API again after it said no.
+static int get_builds_file(const wstr& name, str* body, const wstr& to_file, const Progress& progress) {
+    int st = get_file(api_url(name), L"Accept: application/vnd.github.raw+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n", body, to_file, progress);
+    if (!github_limited(st) || g_http_cancel) return st;
+    log_line(fmt(L"Update: GitHub's API limit reached (HTTP %d), using the plain address", st));
+    int plain = get_file(plain_url(name), L"", body, to_file, progress);
+    return plain ? plain : st;
+}
 static wstr problem(int st, const wchar_t* what) {
     if (st == 0) return L"Surreal couldn't reach GitHub. Check the internet connection and try again.";
-    if (st == 403 || st == 429) return L"GitHub's hourly limit for update checks was reached. Try again in an hour.";
+    if (github_limited(st)) return L"GitHub is limiting requests right now. Try again in an hour.";
     if (st == 404) return wstr(L"No ") + what + L" was found on GitHub. No build may be published yet.";
     return fmt(L"GitHub answered with error %d.", st);
 }
@@ -168,6 +188,8 @@ bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(
                                total ? 0.8 * got / (double)total : -1);
     });
     if (g_http_cancel) return give_up(L"Canceled.");
+    // Each publish replaces the zip, so a missing one means the offer was already out of date.
+    if (st == 404) return give_up(L"A newer version has just replaced this one. Check for updates again in 5 minutes.");
     if (st != 200 || !is_file(zip)) return give_up(problem(st, L"portable zip"));
     // 2. Verify.
     if (progress) progress(L"Checking the download", 0.82);

@@ -1,10 +1,11 @@
 # Update check and install under Wine, against a local stand-in for GitHub (tests/update_server.py).
 # Covers: no Authorization header ever sent (public repository), an old version's saved token removed, up to date,
 # newer, offline, unsafe file name, SHA-256 mismatch, wrong version inside the zip, install with settings backup,
-# GitHub's hourly limit, clean-up by the new copy, uninstall removes leftovers.
+# GitHub's hourly limit (the plain address takes over; both limited; a replaced zip), clean-up by the new copy,
+# uninstall removes leftovers.
 # Also: missing checksum, an interrupted swap undone at the next start, and a new version that doesn't start (rolled back).
 # Usage: python3 tests/test_update.py <wine runner> <WINEPREFIX> <Surreal.exe> <Surreal.exe built as 9.9.9> <fake tar.exe> <broken 9.9.9 exe>
-import hashlib, http.server, json, os, shutil, socket, subprocess, sys, threading, time, zipfile
+import hashlib, json, os, shutil, socket, subprocess, sys, time, zipfile
 
 W, PFX, EXE, EXE9, TAR, BROKEN = sys.argv[1:7]
 C = os.path.join(PFX, "drive_c")
@@ -18,17 +19,12 @@ def check(cond, what):
 
 def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
-PORT, DEAD, LIMIT = free_port(), free_port(), free_port()
-class Limited(http.server.BaseHTTPRequestHandler):   # GitHub when the hourly limit for unsigned requests is used up
-    def log_message(self, *a): pass
-    def do_GET(self):
-        self.send_response(403); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
-threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", LIMIT), Limited).serve_forever, daemon=True).start()
+PORT, DEAD = free_port(), free_port()
 ENV = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")}
 def run(*args, port=None):
     out = os.path.join(APP, "o.txt")
     if os.path.exists(out): os.remove(out)
-    env = dict(ENV, SURREAL_TEST_UPDATE_BASE="http://127.0.0.1:%d/contents/" % (port or PORT))
+    env = dict(ENV, SURREAL_TEST_UPDATE_BASE="http://127.0.0.1:%d/" % (port or PORT))
     subprocess.run(["timeout", "120", W, os.path.join(APP, "Surreal.exe"), *args, "--out", r"C:\surreal-upd\o.txt"], cwd=APP, env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return open(out, encoding="utf-8").read().strip() if os.path.exists(out) else ""
@@ -91,9 +87,48 @@ try:
     publish("9.8.0", exe=EXE)   # newer than this build, but the exe inside is this build
     o = run("--update-install")
     check(o.startswith("error") and "not 9.8.0" in o and rb(os.path.join(APP, "Surreal.exe")) == before, "a zip with another version inside is refused")
-    # GitHub's hourly limit for unsigned requests
-    o = run("--update-check", port=LIMIT)
-    check(o.startswith("error") and "hourly limit" in o, "GitHub's hourly limit: says to try again later")
+    # GitHub's hourly limit: the API says no, so the plain address gives the file, and the API is asked once
+    def limit(**kw):
+        for f, code in (("limited", kw.get("api")), ("limited-plain", kw.get("plain"))):
+            p = os.path.join(SRV, f)
+            if code is not None: open(p, "w").write(str(code))
+            elif os.path.exists(p): os.remove(p)
+        open(os.path.join(SRV, "requests.log"), "w").close()
+    def asked(path): return sum(l.startswith(path) for l in open(os.path.join(SRV, "requests.log")))
+    publish("9.9.9")
+    limit()
+    run("--update-check")
+    check(asked("/contents/") == 1 and asked("/plain/") == 0, "API works: the plain address isn't asked")
+    for code in (403, 429):
+        limit(api=code)
+        o = run("--update-check")
+        check(o.startswith("newer 9.9.9 ") and asked("/contents/") == 1 and asked("/plain/latest.json") == 1, "API limited (%d): the newer version is found at the plain address, the API asked once" % code)
+    for code in (429, 0):
+        limit(api=403, plain=code)
+        o = run("--update-check")
+        check(o.startswith("error") and "limiting requests" in o, "API limited, plain address %s: says GitHub is limiting requests (%s)" % ("limited too" if code else "gives no answer", o))
+    limit(api=403)
+    publish("9.9.9", sha="0" * 64)
+    o = run("--update-install")
+    check(o.startswith("error") and "SHA-256" in o and rb(os.path.join(APP, "Surreal.exe")) == before, "API limited: a zip from the plain address with the wrong checksum is refused")
+    publish("9.9.9")
+    # latest.json still names a zip that a newer publish has replaced
+    zp = os.path.join(SRV, "Surreal-9.9.9-portable.zip")
+    for code in (None, 403):
+        limit(api=code)
+        os.rename(zp, zp + ".gone")
+        o = run("--update-install")
+        os.rename(zp + ".gone", zp)
+        check(o.startswith("error") and "again in 5 minutes" in o and rb(os.path.join(APP, "Surreal.exe")) == before and not os.path.exists(os.path.join(APP, "Data", "update")), "zip replaced (API %s): says to check again in 5 minutes, nothing changed" % ("limited" if code else "works"))
+    limit(api=403)
+    o = run("--update-install")
+    check(o == "installed 9.9.9" and asked("/contents/") == 2 and asked("/plain/") == 2, "API limited: check and install both finish from the plain address (" + o + ")")
+    limit()
+    # back to this build for the normal install below
+    shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
+    for f in ("Surreal.old.exe", "README.old.txt"): os.remove(os.path.join(APP, f))
+    open(os.path.join(APP, "README.txt"), "w").write("old readme\r\n")
+    for d in ("update", "settings.pre-update"): shutil.rmtree(os.path.join(APP, "Data", d))
     # install
     open(os.path.join(SRV, "requests.log"), "w").close()
     publish("9.9.9")
@@ -117,7 +152,7 @@ try:
     o = run("--update-install", "--restart")
     check(o == "installed 9.9.9\nrestarted", "install and restart (" + o.replace("\n", " / ") + ")")
     for _ in range(40):
-        if not os.path.exists(os.path.join(APP, "Surreal.old.exe")): break
+        if not os.path.exists(os.path.join(APP, "Surreal.old.exe")) and not os.path.exists(os.path.join(APP, "Data", "update")): break   # the folder goes last
         time.sleep(0.5)
     check(not os.path.exists(os.path.join(APP, "Surreal.old.exe")) and not os.path.exists(os.path.join(APP, "Data", "update")), "the restarted new version removed the old files")
     lgf = os.path.join(APP, "Data", "Logs", "surreal.log")
