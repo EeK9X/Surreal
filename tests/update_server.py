@@ -1,6 +1,8 @@
 # Test helper: a stand-in for GitHub's contents API on 127.0.0.1, serving a folder as the builds branch.
 # GET /contents/<name>?ref=builds, like a public repository: no sign-in. Surreal must never send an Authorization
 # header (it has no token): the server answers 400 to any request that has one.
+# GET /plain/<name> stands in for raw.githubusercontent.com. While <folder>/limited exists, /contents/ answers with the
+# status written in it (403 or 429, as at GitHub's hourly limit; 0 hangs up without an answer); <folder>/limited-plain does the same for /plain/.
 # latest.json is answered directly; other files redirect to /raw/<name>, GitHub's file host.
 # Usage: python3 update_server.py <folder> <port>
 import http.server, os, sys, urllib.parse
@@ -21,7 +23,13 @@ class H(http.server.BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         with open(LOG, "a") as f: f.write("%s auth=%s accept=%s\n" % (u.path, "yes" if auth else "no", self.headers.get("Accept", "")))
         if auth: return self.send(400, b"an Authorization header was sent")
-        if u.path.startswith("/raw/"):
+        for prefix, marker in (("/contents/", "limited"), ("/plain/", "limited-plain")):
+            m = os.path.join(ROOT, marker)
+            if u.path.startswith(prefix) and os.path.isfile(m):
+                code = int(open(m).read())
+                if not code: self.close_connection = True; return   # 0: no answer at all
+                return self.send(code)
+        if u.path.startswith(("/raw/", "/plain/")):
             p = os.path.join(ROOT, os.path.basename(u.path))
             return self.send(200, open(p, "rb").read()) if os.path.isfile(p) else self.send(404)
         if not u.path.startswith("/contents/") or urllib.parse.parse_qs(u.query).get("ref") != ["builds"]: return self.send(404)

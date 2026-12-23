@@ -105,7 +105,7 @@ Settings > Appearance > **Text size** slider (five stops: 70%, 85%, 100%, 125% a
 
 Surreal never checks for updates on its own. Settings > About > **Check for updates** looks for a newer version on the `builds` branch of Surreal's GitHub repository. If there is one, it shows the version and what's new, with **Install update** and **Not now**. Installing downloads the portable zip, checks it against its published SHA-256 checksum, backs up your settings to `Data\settings.pre-update`, replaces Surreal's files and restarts. If anything fails, the current version stays as it was.
 
-Surreal's repository is public, so checking needs no account or sign-in. GitHub allows about 60 checks an hour from one internet connection; past that, Surreal says to try again later.
+Surreal's repository is public, so checking needs no account or sign-in. GitHub's API allows 60 requests an hour from one internet address, which people on the same VPN or office network share. Past that, Surreal gets the update from GitHub's plain file address, which can be about 5 minutes behind.
 
 ## Uninstall
 

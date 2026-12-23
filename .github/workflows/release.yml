@@ -1,43 +1,58 @@
 name: Release
 
-# Pushing a tag like v1.7.0 (or publishing a release with a new tag on github.com) builds Surreal on GitHub and attaches
-# the portable zip and its checksum to that release, creating the release if it doesn't exist yet.
+# Runs by itself when a merge into main changes the version (src/version.h) or the notes (tools/notes.txt): builds
+# Surreal, puts the portable zip and latest.json on the builds branch, which Check for updates reads, and creates the
+# GitHub release v<version> with the same zip and its checksum. A version that already has a release is left alone.
+# The tests ran on the pull request. By hand: Actions > Release > Run workflow.
 on:
   push:
-    tags: ['v*']
-  release:
-    types: [published]
+    branches: [main]
+    paths: [src/version.h, tools/notes.txt]
+  workflow_dispatch:
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Is there a new version?
+        run: |
+          V=$(awk '/define SURREAL_VER_(MAJOR|MINOR|PATCH) /{v=v (v==""?"":".") $3} END{print v}' src/version.h)
+          git fetch -q --depth=1 origin builds
+          git show FETCH_HEAD:latest.json > "$RUNNER_TEMP/published.json"
+          due=$(bash tools/release-due.sh "$V" "$RUNNER_TEMP/published.json" tools/notes.txt)
+          echo "Surreal $V: $due"
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "DUE=$due" >> "$GITHUB_ENV"
       - name: Install MinGW-w64
+        if: env.DUE == 'due'
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends mingw-w64 >/dev/null
       - name: Build and package
-        run: sh tools/package.sh
-      - name: Check the version matches the tag
+        if: env.DUE == 'due'
         run: |
-          v=$(python3 -c "import json;print(json.load(open('dist/latest.json'))['version'])")
-          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "::error::Tag ${GITHUB_REF_NAME} but the build is $v"; exit 1; }
-      - name: Checksums
-        run: cd dist && sha256sum Surreal-*-portable.zip > SHA256SUMS.txt
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+          sh tools/package.sh
+          cd dist && sha256sum Surreal-*-portable.zip > SHA256SUMS.txt
+      # The release goes last: if anything fails, the version still has no release, so running this again redoes both.
+      - name: Publish to the builds branch
+        if: env.DUE == 'due'
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/Surreal-*-portable.zip dist/SHA256SUMS.txt --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/Surreal-*-portable.zip dist/SHA256SUMS.txt --title "Surreal ${GITHUB_REF_NAME#v}" --notes-file tools/notes.txt
-          fi
+          gh auth setup-git
+          mkdir ../builds && cp dist/Surreal-*-portable.zip dist/latest.json ../builds/
+          cd ../builds && git init -q -b builds && git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Surreal $V"
+          git push -qf "https://github.com/$GITHUB_REPOSITORY" builds
+      - name: Create the GitHub release
+        if: env.DUE == 'due'
+        run: gh release create "v$V" dist/Surreal-*-portable.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Surreal $V" --notes-file tools/notes.txt
