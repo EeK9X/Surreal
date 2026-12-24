@@ -120,5 +120,7 @@ def ue4ss(dst):
     for m in ["shared/UEHelpers/UEHelpers.lua", "ConsoleEnablerMod/Scripts/main.lua", "BPModLoaderMod/Scripts/main.lua", "Keybinds/Scripts/main.lua", "CheatManagerEnablerMod/Scripts/main.lua"]:
         w(os.path.join(u, "Mods", *m.split("/")), b"-- fake")
 data = sys.argv[2] if len(sys.argv) > 2 else None
-if data: ue4ss(os.path.join(data, "Cache", "UE4SS", "v4.0.0"))
+if data:
+    ue4ss(os.path.join(data, "Cache", "UE4SS", "v4.0.0"))
+    w(os.path.join(data, "Cache", "UE4SS", "v4.0.0.ok"), b"251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45")   # Surreal's note that it checked and unpacked it
 print("fixtures ok")

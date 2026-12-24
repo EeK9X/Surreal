@@ -387,7 +387,8 @@ static bool revert(const Game& g, const std::vector<Orig>& rec, std::vector<wstr
     std::vector<wstr> files;
     for (auto& o : rec) { bool seen = false; for (auto& f : files) if (ieq(f, o.file)) seen = true; if (!seen) files.push_back(o.file); }
     for (auto& f : files) {
-        wstr path = other_file_path(g, f);
+        // Ishimura Patch's settings can still be there after the patch itself is gone.
+        wstr path = ieq(f, L"Ishimura") ? g.bin_dir + L"ishimurapatch.ini" : other_file_path(g, f);
         if (path.empty()) continue;
         TextFile t = load_text(path);
         if (!t.existed) continue;
@@ -453,7 +454,7 @@ ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c) {
     if (!revert(g, old, &touched, r.error)) { r.ok = false; return r; }
     save_orig(op, {});
     make_backup(g);   // the game's own files, without Surreal's lines, so restoring a backup never leaves lines without records
-    if (!write_entries(g, mine, rec, touched, r.error)) { save_orig(op, rec); wstr e2; revert(g, rec, nullptr, e2); save_orig(op, {}); r.ok = false; return r; }
+    if (!write_entries(g, mine, rec, touched, r.error)) { save_orig(op, rec); if (wstr e2; revert(g, rec, nullptr, e2)) save_orig(op, {}); r.ok = false; return r; }
     save_orig(op, rec);
     for (auto& p : touched) { bool dup = false; for (auto& q : r.files) if (ieq(p, q)) dup = true; if (!dup) r.files.push_back(p); }
     // Count settings, not lines (graphics jobs is two lines); start-up options separately, as nothing is written for them.
@@ -478,6 +479,7 @@ ApplyResult restore_other(const Game& g) {
     ApplyResult r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
     if (other_proof_on(g)) { wstr e; other_proof_test(g, false, e); }
+    make_backup(g);
     wstr op = game_file(g, L".orig.txt");
     std::vector<wstr> touched;
     if (!revert(g, load_orig(op), &touched, r.error)) { r.ok = false; return r; }
@@ -513,6 +515,7 @@ bool other_proof_test(const Game& g, bool on, wstr& err) {
     if (!revert(g, old, nullptr, err)) return false;
     save_orig(pp, {});
     wstr gf = game_file(g, L".ini");
+    if (on) make_backup(g);
     if (!on) { ini_write(gf, L"Proof", L"Since", nullptr); return true; }
     Entry e; e.file = L"UserCfg"; e.key = L"PerfOverlay.DrawFps"; e.value = L"1";
     std::vector<const Entry*> es = { &e };

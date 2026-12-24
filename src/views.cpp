@@ -920,7 +920,7 @@ static void draw_verify(float x, float y0, float w, float& y) {
     if (g.unreal()) {
     LiveState ls = live_state(g);
     wstr note;
-    if (!g.anticheat.empty()) note = L"Not available: " + g.anticheat + L" is in this game, and loading anything into it could get you banned.";
+    if (!g.anticheat.empty()) note = L"Not available: " + g.anticheat + L" is in this game, and loading anything into it could get you banned." + wstr(A.live_left ? L" It's still in the game from before: press Apply to take it out." : L"");
     else if (ls.ue4ss && !ls.ours) note = L"This game already has the helper (UE4SS); Surreal only adds its own small mod.";
     if (!ls.log_problem.empty()) note = L"The helper reported: " + ls.log_problem;
     caps_label(x + 4, y, L"How Surreal makes sure");
@@ -1225,11 +1225,11 @@ static void draw_tools(float x, float y0, float w, float& y) {
         ui.text(R(x + 60, ry, 300, 36), nice, F_BODY, T.text);
         wstr st = s;
         if (button(uid("bk", (int)i), R(x + w - 20 - btn_w(L"Restore", false), ry, btn_w(L"Restore", false), 34), L"Restore", K_GHOST, -1, !A.running)) ui.defer([st] {
-            show_dialog(L"Restore this backup?", L"The game's settings files go back to how they were at that time. Surreal makes a backup of the current files first.", { L"Cancel", L"Restore" }, 1, [st](int b) {
+            show_dialog(L"Restore this backup?", wstr(L"The game's settings files go back to how they were at that time. Surreal makes a backup of the current files first.") + (A.applied_live ? L" The in-game check comes out until you apply again." : L""), { L"Cancel", L"Restore" }, 1, [st](int b) {
                 if (b != 1) return;
                 wstr e;
-                if (restore_backup(*G(), st, e)) { show_toast(L"Backup restored."); A.applied_picks.clear(); A.applied_ever = false; ini_write(game_file(*G(), L".ini"), L"AppliedPicks", L"", nullptr); refresh_derived(); }
-                else show_toast(e, 2);
+                if (!put_back_backup(st, e)) { show_toast(e, 2); return; }
+                show_toast(L"Backup restored." + (e.empty() ? e : L" " + e), e.empty() ? 0 : 2);
             });
         });
         ry += 40;

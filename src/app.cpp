@@ -49,7 +49,7 @@ int pending_count() {
     int n = 0;
     for (int i = 0; i < TWEAK_COUNT; ++i) if (tweak_changed(TWEAKS[i])) ++n;
     if (trim(A.s.custom) != trim(A.applied_custom)) ++n;
-    if (g->anticheat.empty() && A.s.live != A.applied_live) ++n;
+    if (g->anticheat.empty() ? A.s.live != A.applied_live : A.live_left) ++n;
     if (A.applied_ever && A.s.lock_file != A.applied_lock) ++n;
     if (A.applied_ever && A.s.device_profile != A.applied_dp) ++n;
     if (A.applied_ever && A.s.live && A.s.console != A.applied_console) ++n;
@@ -110,6 +110,8 @@ void refresh_derived() {
     Game* g = G();
     if (!g) return;
     if (!g->anticheat.empty()) A.s.live = false;
+    LiveState ls = g->anticheat.empty() ? LiveState() : live_state(*g);
+    A.live_left = ls.installed || ls.ours;
     A.entry_errors.clear();
     A.entries = build_entries(*g, A.s, A.caps, &A.entry_errors);
     A.report = load_report(*g, A.entries);
@@ -170,6 +172,7 @@ void select_game(int i) {
     ini_write(app_ini(), L"App", L"LastGame", &g.id);
     sync_edits();
     refresh_derived();
+    if (A.live_left) show_toast(g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
 }
 static void save_sel() { if (G()) save_selection(*G(), A.s); refresh_derived(); }
 void set_pick(const Tweak& t, int choice) {
@@ -293,13 +296,24 @@ static unsigned long long g_launched_ft = 0;   // when Surreal last started a ga
 static wstr g_launched_ft_id;
 void do_play() {
     Game* g = G(); if (!g) return;
-    wstr e = launch_game(*g, play_args(*g));
+    wstr e;
+    if (A.live_left) {   // never start a game with anti-cheat with Surreal's mod still in it
+        if (!live_remove(*g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + g->name + L" has anti-cheat now, so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return; }
+        refresh_derived();
+    }
+    e = launch_game(*g, play_args(*g));
     if (!e.empty()) { show_toast(e, 2); return; }
     g_launched_id = g->id; g_launched_running = false; g_watch_started = GetTickCount64(); g_launched_ft = now_ft(); g_launched_ft_id = g->id;
     show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
 }
 
 // ---------------------------------------------------------------- watching the game
+static void use_config_folder(Game& g, const wstr& dir) {   // found by starting the game, or picked by hand
+    ini_write(app_ini(), L"ConfigFolders", g.id, &dir);
+    settings_changed();
+    resolve_config(g);
+    select_game(A.sel);
+}
 static int game_index(const wstr& id) { for (int i = 0; i < (int)A.games.size(); ++i) if (A.games[i].id == id) return i; return -1; }
 static void on_game_closed(int i) {
     if (i != A.sel) { update_status(i); return; }
@@ -331,6 +345,19 @@ static void on_game_closed(int i) {
         else show_toast(fmt(L"Checked: %d of %d settings confirmed in the game.", r.confirmed, total));
     } else if (A.applied_ever && !r.ini_intact) show_toast(g.unreal() ? L"The game removed Surreal's lines from Engine.ini. See Overview." : L"A game update replaced Surreal's settings file. Apply again.", 3);
 }
+// "Start and find it": waits for the game it was started for, whichever game is selected by now.
+static wstr g_watch_id;
+static void watch_config() {
+    int i = A.watch_since ? game_index(g_watch_id) : -1;
+    if (i < 0) return;
+    Game& g = A.games[i];
+    wstr d = find_config_written_since(g, A.watch_since);
+    if (!d.empty()) {
+        A.watch_since = 0;
+        use_config_folder(g, d);
+        show_toast(L"Found " + g.name + L"'s settings folder: " + d);
+    } else if (GetTickCount64() - g_watch_started > 15 * 60000) { A.watch_since = 0; show_toast(L"Surreal didn't see " + g.name + L" write its settings. Use Tools, Choose folder.", 2); }
+}
 static void tick() {
     if (A.measuring) invalidate();
     Game* g = G();
@@ -348,20 +375,11 @@ static void tick() {
             else if (GetTickCount64() - g_watch_started > 300000) g_launched_id.clear();
         }
     }
-    if (A.watch_since && g) {
-        wstr d = find_config_written_since(*g, A.watch_since);
-        if (!d.empty()) {
-            ini_write(app_ini(), L"ConfigFolders", g->id, &d);
-            settings_changed();
-            resolve_config(*g);
-            A.watch_since = 0;
-            select_game(A.sel);
-            show_toast(L"Found its settings folder: " + d);
-        } else if (GetTickCount64() - g_watch_started > 15 * 60000) { A.watch_since = 0; show_toast(L"Surreal didn't see the game write its settings. Use Tools, Choose folder.", 2); }
-    }
+    watch_config();
 }
 void find_config_by_launching() {
     Game* g = G(); if (!g) return;
+    g_watch_id = g->id;
     A.watch_since = now_ft() - 10000000ULL;   // 1 s of slack for file time rounding
     g_watch_started = GetTickCount64();
     wstr e = launch_game(*g, play_args(*g));
@@ -406,13 +424,10 @@ void choose_config_folder() {
     d = with_slash(d);
     if (list_dir(d, L"*.ini").empty()) {
         show_dialog(L"No settings files there", L"That folder has no .ini files. Unreal games keep them in ...\\Saved\\Config\\Windows (or WindowsNoEditor). Use it anyway?", { L"Cancel", L"Use it" }, 1,
-            [d](int b) { if (b != 1) return; ini_write(app_ini(), L"ConfigFolders", G()->id, &d); settings_changed(); resolve_config(*G()); select_game(A.sel); });
+            [d](int b) { if (b == 1 && G()) use_config_folder(*G(), d); });
         return;
     }
-    ini_write(app_ini(), L"ConfigFolders", g->id, &d);
-    settings_changed();
-    resolve_config(*g);
-    select_game(A.sel);
+    use_config_folder(*g, d);
     show_toast(L"Using " + d);
 }
 void pick_uuu_client() {
@@ -464,13 +479,18 @@ void proof_end(int result) {
             { L"Close", L"Open Tools" }, 1, [](int b) { if (b == 1) { A.tab = TAB_TOOLS; A.body_scroll = 0; invalidate(); } });
     else show_toast(L"Proof test is off.");
 }
-static void forget_applied(const Game& g) {   // after restore: nothing of Surreal's is in the game
+static void forget_applied(const Game& g) {   // after Restore or a backup put back: nothing counts as applied
     wstr f = game_file(g, L".ini");
     for (auto& k : ini_keys(f, L"AppliedPicks")) ini_write(f, L"AppliedPicks", k, nullptr);
     for (auto k : { L"Signature", L"Live", L"Console" }) ini_write(f, L"Applied", k, nullptr);
     delete_file(game_file(g, L".applied-custom.txt"));
     ini_write(f, L"Status", L"Value", nullptr);
     load_applied(g); sync_edits(); refresh_derived();
+}
+bool put_back_backup(const wstr& stamp, wstr& err) {
+    if (!restore_backup(*G(), stamp, err)) return false;
+    forget_applied(*G());
+    return true;
 }
 void restore_game_flow() {
     Game* g = G(); if (!g) return;
@@ -822,46 +842,99 @@ void start_scan() {
 }
 
 // ---------------------------------------------------------------- settings backup (portable: off unless chosen)
-static wstr default_backup() { return roaming_appdata() + L"\\Surreal Settings"; }
+// The copy sits in a folder of its own: "Surreal Settings" inside the folder picked. 1.8.3 and older used the picked folder itself,
+// so there the user's own files can be next to the copy: only files with Surreal's names are replaced or deleted, never the folder.
+static const wchar_t* BK_NAME = L"Surreal Settings";
+static const wchar_t* BK_NOTE = L"Surreal settings backup.txt";
+static const wchar_t* BK_OLD = L"Previous ";   // an earlier copy moved aside: "Previous 20261224-221405" inside the backup folder
 static const char* BK_MARK = "This folder holds a copy of Surreal's settings. Surreal can restore them from here.\r\n";
-static void mirror_to(const wstr& dir) {
-    mkdirs(dir + L"\\Games");
-    write_file(dir + L"\\Surreal settings backup.txt", BK_MARK);
-    copy_file(app_ini(), dir + L"\\Surreal.ini");
-    for (auto& f : list_dir(g_data_dir + L"Games", L"*")) copy_file(g_data_dir + L"Games\\" + f, dir + L"\\Games\\" + f);
-    // Files deleted here are deleted there too.
-    for (auto& f : list_dir(dir + L"\\Games", L"*")) if (!is_file(g_data_dir + L"Games\\" + f)) delete_file(dir + L"\\Games\\" + f);
+static wstr default_backup() { return join(roaming_appdata(), BK_NAME); }
+static wstr backup_in_use() { return no_slash(ini_read(app_ini(), L"Backup", L"Folder")); }
+static wstr backup_dir_in(const wstr& picked) {
+    wstr d = no_slash(picked);
+    return ieq(file_part(d), BK_NAME) || ieq(d, backup_in_use()) ? d : join(d, BK_NAME);
+}
+// Files in the copy's Games folder that Surreal wrote: named after a game's id, as in Data\Games.
+static std::vector<wstr> backup_files_in(const wstr& dir) {
+    std::vector<wstr> v;
+    for (auto& f : list_dir(join(dir, L"Games"), L"*")) {
+        if (!ends_with_i(f, L".ini") && !ends_with_i(f, L".txt")) continue;
+        for (auto p : { L"steam_", L"epic_", L"gog_", L"xbox_", L"ea_", L"manual_" }) if (starts_with_i(f, p)) { v.push_back(f); break; }
+    }
+    return v;
+}
+static bool mirror_to(const wstr& dir) {
+    wstr from = g_data_dir + L"Games\\", to = join(dir, L"Games\\");
+    bool ok = mkdirs(to) && write_file(join(dir, BK_NOTE), BK_MARK);
+    ok = (!is_file(app_ini()) || copy_file(app_ini(), join(dir, L"Surreal.ini"))) && ok;
+    for (auto& f : list_dir(from, L"*")) ok = copy_file(from + f, to + f) && ok;
+    // Surreal's files deleted here are deleted there too.
+    for (auto& f : backup_files_in(dir)) if (!is_file(from + f)) delete_file(to + f);
+    return ok;
 }
 void settings_changed() {
-    wstr dir = ini_read(app_ini(), L"Backup", L"Folder");
-    if (!dir.empty()) mirror_to(no_slash(dir));
+    wstr dir = backup_in_use();
+    if (!dir.empty()) mirror_to(dir);
 }
-static bool restore_from(const wstr& dir, wstr& err) {
-    if (!is_file(dir + L"\\Surreal.ini")) { err = L"There's no Surreal backup in " + dir + L"."; return false; }
-    wstr keep = ini_read(app_ini(), L"Backup", L"Folder");
-    copy_file(dir + L"\\Surreal.ini", app_ini());
+// Deletes a copy Surreal made. A folder goes only when it's Surreal's own and nothing else is left in it.
+static void delete_backup(const wstr& dir) {
+    if (!is_file(join(dir, BK_NOTE))) return;
+    for (auto& f : backup_files_in(dir)) delete_file(join(dir, L"Games\\" + f));
+    delete_file(join(dir, L"Surreal.ini")); delete_file(join(dir, BK_NOTE));
+    for (auto& d : list_dir(dir, wstr(BK_OLD) + L"*", true, false)) delete_backup(join(dir, d));
+    RemoveDirectoryW(join(dir, L"Games").c_str());
+    if (ieq(file_part(dir), BK_NAME) || starts_with_i(file_part(dir), BK_OLD)) RemoveDirectoryW(dir.c_str());
+}
+static bool restore_from(const wstr& picked, wstr& err) {
+    wstr dir = no_slash(picked);
+    if (is_file(join(dir, BK_NAME) + L"\\Surreal.ini")) dir = join(dir, BK_NAME);
+    if (!is_file(join(dir, L"Surreal.ini"))) { err = L"There's no Surreal backup in " + dir + L"."; return false; }
+    wstr keep = backup_in_use();
+    copy_file(join(dir, L"Surreal.ini"), app_ini());
     mkdirs(g_data_dir + L"Games");
-    for (auto& f : list_dir(dir + L"\\Games", L"*")) copy_file(dir + L"\\Games\\" + f, g_data_dir + L"Games\\" + f);
+    for (auto& f : backup_files_in(dir)) copy_file(join(dir, L"Games\\" + f), g_data_dir + L"Games\\" + f);
     if (!keep.empty()) ini_write(app_ini(), L"Backup", L"Folder", &keep);
     return true;
 }
-static void set_backup(const wstr& dir) {
-    if (dir.empty()) ini_write(app_ini(), L"Backup", L"Folder", nullptr);
-    else { wstr d = no_slash(dir); ini_write(app_ini(), L"Backup", L"Folder", &d); mirror_to(d); }
+// Keeps the copy in dir from now on ("" = no copy). note: where an earlier copy found there went.
+static bool set_backup(const wstr& dir, wstr& note, wstr& err) {
+    if (dir.empty()) { ini_write(app_ini(), L"Backup", L"Folder", nullptr); invalidate(); return true; }
+    if (starts_with_i(with_slash(dir), g_data_dir)) { err = L"That folder is part of Surreal and goes away with it. Pick a folder somewhere else."; return false; }
+    if (!ieq(dir, backup_in_use()) && is_file(join(dir, L"Surreal.ini"))) {
+        // Someone's earlier settings: move them aside instead of writing over them.
+        SYSTEMTIME t; GetLocalTime(&t);
+        wstr old = join(dir, BK_OLD + fmt(L"%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)), base = old;
+        for (int n = 2; is_dir(old); ++n) old = base + fmt(L"-%d", n);
+        mkdirs(old);
+        bool ok = !is_dir(join(dir, L"Games")) || MoveFileExW(join(dir, L"Games").c_str(), join(old, L"Games").c_str(), 0);
+        if (ok && !MoveFileExW(join(dir, L"Surreal.ini").c_str(), join(old, L"Surreal.ini").c_str(), 0)) { ok = false; MoveFileExW(join(old, L"Games").c_str(), join(dir, L"Games").c_str(), 0); }
+        if (ok) write_file(join(old, BK_NOTE), BK_MARK);
+        if (!ok) { err = L"There's an older backup in " + dir + L" that Surreal couldn't move aside, so it left it as it is."; return false; }
+        note = L" The backup that was there is now in " + file_part(old) + L" inside it.";
+    }
+    if (!mirror_to(dir)) { err = L"Surreal couldn't write to " + dir + L"."; return false; }
+    ini_write(app_ini(), L"Backup", L"Folder", &dir);
+    copy_file(app_ini(), join(dir, L"Surreal.ini"));   // with the folder just saved in it
     invalidate();
+    return true;
+}
+static void use_backup(const wstr& dir) {
+    wstr note, err;
+    if (!set_backup(dir, note, err)) show_dialog(L"No backup was made", err, { L"OK" }, 0, nullptr);
+    else if (!dir.empty()) show_toast(L"A copy is kept in " + dir + L"." + note);
 }
 void open_settings_backup_choice(bool first_run) {
     wstr body = L"Surreal keeps everything in its own folder, so deleting the folder removes it completely. A backup in your user folder survives that, and a new copy of Surreal can restore it.";
     show_dialog(first_run ? L"Keep a backup of your settings?" : L"Settings backup", body,
         { L"No backup", L"Restore from a backup\x2026", L"Choose a folder\x2026", L"Keep a backup (recommended)" }, 3, [first_run](int b) {
-            if (b == 0) set_backup(L"");
-            else if (b == 3) { set_backup(default_backup()); show_toast(L"A copy is kept in " + default_backup()); }
-            else if (b == 2) { wstr d = pick(true, L"Choose where to keep a copy of Surreal's settings", nullptr, nullptr); if (!d.empty()) { set_backup(d); show_toast(L"A copy is kept in " + d); } }
+            if (b == 0) use_backup(L"");
+            else if (b == 3) use_backup(default_backup());
+            else if (b == 2) { wstr d = pick(true, L"Choose where to keep a copy of Surreal's settings", nullptr, nullptr); if (!d.empty()) use_backup(backup_dir_in(d)); }
             else if (b == 1) {
                 wstr d = pick(true, L"Choose the folder with Surreal's settings backup", nullptr, nullptr);
                 if (d.empty()) return;
                 wstr e;
-                if (restore_from(no_slash(d), e)) { show_toast(L"Settings restored."); start_scan(); }
+                if (restore_from(d, e)) { show_toast(L"Settings restored."); start_scan(); }
                 else show_dialog(L"Nothing to restore", e, { L"OK" }, 0, nullptr);
             }
             (void)first_run;
@@ -873,7 +946,7 @@ static void first_run_flow() {
     if (is_file(def + L"\\Surreal.ini")) {
         show_dialog(L"Restore your Surreal settings?", L"Surreal found a copy of your settings from before in " + def + L".",
             { L"Start fresh", L"Restore" }, 1, [def](int b) {
-                if (b == 1) { wstr e; if (restore_from(def, e)) { set_backup(def); show_toast(L"Settings restored."); start_scan(); return; } }
+                if (b == 1) { wstr e; if (restore_from(def, e)) { ini_write(app_ini(), L"Backup", L"Folder", &def); show_toast(L"Settings restored."); start_scan(); return; } }
                 open_settings_backup_choice(true);
             });
         return;
@@ -936,7 +1009,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     }
     auto games = touched_games();
     int n_live = 0; for (auto& t : games) if (t.live) ++n_live;
-    wstr keep_dir = ini_read(app_ini(), L"Backup", L"Folder");
+    wstr keep_dir = backup_in_use();
     if (keep_dir.empty()) keep_dir = default_backup();
     BOOL revert_b = TRUE;
     if (mode == 0) {
@@ -957,7 +1030,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
         if (pressed == 101) {
             wstr d = pick(true, L"Choose where to keep a copy of Surreal's settings", nullptr, nullptr);
             if (d.empty()) return 0;
-            keep_dir = no_slash(d);
+            keep_dir = backup_dir_in(d);
             mode = 1;
         } else mode = pressed == 100 ? 1 : 2;
     } else revert_b = revert != 0;
@@ -978,15 +1051,16 @@ static int run_uninstall(HWND owner, int mode, int revert) {
         if (t.g.unreal() && live_state(t.g).ue4ss && (live_state(t.g).installed || live_state(t.g).ours)) { wstr e; if (live_remove(t.g, e)) ++lived; else report += L"\n" + t.g.name + L": " + e; }
         else if (t.live) ++lived;
     }
-    wstr kept;
-    if (mode == 1) { set_backup(keep_dir); kept = keep_dir; }
-    else {
-        for (wstr d : { ini_read(app_ini(), L"Backup", L"Folder"), default_backup() })
-            if (!d.empty() && is_file(no_slash(d) + L"\\Surreal settings backup.txt")) delete_tree(no_slash(d));
-    }
+    // Data holds the only record of what Surreal changed, so it stays when something couldn't be undone.
+    bool keep_data = !report.empty();
+    wstr kept, note, e;
+    if (mode == 1) {
+        if (set_backup(keep_dir, note, e)) kept = keep_dir;
+        else { keep_data = true; report += L"\n" + e; }
+    } else for (wstr d : { backup_in_use(), default_backup() }) if (!d.empty()) delete_backup(d);
     log_line(L"Uninstall: reverted " + fmt(L"%d, live removed %d", reverted, lived) + report);
     // Surreal's own files. Never the whole folder: the user may have unzipped into Downloads.
-    delete_tree(no_slash(g_data_dir));
+    if (!keep_data) delete_tree(no_slash(g_data_dir));
     for (auto f : { L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" }) delete_file(g_app_dir + f);
     for (auto& f : update_leftovers()) if (is_file(f)) delete_file(f);   // the previous version's files after an update
     wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH);
@@ -1000,8 +1074,9 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     wstr done = L"Surreal is removed.";
     if (reverted) done += fmt(L" Its settings were taken out of %d %s.", reverted, reverted == 1 ? L"game" : L"games");
     if (lived) done += fmt(L" The in-game check was removed from %d %s.", lived, lived == 1 ? L"game" : L"games");
-    if (!kept.empty()) done += L"\n\nYour settings are kept in " + kept + L". A new copy of Surreal offers to restore them.";
-    if (!report.empty()) done += L"\n\nSome things couldn't be removed:" + report;
+    if (!kept.empty()) done += L"\n\nYour settings are kept in " + kept + L"." + note + (ieq(kept, default_backup()) ? L" A new copy of Surreal offers to restore them." : L" To restore them, open Settings backup in a new copy of Surreal.");
+    if (!report.empty()) done += L"\n\nSome things couldn't be finished:" + report;
+    if (keep_data) done += L"\n\nSurreal kept its Data folder, which has the originals: " + no_slash(g_data_dir) + L". To try again, put Surreal.exe back next to it and uninstall again.";
     if (interactive) td_message_box(owner, done.c_str(), L"Uninstall Surreal", MB_OK | MB_ICONINFORMATION);
     return 1;
 }
@@ -1478,9 +1553,24 @@ static int cli(int argc, wchar_t** argv) {
         int i = game_arg(L"--restore-backup"); if (i < 0) return 1;
         auto bks = list_backups(A.games[i]);
         wstr st = arg(L"--stamp", bks.empty() ? L"" : bks[0].c_str());
-        wstr e; bool ok = !st.empty() && restore_backup(A.games[i], st, e);
+        select_game(i);
+        wstr e; bool ok = !st.empty() && put_back_backup(st, e);
         out(ok ? L"backup restored " + st : L"error " + (st.empty() ? wstr(L"no backups") : e));
         return ok ? 0 : 1;
+    }
+    if (!arg(L"--backup-to").empty() || !arg(L"--restore-from").empty()) {   // Settings backup, as if that folder was picked
+        wstr note, e, d = backup_dir_in(arg(L"--backup-to"));
+        bool ok = arg(L"--backup-to").empty() ? restore_from(arg(L"--restore-from"), e) : set_backup(d, note, e);
+        out(ok ? L"done " + d + note : L"error " + e);
+        return ok ? 0 : 1;
+    }
+    if (!arg(L"--find-config").empty()) {   // --find-config <id> --selected <id>: "Start and find it" for one game with another one selected
+        int i = game_arg(L"--find-config"), j = game_arg(L"--selected"); if (i < 0 || j < 0) return 1;
+        select_game(j);
+        g_watch_id = A.games[i].id; g_watch_started = GetTickCount64(); A.watch_since = now_ft() - 600000000ULL;   // files from the last minute
+        watch_config();
+        out(L"folder " + A.games[i].config_dir + L"|" + A.games[j].config_dir);
+        return 0;
     }
     if (!arg(L"--proof").empty()) {
         int i = game_arg(L"--game"); if (i < 0) return 1;

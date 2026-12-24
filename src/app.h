@@ -79,6 +79,7 @@ struct AppState {
     bool reframework = false;
     wstr shader_cache;              // RE Engine shader cache in the game folder
     bool shader_saved = false;      // Surreal holds the previous one
+    bool live_left = false;         // the game has anti-cheat now, but the in-game check is still in it
     wstr proof_result;              // "yes" / "no" / "" from the last proof test (read once per refresh, not per frame)
     bool ish_switched = false;      // Surreal renamed Ishimura Patch's loader to dinput8.dll
     // My setup (Unreal games)
@@ -123,6 +124,7 @@ void set_text_size(int percent);  // saves it and resizes the window to that siz
 void proof_start();
 void proof_end(int result);    // 0: cancel, 1: looked blurry, 2: looked normal
 void toggle_live(bool on);
+bool put_back_backup(const wstr& stamp, wstr& err);   // the selected game
 void restore_game_flow();
 void copy_uuu_commands();
 void pick_uuu_client();

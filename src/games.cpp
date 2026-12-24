@@ -269,8 +269,12 @@ static bool fill_game(Game& g, const wstr& root) {
     g.platform.clear();
     detect_engine(g);
     g.anticheat = detect_anticheat(root, g.bin_dir);
-    resolve_config(g);
     return true;
+}
+// A game found by a store scan. Its settings folder comes last: a folder picked by the user is saved under the game's id.
+static void add_found(std::vector<Game>& out, Game& g) {
+    if (g.unreal()) resolve_config(g);
+    out.push_back(g);
 }
 // Unreal first, then Unity, Frostbite and RE Engine.
 static bool fill_any(Game& g, const wstr& root) {
@@ -294,7 +298,7 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
             g.engine = E_UNREAL;
             g.exe = p; g.bin_dir = with_slash(d); g.project = file_part(up);
             g.install_dir = with_slash(parent_of(up));
-            detect_engine(g); g.anticheat = detect_anticheat(g.install_dir, g.bin_dir); resolve_config(g);
+            detect_engine(g); g.anticheat = detect_anticheat(g.install_dir, g.bin_dir);
             done = true;
         } else if (fill_game(g, d)) done = true;
         else if (detect_other_engine(g, d)) done = true;
@@ -308,6 +312,7 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
     g.store = ST_MANUAL;
     g.id = L"manual:" + widen(sha256_bytes(narrow(lower(g.exe))).substr(0, 12));
     if (g.name.empty()) g.name = file_part(no_slash(g.install_dir));
+    if (g.unreal()) resolve_config(g);
     return true;
 }
 
@@ -374,7 +379,7 @@ static void scan_steam(std::vector<Game>& out, const std::function<void(const ws
             if (!fill_any(g, dir)) continue;
             g.id = L"steam:" + g.steam_appid;
             steam_art(g, root);
-            out.push_back(g);
+            add_found(out, g);
         }
     }
 }
@@ -393,7 +398,7 @@ static void scan_epic(std::vector<Game>& out, const std::function<void(const wst
         if (progress) progress(L"Epic: " + g.name);
         if (!is_dir(loc) || !fill_any(g, loc)) continue;
         g.id = L"epic:" + g.epic_app;
-        out.push_back(g);
+        add_found(out, g);
     }
 }
 static void scan_gog(std::vector<Game>& out, const std::function<void(const wstr&)>& progress) {
@@ -406,7 +411,7 @@ static void scan_gog(std::vector<Game>& out, const std::function<void(const wstr
         if (progress) progress(L"GOG: " + g.name);
         if (!is_dir(path) || !fill_any(g, path)) continue;
         g.id = L"gog:" + id;
-        out.push_back(g);
+        add_found(out, g);
     }
 }
 static wstr xml_attr(const str& xml, const char* tag, const char* attr) {
@@ -450,7 +455,7 @@ static void scan_xbox(std::vector<Game>& out, const std::function<void(const wst
                 g.epic_item = L"shell:AppsFolder\\" + pk + L"!" + (app.empty() ? L"Game" : app);
                 break;
             }
-            out.push_back(g);
+            add_found(out, g);
         }
     }
 }
@@ -470,7 +475,7 @@ static void scan_ea(std::vector<Game>& out, const std::function<void(const wstr&
                 if (!fill_any(g, dir)) continue;
                 wstr id; for (wchar_t c : name) id += iswalnum(c) ? c : L'_';
                 g.id = L"ea:" + id;
-                out.push_back(g);
+                add_found(out, g);
             }
 }
 static void add_manual(std::vector<Game>& out) {
