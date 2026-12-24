@@ -294,15 +294,18 @@ wstr play_args(const Game& g) {
 }
 static unsigned long long g_launched_ft = 0;   // when Surreal last started a game (FILETIME), and which one
 static wstr g_launched_ft_id;
-void do_play() {
-    Game* g = G(); if (!g) return;
+static bool start_game(const Game& g) {
     wstr e;
     if (A.live_left) {   // never start a game with anti-cheat with Surreal's mod still in it
-        if (!live_remove(*g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + g->name + L" has anti-cheat now, so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return; }
+        if (!live_remove(g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + g.name + L" has anti-cheat now, so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return false; }
         refresh_derived();
     }
-    e = launch_game(*g, play_args(*g));
-    if (!e.empty()) { show_toast(e, 2); return; }
+    e = launch_game(g, play_args(g));
+    if (!e.empty()) show_toast(e, 2);
+    return e.empty();
+}
+void do_play() {
+    Game* g = G(); if (!g || !start_game(*g)) return;
     g_launched_id = g->id; g_launched_running = false; g_watch_started = GetTickCount64(); g_launched_ft = now_ft(); g_launched_ft_id = g->id;
     show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
 }
@@ -382,8 +385,7 @@ void find_config_by_launching() {
     g_watch_id = g->id;
     A.watch_since = now_ft() - 10000000ULL;   // 1 s of slack for file time rounding
     g_watch_started = GetTickCount64();
-    wstr e = launch_game(*g, play_args(*g));
-    if (!e.empty()) { A.watch_since = 0; show_toast(e, 2); return; }
+    if (!start_game(*g)) { A.watch_since = 0; return; }
     show_toast(L"Starting the game. Get to the main menu, then close it; Surreal is watching for its settings folder.");
 }
 
@@ -488,9 +490,9 @@ static void forget_applied(const Game& g) {   // after Restore or a backup put b
     load_applied(g); sync_edits(); refresh_derived();
 }
 bool put_back_backup(const wstr& stamp, wstr& err) {
-    if (!restore_backup(*G(), stamp, err)) return false;
-    forget_applied(*G());
-    return true;
+    bool ok = restore_backup(*G(), stamp, err);
+    if (ini_read(game_file(*G(), L".ini"), L"Applied", L"Signature").empty()) forget_applied(*G());   // also when it stopped halfway: Surreal's settings are out
+    return ok;
 }
 void restore_game_flow() {
     Game* g = G(); if (!g) return;

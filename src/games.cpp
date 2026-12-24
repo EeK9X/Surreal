@@ -218,7 +218,13 @@ static const wchar_t* PLATFORMS[] = { L"Windows", L"WindowsNoEditor", L"WinGDK" 
 void resolve_config(Game& g) {
     // A folder the game itself wrote (GameUserSettings.ini or any ini in Saved\Config\<platform>) wins; the newest one if several.
     wstr manual = ini_read(app_ini(), L"ConfigFolders", g.id);
-    if (!manual.empty() && is_dir(manual)) { g.config_dir = with_slash(manual); g.saved_dir = with_slash(parent_of(parent_of(no_slash(manual)))); g.config_confirmed = true; return; }
+    auto default_platform = [&] { return (g.bin_dir.find(L"\\WinGDK\\") != wstr::npos) ? L"WinGDK" : (g.ue5() ? L"Windows" : L"WindowsNoEditor"); };
+    if (!manual.empty() && is_dir(manual)) {
+        g.config_dir = with_slash(manual); g.saved_dir = with_slash(parent_of(parent_of(no_slash(manual)))); g.config_confirmed = true;
+        g.platform = default_platform();
+        for (auto plat : PLATFORMS) if (ieq(file_part(no_slash(manual)), plat)) g.platform = plat;
+        return;
+    }
     wstr best; unsigned long long best_t = 0;
     for (auto& s : saved_candidates(g)) {
         for (auto plat : PLATFORMS) {
@@ -232,7 +238,7 @@ void resolve_config(Game& g) {
     if (!best.empty()) { g.config_dir = best; g.saved_dir = with_slash(parent_of(parent_of(no_slash(best)))); g.config_confirmed = true; g.platform = file_part(no_slash(best)); return; }
     // Not written yet: Unreal's default place, to be confirmed by starting the game once.
     g.config_confirmed = false;
-    if (g.platform.empty()) g.platform = (g.bin_dir.find(L"\\WinGDK\\") != wstr::npos) ? L"WinGDK" : (g.ue5() ? L"Windows" : L"WindowsNoEditor");
+    if (g.platform.empty()) g.platform = default_platform();
     g.saved_dir = local_appdata() + L"\\" + g.project + L"\\Saved\\";
     g.config_dir = g.saved_dir + L"Config\\" + g.platform + L"\\";
 }

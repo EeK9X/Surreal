@@ -292,7 +292,8 @@ bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>
     return true;
 }
 // Takes out the UE4SS copy Surreal added (dir: where its files are). Mods the user put in it stay, with the list that turns them on.
-static void remove_ours(const Game& g, const wstr& dir) {
+// False when a file is in use: then UE4SS.dll and the list of files stay, so the next try still knows the copy is Surreal's.
+static bool remove_ours(const Game& g, const wstr& dir) {
     str mark; read_file(dir + MARK, mark);
     std::vector<wstr> listed;
     std::set<wstr> own_mods = { lower(MOD), L"shared" };
@@ -305,13 +306,19 @@ static void remove_ours(const Game& g, const wstr& dir) {
     }
     std::vector<wstr> theirs;
     for (auto& m : list_dir(dir + L"Mods", L"*", true, false)) if (!own_mods.count(lower(m))) theirs.push_back(m);
-    for (auto& f : listed) if (theirs.empty() || !ends_with_i(f, L"\\mods.txt")) delete_file(g.bin_dir + f);
+    std::stable_partition(listed.begin(), listed.end(), [](const wstr& f) { return !ieq(file_part(f), L"UE4SS.dll"); });
+    for (auto& f : listed) {
+        if (!theirs.empty() && ends_with_i(f, L"\\mods.txt")) continue;
+        delete_file(g.bin_dir + f);
+        if (is_file(g.bin_dir + f)) return false;
+    }
     delete_file(dir + MARK);
-    if (ieq(no_slash(dir), no_slash(g.bin_dir))) { delete_tree(dir + L"Mods\\" + MOD); delete_file(dir + L"UE4SS.log"); return; }
-    if (theirs.empty()) { delete_tree(dir); return; }   // with what UE4SS made at runtime (logs, caches)
+    if (ieq(no_slash(dir), no_slash(g.bin_dir))) { delete_tree(dir + L"Mods\\" + MOD); delete_file(dir + L"UE4SS.log"); return true; }
+    if (theirs.empty()) { delete_tree(dir); return true; }   // with what UE4SS made at runtime (logs, caches)
     for (auto& e : list_dir(dir, L"*", true, true)) if (!ieq(e, L"Mods")) delete_tree(dir + e);
     for (auto& m : list_dir(dir + L"Mods", L"*", true, false)) if (own_mods.count(lower(m))) delete_tree(dir + L"Mods\\" + m);
     log_line(L"In-game check removed from " + g.name + fmt(L"; %d of your own mods kept in ", (int)theirs.size()) + dir + L"Mods");
+    return true;
 }
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err) {
     if (!g.anticheat.empty()) { err = L"Live mode isn't available for games with anti-cheat (" + g.anticheat + L")."; return false; }
@@ -372,8 +379,7 @@ bool live_remove(const Game& g, wstr& err) {
     if (!st.ue4ss) return true;
     if (game_running(g)) { err = L"Close the game first."; return false; }
     if (st.ours) {
-        remove_ours(g, st.ue4ss_dir);
-        if (live_state(g).ue4ss) { err = L"Some UE4SS files couldn't be removed. Close the game and try again."; return false; }
+        if (!remove_ours(g, st.ue4ss_dir) || live_state(g).ue4ss) { err = L"Some UE4SS files couldn't be removed. Close the game and try again."; return false; }
         return true;
     }
     // Someone else's UE4SS: remove only Surreal's mod.

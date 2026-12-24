@@ -145,6 +145,14 @@ o = run("--find-config", HOL, "--selected", HB)
 ini = (rb(os.path.join(DATA, "Surreal.ini")) or b"").decode()
 check("OddName" in o.split("|")[0] and "OddName" not in o.split("|")[1] and HOL + "=" in ini.split("[ConfigFolders]")[-1], "a folder found by starting a game goes to that game, not the one selected since")
 shutil.rmtree(os.path.join(LOCAL, "OddName"))
+# another folder picked after an Apply: Surreal's lines leave the first one
+fresh(); run("--add", r"C:\Games\High On Life"); run("--apply", HOL, "--profile", "2")
+had = os.path.exists(os.path.join(OCFG, "Engine.ini"))
+gdk = os.path.join(C, "Chosen", "Saved", "Config", "WinGDK"); put(os.path.join(gdk, "GameUserSettings.ini"), b"[x]\r\n")
+put(os.path.join(DATA, "Surreal.ini"), rb(os.path.join(DATA, "Surreal.ini")) + b"\r\n[ConfigFolders]\r\n" + HOL.encode() + b"=C:\\Chosen\\Saved\\Config\\WinGDK\r\n")
+run("--apply", HOL, "--profile", "2")
+check(had and os.listdir(OCFG) == ["GameUserSettings.ini"] and os.path.exists(os.path.join(gdk, "Engine.ini")), "after picking another settings folder, Apply takes Surreal's lines out of the first one")
+check(b"[WinGDK DeviceProfile]" in (rb(os.path.join(gdk, "DeviceProfiles.ini")) or b""), "a picked WinGDK folder gets the Xbox app's device profile")
 
 # ---- backups
 def backups(g):
@@ -158,6 +166,8 @@ new = [b for b in backups(un) if b not in n] or ["none"]
 check(rb(boot) == original and new[0] != "none" and rb(os.path.join(DATA, "Backups", un.replace(":", "_"), new[0], "boot.config")) == applied, "Restore on a Unity game makes a backup first")
 run("--restore-backup", un, "--stamp", new[0])
 check(rb(boot) == applied, "that backup goes back as it was")
+o = run("--restore-backup", un, "--stamp", "20010101-000000")
+check(o.startswith("error") and rb(boot) == applied, "a backup that isn't there changes nothing")
 run("--restore", un)
 check(rb(boot) == original, "and Restore still undoes Surreal's lines in it")
 run("--proof", "on", "--game", bf)

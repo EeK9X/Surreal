@@ -162,20 +162,21 @@ bool restore_backup(const Game& g, const wstr& stamp, wstr& err) {
         if (!read_file(dir + name, raw)) { err = L"Couldn't read " + dir + name; return false; }
         back.push_back({ dst, raw });
     }
+    if (back.empty()) { err = L"That backup is gone."; return false; }
     str rec; bool has_rec = read_file(dir + ORIG, rec);
     // Everything of Surreal's comes out first, with files it created and the in-game check, so nothing is left that the backup didn't have.
     ApplyResult u = restore_game(g, true);   // makes the backup of the current files
     if (!u.ok) { err = u.error; return false; }
     err = u.error;
+    if (has_rec) write_file(orig_file(g), rec);   // first: if a file below can't be written, the ones before it can still be undone
     wstr gf = game_file(g, L".ini"), one = L"1";
     for (auto& [dst, raw] : back) {
         set_readonly(dst, false);
-        if (!write_file(dst, raw)) { err = L"Couldn't write " + dst; return false; }
+        if (!write_file(dst, raw)) { err = L"Couldn't write " + dst + L". Surreal's settings are out of the game now; press Apply to put them back."; return false; }
         if (!g.unreal()) continue;
         std::vector<wstr> lines = load_ini(dst).lines;   // a file that held only Surreal's lines is one it created
         if (strip(lines, BEGIN, END) && only_blank(lines)) ini_write(gf, L"Created", file_part(dst).substr(0, file_part(dst).size() - 4), &one);
     }
-    if (has_rec) write_file(orig_file(g), rec);
     return true;
 }
 
@@ -196,11 +197,22 @@ bool has_surreal_blocks(const Game& g) {
 }
 static wstr dp_section(const Game& g) { return (ieq(g.platform, L"WinGDK") ? L"WinGDK" : L"Windows") + wstr(L" DeviceProfile"); }
 
+// The settings folder changed since the last Apply (another one was picked, or the game moved it): take Surreal's lines out of the old one.
+static bool leave_old_folder(const Game& g, wstr& err) {
+    Game old = g;
+    old.config_dir = ini_read(game_file(g, L".ini"), L"Game", L"ConfigDir");
+    if (old.config_dir.empty() || ieq(old.config_dir, g.config_dir) || !(has_surreal_blocks(old) || proof_test_on(old) || mysetup_state(old, MySetup()).mine_off)) return true;
+    mysetup_turn_on(old);
+    ApplyResult r = restore_game(old, false);
+    err = r.error;
+    return r.ok;
+}
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     if (!g.unreal()) return apply_other(g, s, c);
     ApplyResult r;
     if (g.config_dir.empty()) { r.ok = false; r.error = L"Surreal doesn't know where this game keeps its settings yet. Start the game once, then come back."; return r; }
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first. It can rewrite its config files when it exits, and settings take effect at the next start."; return r; }
+    if (!leave_old_folder(g, r.error)) { r.ok = false; return r; }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
     // DeviceProfiles layer: console variables except scalability groups.
@@ -269,6 +281,7 @@ ApplyResult restore_game(const Game& g, bool remove_live) {
     ApplyResult r;
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
+    if (!leave_old_folder(g, r.error)) { r.ok = false; return r; }
     make_backup(g);
     wstr gf = game_file(g, L".ini");
     for (auto f : FILES) {
