@@ -119,6 +119,13 @@ check("foliage.DensityScale=1.5" in rb(scal).decode().split("Surreal-mine-off: f
 run("--my-use", HOL, "--to", "1")
 check(rb(eng) == ENG and rb(scal) == SCAL, "back to My setup, byte for byte")
 
+# A file with its own line ends, double blank lines and no Surreal lines: saved and put back exactly.
+odd = b"[SystemSettings]\nr.FilmGrain=1\n\n\n[/Script/Engine.Engine]\nbSmoothFrameRate=True\n\n"
+open(eng, "wb").write(odd)
+run("--my-save", HOL); run("--my-use", HOL, "--to", "2"); run("--my-use", HOL, "--to", "1")
+check(rb(eng) == odd, "a file with LF line ends and blank lines comes back byte for byte")
+open(eng, "wb").write(ENG); run("--my-save", HOL)
+
 # Hand edit after saving.
 open(eng, "ab").write(b"r.ViewDistanceScale=2\r\n")
 st, _ = state(HOL)

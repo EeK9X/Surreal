@@ -1,1 +1,8 @@
-Updates keep working when GitHub limits requests, for example behind a VPN or a shared office address.
+The settings backup now gets its own Surreal Settings folder inside the one you pick, and Surreal only ever deletes its own files there. If you picked a folder with other files in it, update before you uninstall Surreal.
+Starting fresh no longer writes over an earlier settings backup.
+If a game update adds anti-cheat, Surreal takes its in-game check out when you next press Apply or Play.
+A game's settings folder that you picked yourself is remembered after a restart.
+Restore makes a backup first for Unity and Frostbite games too, and putting a backup back no longer leaves Surreal's lines behind.
+My setup returns your files with their own line ends and blank lines.
+Turning off the in-game check keeps mods you added to its UE4SS.
+If a game's files can't be put back during uninstall, Surreal keeps the originals and says so.

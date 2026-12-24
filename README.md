@@ -51,7 +51,7 @@ Surreal isn't code-signed yet, so Windows may warn you the first time you run it
 
 Surreal is portable. Unzip `Surreal-1.6.0-portable.zip` anywhere you can write to (not Program Files) and run `Surreal.exe`. Everything it keeps is in the `Data` folder next to it. Deleting the folder removes Surreal completely.
 
-The one exception is optional: on first run Surreal asks whether to keep a backup of your settings in `%APPDATA%\Surreal Settings` (or a folder you choose). That copy survives deleting the Surreal folder, and a new copy of Surreal offers to restore it. You can change this later under Settings.
+The one exception is optional: on first run Surreal asks whether to keep a backup of your settings in `%APPDATA%\Surreal Settings` (or in a `Surreal Settings` folder it makes inside a folder you choose). That copy survives deleting the Surreal folder, and a new copy of Surreal can restore it. If an earlier backup is already there, Surreal moves it into a `Previous` folder instead of writing over it. You can change this later under Settings.
 
 ## How to use it
 
@@ -60,7 +60,7 @@ The one exception is optional: on first run Surreal asks whether to keep a backu
 3. Press Apply (or Apply & Play).
 4. Start the game once and close it. Surreal checks what took effect and shows it on the Verify tab.
 
-For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat.
+For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub and checked against the official file) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat. If a game update adds anti-cheat later, Surreal tells you and takes the check out when you next press Apply or Play.
 
 Some games get fixes made just for them, shown first on the Stutter tab under "Fixes for this game". The first is Star Wars Jedi: Survivor's hidden camera and animation stutter fix that Digital Foundry found. It only works inside the running game, so turn on the in-game check (or use UUU).
 
@@ -109,7 +109,7 @@ Surreal's repository is public, so checking needs no account or sign-in. GitHub'
 
 ## Uninstall
 
-Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to keep your settings (copied to the backup folder) or delete everything. Surreal takes its lines out of every game it changed (including Unity's `boot.config`, Frostbite's `user.cfg` and Ishimura Patch's settings, and switches the patch's loader back if Surreal renamed it), unlocks those files, removes the in-game check from games, deletes its own files and removes itself. A shader cache moved by Rebuild shader cache is deleted with Surreal's Data folder; the game has already built a new one. It never deletes the folder you unzipped into unless the folder ends up empty.
+Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to keep your settings (copied to the backup folder) or delete everything. Surreal takes its lines out of every game it changed (including Unity's `boot.config`, Frostbite's `user.cfg` and Ishimura Patch's settings, and switches the patch's loader back if Surreal renamed it), unlocks those files, removes the in-game check from games, deletes its own files and removes itself. A shader cache moved by Rebuild shader cache is deleted with Surreal's Data folder; the game has already built a new one. It never deletes the folder you unzipped into unless the folder ends up empty. If a game's files can't be put back (for example because they're locked), Surreal says which ones and keeps its Data folder, which has the original lines and backups.
 
 ## Writes outside its folder
 
@@ -121,9 +121,9 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | Changed lines (originals recorded in `Data\Games`) | Unity: `<Game>_Data\boot.config`. Frostbite: `user.cfg` next to the game. Dead Space: `ishimurapatch.ini` | When you press Apply | Restore, Game's own profile, or uninstall |
 | `winmm.dll` renamed to `dinput8.dll` (Ishimura Patch's loader) | Dead Space's game folder | Only when you press Switch to EA app version | Switch back, or uninstall |
 | The game's shader cache, moved | RE Engine game folder to `Data\Backups` | Only when you press Rebuild shader cache | Put the old one back |
-| UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall |
+| UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall. Mods you added to that UE4SS stay in `ue4ss\Mods` |
 | PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
-| Settings backup | `%APPDATA%\Surreal Settings` or a chosen folder | Only if you opt in | Uninstall with "delete everything" |
+| Settings backup | `%APPDATA%\Surreal Settings`, or `Surreal Settings` inside a chosen folder (1.8.3 and older: the chosen folder itself) | Only if you opt in, or when you uninstall and keep your settings | Uninstall with "delete everything", which deletes only Surreal's files there |
 | Update download, settings copy before an update | `Data\update`, `Data\update.ini`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |
 
 Backups of every game file Surreal changes are kept in `Data\Backups` (the last 15 per game).

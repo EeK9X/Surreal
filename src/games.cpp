@@ -218,7 +218,13 @@ static const wchar_t* PLATFORMS[] = { L"Windows", L"WindowsNoEditor", L"WinGDK" 
 void resolve_config(Game& g) {
     // A folder the game itself wrote (GameUserSettings.ini or any ini in Saved\Config\<platform>) wins; the newest one if several.
     wstr manual = ini_read(app_ini(), L"ConfigFolders", g.id);
-    if (!manual.empty() && is_dir(manual)) { g.config_dir = with_slash(manual); g.saved_dir = with_slash(parent_of(parent_of(no_slash(manual)))); g.config_confirmed = true; return; }
+    auto default_platform = [&] { return (g.bin_dir.find(L"\\WinGDK\\") != wstr::npos) ? L"WinGDK" : (g.ue5() ? L"Windows" : L"WindowsNoEditor"); };
+    if (!manual.empty() && is_dir(manual)) {
+        g.config_dir = with_slash(manual); g.saved_dir = with_slash(parent_of(parent_of(no_slash(manual)))); g.config_confirmed = true;
+        g.platform = default_platform();
+        for (auto plat : PLATFORMS) if (ieq(file_part(no_slash(manual)), plat)) g.platform = plat;
+        return;
+    }
     wstr best; unsigned long long best_t = 0;
     for (auto& s : saved_candidates(g)) {
         for (auto plat : PLATFORMS) {
@@ -232,7 +238,7 @@ void resolve_config(Game& g) {
     if (!best.empty()) { g.config_dir = best; g.saved_dir = with_slash(parent_of(parent_of(no_slash(best)))); g.config_confirmed = true; g.platform = file_part(no_slash(best)); return; }
     // Not written yet: Unreal's default place, to be confirmed by starting the game once.
     g.config_confirmed = false;
-    if (g.platform.empty()) g.platform = (g.bin_dir.find(L"\\WinGDK\\") != wstr::npos) ? L"WinGDK" : (g.ue5() ? L"Windows" : L"WindowsNoEditor");
+    if (g.platform.empty()) g.platform = default_platform();
     g.saved_dir = local_appdata() + L"\\" + g.project + L"\\Saved\\";
     g.config_dir = g.saved_dir + L"Config\\" + g.platform + L"\\";
 }
@@ -269,8 +275,12 @@ static bool fill_game(Game& g, const wstr& root) {
     g.platform.clear();
     detect_engine(g);
     g.anticheat = detect_anticheat(root, g.bin_dir);
-    resolve_config(g);
     return true;
+}
+// A game found by a store scan. Its settings folder comes last: a folder picked by the user is saved under the game's id.
+static void add_found(std::vector<Game>& out, Game& g) {
+    if (g.unreal()) resolve_config(g);
+    out.push_back(g);
 }
 // Unreal first, then Unity, Frostbite and RE Engine.
 static bool fill_any(Game& g, const wstr& root) {
@@ -294,7 +304,7 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
             g.engine = E_UNREAL;
             g.exe = p; g.bin_dir = with_slash(d); g.project = file_part(up);
             g.install_dir = with_slash(parent_of(up));
-            detect_engine(g); g.anticheat = detect_anticheat(g.install_dir, g.bin_dir); resolve_config(g);
+            detect_engine(g); g.anticheat = detect_anticheat(g.install_dir, g.bin_dir);
             done = true;
         } else if (fill_game(g, d)) done = true;
         else if (detect_other_engine(g, d)) done = true;
@@ -308,6 +318,7 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
     g.store = ST_MANUAL;
     g.id = L"manual:" + widen(sha256_bytes(narrow(lower(g.exe))).substr(0, 12));
     if (g.name.empty()) g.name = file_part(no_slash(g.install_dir));
+    if (g.unreal()) resolve_config(g);
     return true;
 }
 
@@ -374,7 +385,7 @@ static void scan_steam(std::vector<Game>& out, const std::function<void(const ws
             if (!fill_any(g, dir)) continue;
             g.id = L"steam:" + g.steam_appid;
             steam_art(g, root);
-            out.push_back(g);
+            add_found(out, g);
         }
     }
 }
@@ -393,7 +404,7 @@ static void scan_epic(std::vector<Game>& out, const std::function<void(const wst
         if (progress) progress(L"Epic: " + g.name);
         if (!is_dir(loc) || !fill_any(g, loc)) continue;
         g.id = L"epic:" + g.epic_app;
-        out.push_back(g);
+        add_found(out, g);
     }
 }
 static void scan_gog(std::vector<Game>& out, const std::function<void(const wstr&)>& progress) {
@@ -406,7 +417,7 @@ static void scan_gog(std::vector<Game>& out, const std::function<void(const wstr
         if (progress) progress(L"GOG: " + g.name);
         if (!is_dir(path) || !fill_any(g, path)) continue;
         g.id = L"gog:" + id;
-        out.push_back(g);
+        add_found(out, g);
     }
 }
 static wstr xml_attr(const str& xml, const char* tag, const char* attr) {
@@ -450,7 +461,7 @@ static void scan_xbox(std::vector<Game>& out, const std::function<void(const wst
                 g.epic_item = L"shell:AppsFolder\\" + pk + L"!" + (app.empty() ? L"Game" : app);
                 break;
             }
-            out.push_back(g);
+            add_found(out, g);
         }
     }
 }
@@ -470,7 +481,7 @@ static void scan_ea(std::vector<Game>& out, const std::function<void(const wstr&
                 if (!fill_any(g, dir)) continue;
                 wstr id; for (wchar_t c : name) id += iswalnum(c) ? c : L'_';
                 g.id = L"ea:" + id;
-                out.push_back(g);
+                add_found(out, g);
             }
 }
 static void add_manual(std::vector<Game>& out) {

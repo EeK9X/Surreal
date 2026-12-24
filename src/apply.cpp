@@ -127,6 +127,9 @@ std::vector<wstr> list_backups(const Game& g) {
     std::sort(v.begin(), v.end(), std::greater<wstr>());
     return v;
 }
+// Unity and Frostbite files carry no markers: what Surreal changed in them is only in this record.
+static const wchar_t* ORIG = L"changed-lines.txt";
+static wstr orig_file(const Game& g) { return game_file(g, L".orig.txt"); }
 static const wchar_t* FILES[] = { L"Engine", L"Game", L"Input", L"Scalability", L"DeviceProfiles" };
 wstr make_backup(const Game& g) {
     SYSTEMTIME t; GetLocalTime(&t);
@@ -145,6 +148,7 @@ wstr make_backup(const Game& g) {
     }
     if (!any) return wstr();
     write_file(dir + L"where.txt", narrow(where));
+    if (is_file(orig_file(g))) copy_file(orig_file(g), dir + ORIG);   // goes back with the files, so their changes can still be undone
     // Keep the 15 newest.
     auto all = list_backups(g);
     for (size_t i = 15; i < all.size(); ++i) delete_tree(backups_dir(g) + all[i]);
@@ -153,20 +157,26 @@ wstr make_backup(const Game& g) {
 bool restore_backup(const Game& g, const wstr& stamp, wstr& err) {
     if (game_running(g)) { err = L"Close the game first."; return false; }
     wstr dir = backups_dir(g) + stamp + L"\\";
-    if (!is_dir(dir)) { err = L"That backup is gone."; return false; }
-    if (!g.unreal()) {
-        // Take Surreal's recorded lines out first (this also removes files it created), so nothing is left without a record.
-        ApplyResult u = restore_other(g);
-        if (!u.ok) { err = u.error; return false; }
+    std::vector<std::pair<wstr, str>> back;   // read first: the new backup below can push the oldest one out
+    for (auto& [name, dst] : backup_files(g)) if (str raw; is_file(dir + name)) {
+        if (!read_file(dir + name, raw)) { err = L"Couldn't read " + dir + name; return false; }
+        back.push_back({ dst, raw });
     }
-    make_backup(g);
-    for (auto& [name, dst] : backup_files(g)) {
-        wstr src = dir + name;
-        if (!is_file(src)) continue;
+    if (back.empty()) { err = L"That backup is gone."; return false; }
+    str rec; bool has_rec = read_file(dir + ORIG, rec);
+    // Everything of Surreal's comes out first, with files it created and the in-game check, so nothing is left that the backup didn't have.
+    ApplyResult u = restore_game(g, true);   // makes the backup of the current files
+    if (!u.ok) { err = u.error; return false; }
+    err = u.error;
+    if (has_rec) write_file(orig_file(g), rec);   // first: if a file below can't be written, the ones before it can still be undone
+    wstr gf = game_file(g, L".ini"), one = L"1";
+    for (auto& [dst, raw] : back) {
         set_readonly(dst, false);
-        if (!copy_file(src, dst)) { err = L"Couldn't write " + dst; return false; }
+        if (!write_file(dst, raw)) { err = L"Couldn't write " + dst + L". Surreal's settings are out of the game now; press Apply to put them back."; return false; }
+        if (!g.unreal()) continue;
+        std::vector<wstr> lines = load_ini(dst).lines;   // a file that held only Surreal's lines is one it created
+        if (strip(lines, BEGIN, END) && only_blank(lines)) ini_write(gf, L"Created", file_part(dst).substr(0, file_part(dst).size() - 4), &one);
     }
-    ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);
     return true;
 }
 
@@ -187,11 +197,22 @@ bool has_surreal_blocks(const Game& g) {
 }
 static wstr dp_section(const Game& g) { return (ieq(g.platform, L"WinGDK") ? L"WinGDK" : L"Windows") + wstr(L" DeviceProfile"); }
 
+// The settings folder changed since the last Apply (another one was picked, or the game moved it): take Surreal's lines out of the old one.
+static bool leave_old_folder(const Game& g, wstr& err) {
+    Game old = g;
+    old.config_dir = ini_read(game_file(g, L".ini"), L"Game", L"ConfigDir");
+    if (old.config_dir.empty() || ieq(old.config_dir, g.config_dir) || !(has_surreal_blocks(old) || proof_test_on(old) || mysetup_state(old, MySetup()).mine_off)) return true;
+    mysetup_turn_on(old);
+    ApplyResult r = restore_game(old, false);
+    err = r.error;
+    return r.ok;
+}
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     if (!g.unreal()) return apply_other(g, s, c);
     ApplyResult r;
     if (g.config_dir.empty()) { r.ok = false; r.error = L"Surreal doesn't know where this game keeps its settings yet. Start the game once, then come back."; return r; }
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first. It can rewrite its config files when it exits, and settings take effect at the next start."; return r; }
+    if (!leave_old_folder(g, r.error)) { r.ok = false; return r; }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
     // DeviceProfiles layer: console variables except scalability groups.
@@ -234,11 +255,13 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
         if (!mine.empty()) r.files.push_back(path);
     }
     // Live mode list (installation itself is done by the app first, with progress).
-    if (g.anticheat.empty()) {
+    // A game update can add anti-cheat later: then the in-game check comes out, whatever the setting says.
+    {
         LiveState ls = live_state(g);
+        bool on = s.live && g.anticheat.empty();
         wstr le;
-        if (s.live && ls.installed) live_write_list(g, s, es, le);
-        else if (!s.live && ls.installed) live_remove(g, le);
+        if (on && ls.installed) live_write_list(g, s, es, le);
+        else if (!on && (ls.installed || ls.ours)) live_remove(g, le);
         if (!le.empty()) r.error = le;
     }
     r.count = 0;
@@ -258,6 +281,7 @@ ApplyResult restore_game(const Game& g, bool remove_live) {
     ApplyResult r;
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
+    if (!leave_old_folder(g, r.error)) { r.ok = false; return r; }
     make_backup(g);
     wstr gf = game_file(g, L".ini");
     for (auto f : FILES) {
@@ -276,7 +300,7 @@ ApplyResult restore_game(const Game& g, bool remove_live) {
         ini_write(gf, L"Created", f, nullptr); ini_write(gf, L"Locked", f, nullptr);
         r.files.push_back(path);
     }
-    if (remove_live && live_state(g).installed) { wstr e; if (!live_remove(g, e)) r.error = e; }
+    if (LiveState ls = live_state(g); remove_live && (ls.installed || ls.ours)) { wstr e; if (!live_remove(g, e)) r.error = e; }
     if (remove_live && mysetup_turn_on(g)) r.files.push_back(config_file(g, L"Engine"));   // My setup's switched-off lines back on
     ini_write(gf, L"Applied", L"Signature", nullptr);
     r.summary = L"The game's own settings are back";
@@ -290,6 +314,7 @@ bool proof_test(const Game& g, bool on, wstr& err) {
     if (!g.unreal()) return other_proof_test(g, on, err);
     if (g.config_dir.empty()) { err = L"Start the game once first, so Surreal knows where its settings are."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
+    if (on) make_backup(g);
     for (const wchar_t* f : { L"Engine", L"DeviceProfiles" }) {
         wstr path = config_file(g, f);
         IniText t = load_ini(path);
@@ -458,10 +483,7 @@ bool caps_from_log(const Game& g, Caps& c) {
 // Mod files (DLLs, paks) are never touched: only the settings files Surreal already manages.
 static const wchar_t* MINEOFF = L";Surreal-mine-off: ";
 static wstr my_path(const Game& g, const wstr& f, bool prev = false) { return game_file(g, (prev ? L".mysetup-previous." : L".mysetup.") + f + L".ini"); }
-static std::vector<wstr> user_lines(const wstr& path, int* enc, bool* existed) {
-    IniText t = load_ini(path);
-    if (enc) *enc = t.enc;
-    if (existed) *existed = t.existed;
+static std::vector<wstr> user_lines(const IniText& t) {
     std::vector<wstr> lines = t.lines;
     strip(lines, BEGIN, END);
     strip(lines, PBEGIN, PEND);
@@ -493,7 +515,7 @@ static std::vector<MyLine> parse_my(const wstr& file, const std::vector<wstr>& l
 std::vector<MyLine> mysetup_lines_now(const Game& g) {
     std::vector<MyLine> all;
     if (!g.unreal() || g.config_dir.empty()) return all;
-    for (auto f : FILES) { auto v = parse_my(f, user_lines(config_file(g, f), nullptr, nullptr)); all.insert(all.end(), v.begin(), v.end()); }
+    for (auto f : FILES) { auto v = parse_my(f, user_lines(load_ini(config_file(g, f)))); all.insert(all.end(), v.begin(), v.end()); }
     return all;
 }
 MySetup mysetup_load(const Game& g) {
@@ -524,11 +546,16 @@ bool mysetup_save(const Game& g, int& count, wstr& err) {
         ini_write(gf, L"MySetup", L"PreviousWhen", &old);
     }
     for (auto f : FILES) {
-        int enc = ENC_UTF8; bool existed = false;
-        std::vector<wstr> lines = user_lines(config_file(g, f), &enc, &existed);
+        IniText t = load_ini(config_file(g, f));
+        std::vector<wstr> lines = user_lines(t);
         wstr p = my_path(g, f);
-        if (!existed || only_blank(lines)) { delete_file(p); continue; }
-        if (!write_file(p, encode_text(ini_join(lines), enc))) { err = L"Couldn't write " + p; return false; }
+        if (!t.existed || only_blank(lines)) { delete_file(p); continue; }
+        // Nothing of Surreal's in it: keep the file exactly as it is, line ends and blank lines too.
+        bool ours = false;
+        for (auto& l : t.lines) for (auto m : { BEGIN, PBEGIN, OFF, MINEOFF }) if (starts_with_i(trim(l), m)) ours = true;
+        str text = encode_text(ini_join(lines), t.enc);
+        if (!ours && !read_file(config_file(g, f), text)) { err = L"Couldn't read " + config_file(g, f); return false; }
+        if (!write_file(p, text)) { err = L"Couldn't write " + p; return false; }
         count += (int)parse_my(f, lines).size();
     }
     wstr when = fmt(L"%llu", now_ft());
