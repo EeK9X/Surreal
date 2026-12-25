@@ -652,9 +652,6 @@ impl Pc {
 pub fn tweak_available(t: &Tweak, g: &Game, c: &Caps) -> Availability {
     Pc::this().available(t, g, c)
 }
-pub fn preset_choice(t: &Tweak, p: Profile, g: &Game, c: &Caps) -> usize {
-    Pc::this().preset(t, p, g, c)
-}
 pub fn effective_choice(t: &Tweak, s: &Selection, g: &Game, c: &Caps) -> usize {
     Pc::this().effective(t, s, g, c)
 }
@@ -664,10 +661,6 @@ pub fn detect_profile(s: &Selection, g: &Game, c: &Caps) -> Profile {
 }
 pub fn hw_lumen_active(s: &Selection, g: &Game, c: &Caps) -> bool {
     Pc::this().hw_lumen(s, g, c)
-}
-/// Texture pool for this PC's graphics card in MB, 0 if unknown.
-pub fn pool_mb() -> i32 {
-    Pc::this().pool_mb()
 }
 /// Any catalog entry for this engine is shown.
 pub fn engine_has_tweaks(g: &Game) -> bool {

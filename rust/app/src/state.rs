@@ -1039,7 +1039,11 @@ fn touched(g: &Game) -> Touched {
             || proof_test_on(g)
             || g.unreal() && mysetup_state(g, &MySetup::default()).mine_off,
         live: g.unreal() && (live.installed || live.ours),
-        switched: game_ini(g).yes("Ishimura", "Switched", false),
+        // Not when the user named it back or took the patch out.
+        switched: game_ini(g).yes("Ishimura", "Switched", false) && {
+            let i = ishimura_state(g);
+            i.installed && ieq(&i.loader, "dinput8.dll")
+        },
         game: g.clone(),
     }
 }

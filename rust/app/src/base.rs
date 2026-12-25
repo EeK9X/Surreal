@@ -28,8 +28,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Time::FileTimeToSystemTime;
 use windows::Win32::UI::Shell::{
-    FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_RoamingAppData,
-    ShellExecuteW,
+    FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_ProgramData, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNORMAL};
 use windows::core::{GUID, PCWSTR, PWSTR, w};
@@ -236,9 +235,6 @@ pub fn delete_tree(dir: &str) -> bool {
         ok &= delete_tree(&e.path().to_string_lossy());
     }
     fs::remove_dir(dir).is_ok() && ok
-}
-pub fn remove_dir_if_empty(dir: &str) -> bool {
-    fs::remove_dir(dir).is_ok()
 }
 pub fn file_size(p: &str) -> u64 {
     fs::metadata(p).map_or(0, |m| m.len())
@@ -475,9 +471,6 @@ impl Ini {
     pub fn has_section(&self, sec: &str) -> bool {
         self.section(sec).is_some()
     }
-    pub fn section_names(&self) -> Vec<&str> {
-        self.lines.iter().filter_map(|l| header(l)).collect()
-    }
     /// None: the key isn't there. Quotes around a value are taken off, as Windows does.
     pub fn find(&self, sec: &str, key: &str) -> Option<&str> {
         let r = self.section(sec)?;
@@ -619,9 +612,6 @@ fn known(id: &GUID) -> String {
 }
 pub fn local_appdata() -> String {
     known(&FOLDERID_LocalAppData)
-}
-pub fn roaming_appdata() -> String {
-    known(&FOLDERID_RoamingAppData)
 }
 pub fn documents_dir() -> String {
     known(&FOLDERID_Documents)
@@ -804,10 +794,6 @@ pub fn http_get(url: &str, max: usize, progress: &dyn Fn(u64, u64)) -> Result<Ve
         NetError::TooLarge => "The download is larger than it should be.".into(),
         _ => "Couldn't reach the internet. Check your connection and try again.".into(),
     })
-}
-/// Lowercase hex, empty when the file can't be read.
-pub fn sha256_file(p: &str) -> String {
-    read_file(p).and_then(|b| sys::sha256(&b)).unwrap_or_default()
 }
 
 /// Tests: one folder for the whole run, used as Data, and a lock because tests run side by side.

@@ -135,6 +135,7 @@ pub fn mysetup_state(g: &Game, m: &MySetup) -> MyState {
     s
 }
 /// Switched-off lines back on (restore, uninstall). True: there were some.
+#[cfg(test)]
 pub fn mysetup_turn_on(g: &Game) -> bool {
     if !g.unreal() || g.config_dir.is_empty() {
         return false;

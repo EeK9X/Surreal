@@ -15,19 +15,6 @@ use crate::state::{self, Current, Setup};
 use crate::tools::*;
 use crate::types::*;
 
-/// Switches of the window, the shared start and the updater. A command line with one of them isn't for this file.
-const ELSEWHERE: [&str; 9] = [
-    "--uninstall",
-    "--uninstall-silent",
-    "--backup-to",
-    "--restore-from",
-    "--shot",
-    "--textsize",
-    "--update-check",
-    "--update-install",
-    "--restart",
-];
-
 struct Cli<'a> {
     args: &'a [String],
     out: RefCell<Option<File>>,
@@ -38,12 +25,13 @@ type Outcome = Result<i32, String>;
 /// None: nothing for the command line, open the window.
 pub fn run(args: &[String]) -> Option<i32> {
     let mut cli = Cli { args, out: RefCell::new(None) };
+    let has = |a: &String| a.starts_with("--") && a != "--data";
+    // The shared start asks the uninstall question. The window always uses the Data folder next to the exe.
+    if !args.iter().any(has) || cli.flag("--uninstall") {
+        return None;
+    }
     if !cli.text("--data").is_empty() {
         set_data_dir(&full_path(cli.text("--data")));
-    }
-    let has = |a: &String| a.starts_with("--") && a != "--data";
-    if !args.iter().any(has) || ELSEWHERE.iter().any(|s| cli.flag(s)) {
-        return None;
     }
     cli.out = RefCell::new(Some(cli.text("--out")).filter(|p| !p.is_empty()).and_then(|p| File::create(p).ok()));
     if !mkdirs(data_dir()) {
