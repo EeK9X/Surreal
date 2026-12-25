@@ -33,6 +33,3 @@ Ideas, not code
   counting) and the 21 Sacraments Patch by bigbullet3 (ray-tracing build budget). Surreal reimplements them as
   engine settings and contains none of their code. The Unity options use the launch options and boot.config keys
   in Unity's documentation; the Frostbite options are user.cfg console lines that the Frostbite community uses.
-
-Inter typeface (used only by the test screenshots, not shipped)
-  SIL Open Font License 1.1.

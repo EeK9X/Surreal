@@ -20,7 +20,7 @@ local function moddir()
 end
 local DIR = moddir()
 local CAPS = { "r.RayTracing", "r.DynamicGlobalIlluminationMethod", "r.ReflectionMethod", "r.Lumen.HardwareRayTracing",
-               "r.Nanite.ProjectEnabled", "r.Shadow.Virtual.Enable", "r.GenerateMeshDistanceFields" }
+               "r.Nanite.ProjectEnabled", "r.Shadow.Virtual.Enable" }
 local items, ours, caps_lines = {}, {}, {}
 local KSL, can_read, probed, first_done = nil, nil, false, false
 
@@ -144,21 +144,19 @@ LiveState live_state(const Game& g) {
     s.ue4ss = true;
     s.ours = is_file(s.ue4ss_dir + MARK);
     s.installed = is_file(mod_dir(s) + L"Scripts\\main.lua");
-    DWORD h = 0, n = GetFileVersionInfoSizeW((s.ue4ss_dir + L"UE4SS.dll").c_str(), &h);
-    if (n) {
-        std::vector<char> b(n); VS_FIXEDFILEINFO* fi = nullptr; UINT l = 0;
-        if (GetFileVersionInfoW((s.ue4ss_dir + L"UE4SS.dll").c_str(), 0, n, b.data()) && VerQueryValueW(b.data(), L"\\", (void**)&fi, &l) && fi)
-            s.ue4ss_version = fmt(L"%d.%d.%d", HIWORD(fi->dwFileVersionMS), LOWORD(fi->dwFileVersionMS), HIWORD(fi->dwFileVersionLS));
-    }
-    str logt;
-    if (read_file(s.ue4ss_dir + L"UE4SS.log", logt)) {
-        for (auto& l : split_lines(logt)) {
-            if (l.find("Fatal Error") != str::npos || l.find("Failed to find") != str::npos || l.find("could not be found") != str::npos || l.find("AOB scan failed") != str::npos) {
-                s.log_problem = widen(trima(l)); break;
-            }
-        }
-    }
     return s;
+}
+// Why the helper didn't start, from UE4SS.log. Read again only when the log changed. For the window's thread.
+wstr live_problem(const LiveState& s) {
+    static wstr path, found; static unsigned long long when = 0, size = 0;
+    wstr p = s.ue4ss_dir + L"UE4SS.log";
+    if (s.ue4ss_dir.empty() || !is_file(p)) return wstr();
+    if (p == path && file_time(p) == when && file_size(p) == size) return found;
+    path = p; when = file_time(p); size = file_size(p); found.clear();
+    str logt; read_file(p, logt);
+    for (auto& l : split_lines(logt))
+        if (l.find("Fatal Error") != str::npos || l.find("Failed to find") != str::npos || l.find("could not be found") != str::npos || l.find("AOB scan failed") != str::npos) { found = widen(trima(l)); break; }
+    return found;
 }
 bool read_live_caps(const Game& g, Caps& c) {
     wstr p = live_report_path(g);
@@ -179,7 +177,6 @@ bool read_live_caps(const Game& g, Caps& c) {
         else if (n == L"r.lumen.hardwareraytracing" && !ours) c.hw_lumen = v ? T_YES : T_NO;
         else if (n == L"r.nanite.projectenabled") c.nanite = v ? T_YES : T_NO;
         else if (n == L"r.shadow.virtual.enable" && !ours) c.vsm = v ? T_YES : T_NO;
-        else if (n == L"r.generatemeshdistancefields") c.dfields = v ? T_YES : T_NO;
     }
     if (any) { c.source = L"the in-game check"; c.when = file_time(p); }
     return any;
@@ -221,15 +218,8 @@ static bool ensure_ue4ss(wstr& extracted, const std::function<void(const wstr&, 
     delete_file(done);
     delete_tree(extracted);
     mkdirs(extracted);
-    wstr tar = known_folder(FOLDERID_System) + L"\\tar.exe";
     wstr out;
-    int code = run_process(tar, L"-xf \"" + zip + L"\" -C \"" + no_slash(extracted) + L"\"", extracted, true, &out, nullptr, 120000);
-    if (code != 0 || !(is_file(extracted + L"dwmapi.dll") || is_file(extracted + L"UE4SS.dll"))) {
-        // Older Windows without tar.exe: PowerShell's Expand-Archive.
-        wstr ps = known_folder(FOLDERID_System) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        code = run_process(ps, L"-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + replace_all(zip, L"'", L"''") + L"' -DestinationPath '" + replace_all(no_slash(extracted), L"'", L"''") + L"' -Force\"", extracted, true, &out, nullptr, 180000);
-    }
-    if (code != 0 || !(is_file(extracted + L"dwmapi.dll") || is_file(extracted + L"UE4SS.dll"))) {
+    if (!unpack_zip(zip, extracted, out) || !(is_file(extracted + L"dwmapi.dll") || is_file(extracted + L"UE4SS.dll"))) {
         err = L"Couldn't unpack UE4SS (Windows tar.exe). " + trim(out);
         delete_tree(extracted);
         return false;

@@ -3,7 +3,7 @@
 #include "surreal.h"
 #include "ui.h"
 
-enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_COUNT };   // drawn in tab_order (views.cpp); numbers kept for --tab
+enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP };   // drawn in tab_order (views.cpp); numbers kept for --tab
 enum BtnKind { K_PRIMARY, K_SECONDARY, K_GHOST, K_DANGER };
 enum GameStatus { GS_NONE, GS_APPLIED, GS_VERIFIED, GS_WARN };
 
@@ -79,6 +79,15 @@ struct AppState {
     bool reframework = false;
     wstr shader_cache;              // RE Engine shader cache in the game folder
     bool shader_saved = false;      // Surreal holds the previous one
+    // Read from disk in refresh_derived, never while drawing
+    LiveState ls;                   // the in-game check in the game folder
+    wstr live_err;                  // why its helper didn't start, from its log
+    bool surreal_lines = false;     // Surreal's lines are in the game's files
+    bool proof_on = false;          // the proof test is on
+    std::vector<wstr> backups;      // newest first
+    // Other tools: looked for when a game is picked and when the window gets the focus (find_tools)
+    wstr scs, uuu;                  // SCSKiller's folder, UuuClient.exe; empty if not found
+    bool uuu_dump = false;          // UUU left a dump next to the game
     bool live_left = false;         // the game has anti-cheat now, but the in-game check is still in it
     wstr proof_result;              // "yes" / "no" / "" from the last proof test (read once per refresh, not per frame)
     bool ish_switched = false;      // Surreal renamed Ishimura Patch's loader to dinput8.dll
@@ -95,6 +104,7 @@ struct AppState {
     wstr my_prev;                   // when the previous copy was saved (file time text), empty if none
 };
 extern AppState A;
+enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE };   // the window's timers
 
 Game* G();
 void select_game(int i);
@@ -103,6 +113,7 @@ int pending_count();
 bool tweak_changed(const Tweak& t);
 void set_pick(const Tweak& t, int choice);
 void set_profile(int p);
+void save_sel();                   // the selected game's choices, then refresh_derived
 void discard_changes();
 void do_apply(bool play_after);
 void do_play();

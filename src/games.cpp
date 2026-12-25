@@ -1,6 +1,5 @@
 // Surreal: finding installed Unreal Engine games, their engine version, anti-cheat and config folder.
 #include "surreal.h"
-#include <knownfolders.h>
 #include <algorithm>
 #include <cwctype>
 
@@ -126,16 +125,6 @@ static int pak_version(const wstr& paks) {
     }
     return best;
 }
-static bool pe_version(const wstr& exe, int& major, int& minor) {
-    DWORD h = 0, n = GetFileVersionInfoSizeW(exe.c_str(), &h);
-    if (!n) return false;
-    std::vector<char> b(n);
-    if (!GetFileVersionInfoW(exe.c_str(), 0, n, b.data())) return false;
-    VS_FIXEDFILEINFO* fi = nullptr; UINT l = 0;
-    if (!VerQueryValueW(b.data(), L"\\", (void**)&fi, &l) || !fi) return false;
-    major = HIWORD(fi->dwFileVersionMS); minor = LOWORD(fi->dwFileVersionMS);
-    return true;
-}
 void detect_engine(Game& g) {
     wstr cache = g_data_dir + L"Cache\\engines.ini";
     wstr key = fmt(L"%s|%llu|%llu", g.exe.c_str(), file_size(g.exe), file_time(g.exe));
@@ -149,9 +138,8 @@ void detect_engine(Game& g) {
     wstr paks = join(parent_of(parent_of(no_slash(g.bin_dir))), L"Content\\Paks");
     if (build_string(g.exe, ma, mi, readable)) { g.ue_major = ma; g.ue_minor = mi; g.ver_guessed = false; g.ver_source = L"build string"; }
     else {
-        g.exe_readable = readable;
         int toc = utoc_version(paks), pak = pak_version(paks);
-        int pm = 0, pn = 0; bool pe = readable && pe_version(g.exe, pm, pn) && (pm == 4 || pm == 5) && pn < 40;
+        int pm = 0, pn = 0; bool pe = readable && swscanf(file_version(g.exe).c_str(), L"%d.%d", &pm, &pn) == 2 && (pm == 4 || pm == 5) && pn < 40;
         if (toc > 0) {
             g.ver_source = L"IoStore";
             if (toc <= 2) { ma = 4; mi = 26; } else if (toc == 3) { ma = 4; mi = 27; }
@@ -295,7 +283,6 @@ static void as_other(Game& g, const wstr& exe) {
 }
 bool game_from_path(const wstr& path, Game& g, wstr& why) {
     wstr p = no_slash(full_path(path));
-    bool done = false;
     if (is_file(p)) {
         // An exe: if it sits in Binaries\Win64 use it; otherwise search from its folder.
         wstr d = parent_of(p);
@@ -305,16 +292,12 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
             g.exe = p; g.bin_dir = with_slash(d); g.project = file_part(up);
             g.install_dir = with_slash(parent_of(up));
             detect_engine(g); g.anticheat = detect_anticheat(g.install_dir, g.bin_dir);
-            done = true;
-        } else if (fill_game(g, d)) done = true;
-        else if (detect_other_engine(g, d)) done = true;
-        else if (ends_with_i(p, L".exe")) { g.install_dir = with_slash(d); as_other(g, p); done = true; }
+        } else if (fill_game(g, d) || detect_other_engine(g, d)) {}
+        else if (ends_with_i(p, L".exe")) { g.install_dir = with_slash(d); as_other(g, p); }
         else { why = L"Pick the game's program file (.exe) or its folder."; return false; }
     } else if (is_dir(p)) {
-        if (fill_game(g, p) || detect_other_engine(g, p)) done = true;
-        else { why = L"No Unreal Engine, Unity, Frostbite or RE Engine game was found in that folder. To add any other game, pick its program file (.exe)."; return false; }
+        if (!fill_game(g, p) && !detect_other_engine(g, p)) { why = L"No Unreal Engine, Unity, Frostbite or RE Engine game was found in that folder. To add any other game, pick its program file (.exe)."; return false; }
     } else { why = L"That path doesn't exist."; return false; }
-    (void)done;
     g.store = ST_MANUAL;
     g.id = L"manual:" + widen(sha256_bytes(narrow(lower(g.exe))).substr(0, 12));
     if (g.name.empty()) g.name = file_part(no_slash(g.install_dir));
@@ -411,7 +394,7 @@ static void scan_gog(std::vector<Game>& out, const std::function<void(const wstr
     wstr base = L"SOFTWARE\\GOG.com\\Games";
     for (auto& id : reg_subkeys(HKEY_LOCAL_MACHINE, base, true)) {
         wstr k = base + L"\\" + id;
-        Game g; g.store = ST_GOG; g.gog_id = id;
+        Game g; g.store = ST_GOG;
         g.name = reg_str(HKEY_LOCAL_MACHINE, k, L"gameName", true);
         wstr path = reg_str(HKEY_LOCAL_MACHINE, k, L"path", true);
         if (progress) progress(L"GOG: " + g.name);
@@ -428,7 +411,11 @@ static wstr xml_attr(const str& xml, const char* tag, const char* attr) {
     size_t p = xml.find(a, t);
     if (p == str::npos || p > e) return wstr();
     size_t q = xml.find('"', p + a.size());
-    return q == str::npos ? wstr() : widen(xml.substr(p + a.size(), q - p - a.size()));
+    if (q == str::npos) return wstr();
+    wstr v = widen(xml.substr(p + a.size(), q - p - a.size()));
+    static const std::pair<const wchar_t*, const wchar_t*> marks[] = { { L"&lt;", L"<" }, { L"&gt;", L">" }, { L"&quot;", L"\"" }, { L"&apos;", L"'" }, { L"&amp;", L"&" } };   // & last
+    for (auto& [from, to] : marks) v = replace_all(v, from, to);
+    return v;
 }
 static void scan_xbox(std::vector<Game>& out, const std::function<void(const wstr&)>& progress) {
     DWORD drives = GetLogicalDrives();

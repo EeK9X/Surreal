@@ -120,8 +120,7 @@ static bool only_blank(const std::vector<wstr>& lines) {
 }
 
 // ---------------------------------------------------------------- backups
-static wstr safe(const wstr& id) { wstr o; for (wchar_t c : id) o += (iswalnum(c) || c == L'-' || c == L'_') ? c : L'_'; return o; }
-wstr backups_dir(const Game& g) { return g_data_dir + L"Backups\\" + safe(g.id) + L"\\"; }
+wstr backups_dir(const Game& g) { return g_data_dir + L"Backups\\" + safe_id(g.id) + L"\\"; }
 std::vector<wstr> list_backups(const Game& g) {
     auto v = list_dir(backups_dir(g), L"2*", true, false);   // dated folders only (not ShaderCache)
     std::sort(v.begin(), v.end(), std::greater<wstr>());
@@ -223,7 +222,7 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
             dp.push_back(d);
         }
     for (auto& d : dp) es.push_back(d);
-    wstr stamp = make_backup(g);
+    make_backup(g);
     wstr gf = game_file(g, L".ini");
     mkdirs(parent_of(gf));
     for (auto f : FILES) {
@@ -262,16 +261,13 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
         wstr le;
         if (on && ls.installed) live_write_list(g, s, es, le);
         else if (!on && (ls.installed || ls.ours)) live_remove(g, le);
-        if (!le.empty()) r.error = le;
+        r.error = le;
     }
-    r.count = 0;
     for (auto& e : es) if (!ieq(e.file, L"DeviceProfiles")) ++r.count;
-    wstr sig = widen(entries_signature(g, s, build_entries(g, s, c))), when = fmt(L"%llu", now_ft()), cnt = fmt(L"%d", r.count);
+    wstr sig = L"1", when = fmt(L"%llu", now_ft());   // Signature: only whether it's there counts
     ini_write(gf, L"Applied", L"Signature", &sig);
     ini_write(gf, L"Applied", L"When", &when);
-    ini_write(gf, L"Applied", L"Count", &cnt);
-    if (!stamp.empty()) ini_write(gf, L"Applied", L"Backup", &stamp);
-    if (!errs.empty()) r.error = L"Some Advanced lines were skipped:\n" + errs;
+    if (!errs.empty()) r.error += (r.error.empty() ? L"" : L"\n\n") + wstr(L"Some Advanced lines were skipped:\n") + errs;
     r.summary = r.count ? fmt(L"%d settings written", r.count) : wstr(L"The game's own settings are back");
     log_line(L"Apply " + g.name + L": " + r.summary + (r.error.empty() ? L"" : L" (" + r.error + L")"));
     return r;
@@ -331,9 +327,6 @@ bool proof_test(const Game& g, bool on, wstr& err) {
         }
         if (!write_ini(path, t, lines, locked, err)) return false;
     }
-    wstr gf = game_file(g, L".ini");
-    wstr when = fmt(L"%llu", now_ft());
-    ini_write(gf, L"Proof", L"Since", on ? &when : nullptr);
     return true;
 }
 
@@ -366,7 +359,7 @@ wstr latest_game_log(const Game& g) {
 static void count(Report& r) {
     r.confirmed = r.overridden = r.absent = r.unchecked = 0;
     for (auto& row : r.rows) switch (row.stat) {
-        case V_CONFIRMED: case V_ALREADY: case V_SET_NO_READBACK: ++r.confirmed; break;
+        case V_CONFIRMED: case V_SET_NO_READBACK: ++r.confirmed; break;
         case V_OVERRIDDEN: case V_STARTUP_MISMATCH: ++r.overridden; break;
         case V_ABSENT: ++r.absent; break;
         default: ++r.unchecked;
@@ -666,7 +659,6 @@ bool mysetup_use(const Game& g, bool mine, wstr& err) {
 }
 // Compare: the saved lines against what Surreal's selected settings would write.
 static bool cvar_sec(const wstr& sec) { return ieq(sec, L"SystemSettings") || ieq(sec, L"ConsoleVariables"); }
-static bool same_val(const wstr& a, const wstr& b) { return same_value(a, b); }
 std::vector<CmpRow> mysetup_compare(const Game& g, const MySetup& m, const Selection& s, const Caps& c) {
     std::vector<CmpRow> rows;
     std::vector<Entry> rec = build_entries(g, s, c);
@@ -696,7 +688,7 @@ std::vector<CmpRow> mysetup_compare(const Game& g, const MySetup& m, const Selec
             bool same_place = r.cvar ? rec[i].cvar || cvar_sec(rec[i].section) : ieq(rec[i].file, l.file) && ieq(rec[i].section, l.section);
             if (!same_place) continue;
             used[i] = true; r.rec = rec[i].value; r.tweak = rec[i].tweak;
-            r.kind = same_val(r.mine, r.rec) ? CMP_SAME : CMP_DIFF;
+            r.kind = same_value(r.mine, r.rec) ? CMP_SAME : CMP_DIFF;
             break;
         }
         rows.push_back(r);

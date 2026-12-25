@@ -60,7 +60,7 @@ try:
     open(os.path.join(APP, "Data", "update.ini"), "w").write("[Update]\r\nTokenEnc=0123abcd\r\n")
     run("--list")
     check(not os.path.exists(os.path.join(APP, "Data", "update.ini")), "update.ini holding only an old token is deleted")
-    check(o == "uptodate 1.3.0", "same version: up to date, without any sign-in (" + o + ")")
+    check(o == "uptodate 1.3.0", "same version: up to date (" + o + ")")
     lg = open(os.path.join(SRV, "requests.log")).read()
     check("/contents/latest.json auth=no accept=application/vnd.github.raw+json" in lg and "auth=yes" not in lg, "asks the contents API for the raw latest.json, with no Authorization header")
     # offline
@@ -146,7 +146,6 @@ try:
     o = run("--update-check")
     check(o == "uptodate 9.9.9", "after the update: up to date")
     # the real restart: the old copy starts the new one with /updated <pid>, which waits for it, cleans up and opens
-    shutil.copy(os.path.join(APP, "Surreal.exe"), os.path.join(APP, "keep9.exe"))
     shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))   # back to 1.3.0, then update again with a restart
     open(os.path.join(SRV, "requests.log"), "w").close()
     o = run("--update-install", "--restart")
@@ -159,7 +158,6 @@ try:
     check(os.path.exists(lgf) and "Surreal 9.9.9 started" in open(lgf, encoding="utf-8", errors="ignore").read(), "the new version started")
     subprocess.run(["timeout", "30", W, "taskkill", "/f", "/im", "Surreal.exe"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2)
-    os.remove(os.path.join(APP, "keep9.exe"))
     # an interrupted swap (no version.txt) is undone at the next start
     shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
     open(os.path.join(APP, "README.txt"), "w").write("old readme\r\n")

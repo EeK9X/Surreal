@@ -14,6 +14,9 @@ report "US English spelling" "$(files '*.cpp' '*.h' '*.hpp' '*.c' '*.rc' '*.md' 
 # Themed dialogs only: no MessageBox or TaskDialog calls in app code (APP_RULES "Dark mode").
 report "no MessageBox/TaskDialog" "$(files 'src/**' | xargs -r grep -nE '\b(MessageBox(A|W|ExA|ExW)?|TaskDialog(Indirect)?)\s*\(' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*//')"
 
+# Drawing never reads files or asks Windows for them: refresh_derived and find_tools do, and the screens show the result.
+report "no file checks while drawing" "$(grep -nE '\b(live_state|proof_test_on|has_surreal_blocks|list_backups|uuu_client|uuu_dump_path|scs_folder|scs_cli)\(' src/views.cpp)"
+
 # Privacy: no absolute personal paths or e-mail addresses (APP_RULES "Privacy").
 report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]{2,}|/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|me|io))' 2>/dev/null | grep -viE 'Users\\\\?(<you>|Public|Default|runneradmin)|/home/runner/|noreply@|@users\.noreply|example\.(com|org)|git@github\.com|https?://[a-z]+@')"
 

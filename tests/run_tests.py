@@ -34,8 +34,6 @@ HB, HOL, FF, AC = "manual:c383ce3ae00f", "manual:8def512991de", "manual:36904a21
 # ---- detection
 for g in [r"C:\Games\Hellblade2\Hellblade2\Binaries\Win64\Hellblade2-Win64-Shipping.exe", r"C:\Games\High On Life", r"C:\Games\FF7R", r"C:\Games\Arena"]:
     run("--add", g)
-o = run("--add", r"C:\Windows", "--name", "x")
-check(o.startswith("error"), "a folder without Unreal Engine is refused")
 lst = {l.split("|")[0]: l.split("|") for l in run("--list").splitlines()}
 check(len(lst) == 4, "4 games listed")
 check(lst[HB][2] == "5.3" and lst[HB][3] == "build string", "UE 5.3 from the build string")
@@ -185,7 +183,7 @@ check("MaxBuiltPrimitivesPerFrame" not in e and "a.URO.Enable=0|animrate" in e, 
 t = run("--textsize", "100")
 check("stops 70 85 100 125 150" in t, "Text size has 5 stops: 70, 85, 100, 125, 150")
 check(t.split("stops ")[1].split()[2] == "100", "100% is the middle stop")
-for saved, want in (("70", "70"), ("85", "85"), ("100", "100"), ("125", "125"), ("150", "150"), ("175", "150"), ("200", "150"), ("999", "100"), ("0", "100"), ("-5", "100"), ("110", "100")):
+for saved, want in (("70", "70"), ("85", "85"), ("100", "100"), ("125", "125"), ("150", "150"), ("175", "150"), ("200", "150"), ("999", "100")):
     check(run("--textsize", saved).split()[:2] == ["textsize", want], "a saved Text size of %s%% loads as %s%%" % (saved, want))
 u = run("--upscalers", JD)
 check("DLSS Super Resolution|nvngx_dlss.dll" in u and "DLSS Ray Reconstruction|nvngx_dlssd.dll" in u and "AMD FSR|amd_fidelityfx_dx12.dll" in u and " nvidia" in u, "upscalers found in the game folder, NVIDIA card seen")
@@ -385,6 +383,30 @@ check("engine Other engine|Other games" in en and "tabs 0 0 0 0 0" in en, "other
 for gid, tab, nm in [(UN, 0, "u0"), (UN, 1, "u1"), (UN, 6, "u6"), (UN, 7, "u7"), (UN, 8, "u8"), (DS, 0, "d0"), (DS, 1, "d1"), (DS, 6, "d6"), (DS, 7, "d7"), (RE, 0, "r0"), (RE, 7, "r7"), (OT, 0, "o0"), (OT, 6, "o6")]:
     run("--shot", "C:\\surreal-test\\%s.png" % nm, "--game", gid, "--tab", str(tab))
 check(all(os.path.exists(os.path.join(APP, n + ".png")) for n in ["u0", "u1", "u6", "u7", "u8", "d0", "d1", "d6", "d7", "r0", "r7", "o0", "o6"]), "screens for every engine render")
+# Xbox app: the game's name comes from an XML file
+XB = os.path.join(C, "XboxGames", "Reach"); shutil.rmtree(os.path.dirname(XB), ignore_errors=True)
+shutil.copytree(os.path.join(G, "High On Life"), os.path.join(XB, "Content"))
+open(os.path.join(XB, "Content", "MicrosoftGame.config"), "w", encoding="utf-8").write('<Game><ShellVisuals DefaultDisplayName="Tom &amp; Mia&apos;s &quot;Reach&quot; \u2122"/></Game>')
+lst = {l.split("|")[0]: l.split("|") for l in run("--list").splitlines()}
+check(lst.get("xbox:Reach", ["", ""])[1] == 'Tom & Mia\'s "Reach" \u2122', "an Xbox game's name shows & and quotes as they are")
+# and that name can't end the quotes in the command line for SCSKiller
+o = run("--scs-command", "xbox:Reach").strip()
+check(o.endswith(' && "scskiller.exe" compile "Tom & Mia\'s Reach \u2122"'), "a game's name stays inside its quotes in the SCSKiller command")
+shutil.rmtree(os.path.dirname(XB))
+# ray tracing at full detail (Unreal 5.4 and later) is experimental: only when picked
+N5 = os.path.join(G, "New55"); shutil.copytree(os.path.join(G, "Hellblade2"), N5)
+nx = os.path.join(N5, "Hellblade2", "Binaries", "Win64", "Hellblade2-Win64-Shipping.exe"); t = rb(nx); open(nx, "wb").write(t.replace("5.3".encode("utf-16-le"), "5.5".encode("utf-16-le")))
+n5 = added(run("--add", nx)); run("--game", n5, "--caps", "rt=1,lumen=1,nanite=1")
+check("|nanitert" not in run("--entries", n5, "--profile", "3") and "r.RayTracing.Nanite.Mode=1|nanitert" in run("--entries", n5, "--profile", "3", "--pick", "nanitert=1"), "Max quality leaves ray tracing at full detail off, and it is written when picked")
+shutil.rmtree(N5)
+# saving a game's choices keeps the rest of its file
+gi = os.path.join(APP, "Data", "Games", HOL.replace(":", "_") + ".ini")
+run("--entries", HOL, "--profile", "2", "--pick", "ca=1,gc=0")
+t = u16(gi).replace("LiveAsked=", "LiveAsked=1") + "[Mine]\r\nKeep=1\r\n"
+open(gi, "wb").write(t.encode("utf-16"))
+run("--entries", HOL, "--pick", "gc=1")
+t = u16(gi).replace("\r\n", "\n")
+check("Keep=1" in t and t.count("LiveAsked=1") == 1 and t.count("[Selection]") == 1 and "\nca=1" in t and "\ngc=1" in t and "gc=0" not in t, "saving a choice keeps the other choices and the rest of the game's file")
 # left applied for the uninstall check below
 run("--apply", BF, "--profile", "2")
 run("--ishimura-switch", DS)

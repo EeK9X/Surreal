@@ -1,7 +1,6 @@
 // Surreal: utilities (strings, files, encodings, system, processes, hashing, HTTP, JSON, logging).
 #include "common.h"
 #include <shlobj.h>
-#include <knownfolders.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <bcrypt.h>
@@ -336,56 +335,45 @@ bool copy_to_clipboard(HWND owner, const wstr& text) {
     return g != nullptr;
 }
 
-int run_process(const wstr& exe, const wstr& args, const wstr& dir, bool hidden, wstr* capture,
-                const std::function<void(const wstr&)>& on_line, DWORD timeout_ms) {
+// Runs a program without a window and waits for it. out: what it wrote (UTF-8 or the system's code page).
+static int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr& out, DWORD timeout_ms) {
     SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
     HANDLE rd = nullptr, wr = nullptr;
-    bool piped = capture || on_line;
-    if (piped && !CreatePipe(&rd, &wr, &sa, 0)) return -1;
-    if (piped) SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = {};
-    if (piped) { si.dwFlags |= STARTF_USESTDHANDLES; si.hStdOutput = wr; si.hStdError = wr; si.hStdInput = GetStdHandle(STD_INPUT_HANDLE); }
-    if (hidden) { si.dwFlags |= STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; }
-    wstr cmd = L"\"" + exe + L"\"" + (args.empty() ? L"" : L" " + args);
-    std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(0);
-    BOOL ok = CreateProcessW(exe.c_str(), cl.data(), nullptr, nullptr, piped, (hidden ? CREATE_NO_WINDOW : 0) | CREATE_UNICODE_ENVIRONMENT,
-                             nullptr, dir.empty() ? nullptr : dir.c_str(), &si, &pi);
-    if (wr) CloseHandle(wr);
-    if (!ok) { if (rd) CloseHandle(rd); return -1; }
-    if (piped) {
-        str pending; char buf[4096]; DWORD got;
-        while (ReadFile(rd, buf, sizeof(buf), &got, nullptr) && got) {
-            pending.append(buf, got);
-            size_t nl;
-            while ((nl = pending.find('\n')) != str::npos) {
-                str line = pending.substr(0, nl); pending.erase(0, nl + 1);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                wstr w = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line.data(), (int)line.size(), nullptr, 0) || line.empty() ? widen(line) : wstr(line.begin(), line.end());
-                if (capture) *capture += w + L"\r\n";
-                if (on_line) on_line(w);
-            }
-        }
-        if (!pending.empty()) { wstr w = widen(pending); if (capture) *capture += w; if (on_line) on_line(w); }
-        CloseHandle(rd);
-    }
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
+    si.hStdOutput = wr; si.hStdError = wr; si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    wstr cmd = L"\"" + exe + L"\" " + args;
+    BOOL ok = CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, nullptr, dir.c_str(), &si, &pi);
+    CloseHandle(wr);
+    if (!ok) { CloseHandle(rd); return -1; }
+    str raw; char buf[4096]; DWORD got;
+    while (ReadFile(rd, buf, sizeof(buf), &got, nullptr) && got) raw.append(buf, got);
+    CloseHandle(rd);
+    for (auto& l : split_lines(raw)) out += (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, l.data(), (int)l.size(), nullptr, 0) || l.empty() ? widen(l) : wstr(l.begin(), l.end())) + L"\r\n";
     DWORD code = (DWORD)-1;
     if (WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_TIMEOUT) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }   // never leave it running
     else GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return (int)code;
 }
-bool run_elevated(const wstr& exe, const wstr& args, const wstr& dir, bool wait, DWORD* code, int show) {
+bool unpack_zip(const wstr& zip, const wstr& to, wstr& output) {
+    wstr sys = known_folder(FOLDERID_System), tar = sys + L"\\tar.exe";
+    if (is_file(tar) && run_process(tar, L"-xf \"" + zip + L"\" -C \"" + no_slash(to) + L"\"", to, output, 120000) == 0) return true;
+    // Older Windows without tar.exe: PowerShell's Expand-Archive, into an emptied folder. Quotes in the paths are doubled.
+    delete_tree(no_slash(to)); mkdirs(to);
+    auto q = [](const wstr& p) { wstr o; for (wchar_t c : p) { o += c; if (c == L'\'' || (c >= 0x2018 && c <= 0x201B)) o += c; } return o; };
+    return run_process(sys + L"\\WindowsPowerShell\\v1.0\\powershell.exe", L"-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + q(zip)
+                       + L"' -DestinationPath '" + q(no_slash(to)) + L"' -Force\"", to, output, 180000) == 0;
+}
+bool run_elevated(const wstr& exe, const wstr& args, const wstr& dir) {
     SHELLEXECUTEINFOW se = { sizeof(se) };
-    se.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    se.fMask = SEE_MASK_NOASYNC;
     se.lpVerb = L"runas"; se.lpFile = exe.c_str(); se.lpParameters = args.c_str(); se.lpDirectory = dir.empty() ? nullptr : dir.c_str();
-    se.nShow = show;
-    if (!ShellExecuteExW(&se)) return false;
-    if (se.hProcess) {
-        if (wait) { WaitForSingleObject(se.hProcess, INFINITE); DWORD c = 0; GetExitCodeProcess(se.hProcess, &c); if (code) *code = c; }
-        CloseHandle(se.hProcess);
-    }
-    return true;
+    se.nShow = SW_SHOWNORMAL;
+    return ShellExecuteExW(&se) != 0;
 }
 bool open_shell(const wstr& target, const wstr& args) {
     return (INT_PTR)ShellExecuteW(nullptr, L"open", target.c_str(), args.empty() ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL) > 32;
@@ -494,7 +482,6 @@ int http_request(const wstr& url, const HttpOpts& o, str* body, const wstr& to_f
 // ---------------------------------------------------------------- JSON (enough for store manifests and GitHub's API)
 static const Json kNull;
 const Json& Json::operator[](const char* k) const { if (type == OBJ) for (auto& p : o) if (p.first == k) return p.second; return kNull; }
-const Json& Json::operator[](size_t i) const { return type == ARR && i < a.size() ? a[i] : kNull; }
 str Json::text(const char* k) const { const Json& j = (*this)[k]; return j.type == STR ? j.s : j.type == NUM ? fmta("%.0f", j.n) : str(); }
 namespace {
 struct JP {
@@ -597,6 +584,14 @@ bool ini_write(const wstr& file, const wstr& sec, const wstr& key, const wstr* v
     mkdirs(parent_of(file));
     if (!is_file(file)) write_file(file, str("\xFF\xFE", 2));   // UTF-16 so the profile API keeps any characters
     return WritePrivateProfileStringW(sec.c_str(), key.c_str(), value ? value->c_str() : nullptr, file.c_str()) != 0;
+}
+bool ini_write_section(const wstr& file, const wstr& sec, const std::vector<std::pair<wstr, wstr>>& kv) {
+    mkdirs(parent_of(file));
+    if (!is_file(file)) write_file(file, str("\xFF\xFE", 2));
+    wstr all;   // "key=value" strings, each ended by a NUL, and one more NUL at the end
+    for (auto& [k, v] : kv) { all += k + L"=" + v; all.push_back(0); }
+    all.push_back(0);
+    return WritePrivateProfileSectionW(sec.c_str(), all.c_str(), file.c_str()) != 0;
 }
 std::vector<wstr> ini_keys(const wstr& file, const wstr& sec) {
     std::vector<wchar_t> b(65536);

@@ -57,6 +57,25 @@ static int saved_size(const wchar_t* dir) {
     return (int)GetPrivateProfileIntW(L"App", L"TextSize", -1, ini);
 }
 
+static int copied_size(const wchar_t* dir) {   /* the text size in the settings copy ([Backup] Folder) */
+    wchar_t ini[MAX_PATH], to[MAX_PATH]; swprintf(ini, MAX_PATH, L"%ls\\Data\\Surreal.ini", dir);
+    GetPrivateProfileStringW(L"Backup", L"Folder", L"", to, MAX_PATH - 16, ini); wcscat(to, L"\\Surreal.ini");
+    return (int)GetPrivateProfileIntW(L"App", L"TextSize", -1, to);
+}
+/* The Advanced box of the selected game (the only text box with more than one line), and what is saved from it. */
+static BOOL CALLBACK multiline(HWND e, LPARAM lp) {
+    if (GetWindowLongW(e, GWL_STYLE) & ES_MULTILINE) { *(HWND*)lp = e; return FALSE; }
+    return TRUE;
+}
+static void type(HWND e, const wchar_t* s) { for (; *s; ++s) SendMessageW(e, WM_CHAR, *s, 1); }
+static int saved_lines(const wchar_t* dir, const char* want) {
+    wchar_t p[MAX_PATH]; char b[512] = { 0 };
+    swprintf(p, MAX_PATH, L"%ls\\Data\\Games\\manual_8def512991de.custom.txt", dir);
+    FILE* f = _wfopen(p, L"rb"); if (!f) return 0;
+    fread(b, 1, sizeof(b) - 1, f); fclose(f);
+    return strstr(b, want) != NULL;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) { printf("usage: ui_window <folder> <version> [settings-button-x slider-x0 slider-x1 slider-y, in design units]\n"); return 2; }
     const wchar_t* dir = argv[1];
@@ -104,7 +123,7 @@ int wmain(int argc, wchar_t** argv) {
     GetClientRect(h, &cr);
     check(labs(cr.right - expected_w(h, 125)) <= 2, "a dragged size is not kept after a restart");
     RECT wr2; GetWindowRect(h, &wr2);
-    check(labs(wr2.left - (wr.left + 20)) <= 2 || wr2.left == 0, "it opens where it was left");
+    check(labs(wr2.left - (wr.left + 20)) <= 2, "it opens where it was left");
     stop(h, pi);
 
     write_size(dir, 100);
@@ -116,18 +135,14 @@ int wmain(int argc, wchar_t** argv) {
     check(labs(cr.right - expected_w(h, 100)) <= 2, "opens at the default width for text size 100%");
     stop(h, pi);
 
-    /* The Text size slider has 5 stops (70-150%): each opens at its default width; an older 175% or 200% opens as 150%. */
-    static const int stops[] = { 70, 85, 150, 175, 200 };
-    for (int i = 0; i < 5; i++) {
-        write_size(dir, stops[i]);
-        pi = start(dir);
-        h = wait_window();
-        if (!h) { check(0, "the window opens at a slider stop"); return 1; }
-        GetClientRect(h, &cr);
-        char msg[96]; snprintf(msg, sizeof(msg), "opens at the default width for text size %d%%", stops[i]);
-        check(labs(cr.right - expected_w(h, stops[i] > 150 ? 150 : stops[i])) <= 2, msg);
-        stop(h, pi);
-    }
+    /* The Text size slider ends at 150%; an older 200% opens as 150%. The clicks below cover the other stops. */
+    write_size(dir, 200);
+    pi = start(dir);
+    h = wait_window();
+    if (!h) { check(0, "the window opens at an old text size"); return 1; }
+    GetClientRect(h, &cr);
+    check(labs(cr.right - expected_w(h, 150)) <= 2, "an older text size of 200% opens at the default width for 150%");
+    stop(h, pi);
 
     /* The Text size slider: open Settings and click every stop, in an order that jumps both ways; each click is saved
        and resizes the window. Needs the layout numbers from `Surreal.exe --shot ... --settings`. */
@@ -152,6 +167,7 @@ int wmain(int argc, wchar_t** argv) {
             snprintf(msg, sizeof(msg), "the window resizes to its default size for %d%%", pct[i]);
             check(labs(cr.right - expected_w(h, pct[i])) <= 2, msg);
         }
+        check(copied_size(dir) == pct[order[7]], "a new text size is in the settings copy too");
         stop(h, pi);
     }
 
@@ -165,8 +181,20 @@ int wmain(int argc, wchar_t** argv) {
     GetClientRect(h, &cr); GetWindowRect(h, &wr2);
     check(labs(cr.right - expected_w(h, 100)) <= 2, "an unknown text size opens at 100%");
     check(!IsZoomed(h), "a maximized window saved by 1.5 opens at the default size");
-    check(labs(wr2.left - 60) <= 2 || wr2.left == 0, "a place saved by 1.5 is kept");
+    check(labs(wr2.left - 60) <= 2, "a place saved by 1.5 is kept");
+
+    /* Typing in Advanced: saved after a short pause, and at once when the window closes. */
+    HWND adv = NULL; EnumChildWindows(h, multiline, (LPARAM)&adv);
+    Sleep(1500);   /* the scan for games finishes and selects one */
+    check(adv != NULL, "the Advanced box is there");
+    if (adv) {
+        SetWindowTextW(adv, L"");
+        type(adv, L"r.One=1"); Sleep(1500);
+        check(saved_lines(dir, "r.One=1"), "typed lines are saved after a short pause");
+        type(adv, L"\rr.Two=2");
+    }
     stop(h, pi);
+    check(saved_lines(dir, "r.Two=2"), "closing the window saves lines typed just before");
     printf("%d failed\n", fails);
     return fails ? 1 : 0;
 }

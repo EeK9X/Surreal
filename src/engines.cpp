@@ -9,7 +9,6 @@
 // Surreal never adds comment markers to these files (the engines' parsers aren't documented). Instead every line it
 // changes is recorded in Data\Games\<id>.orig.txt with the original line, so Apply can be undone exactly.
 #include "surreal.h"
-#include <knownfolders.h>
 #include <algorithm>
 #include <cwctype>
 
@@ -49,21 +48,12 @@ static wstr largest_exe(const wstr& dir) {
     }
     return best;
 }
-static str read_tail(const wstr& p, size_t n) {
+// The first n bytes of a file that may still be open in the game; from_end: the last n.
+static str read_part(const wstr& p, size_t n, bool from_end = false) {
     HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return str();
-    LARGE_INTEGER sz = {}; GetFileSizeEx(h, &sz);
-    if ((unsigned long long)sz.QuadPart > n) { LARGE_INTEGER off; off.QuadPart = sz.QuadPart - (LONGLONG)n; SetFilePointerEx(h, off, nullptr, FILE_BEGIN); }
-    else n = (size_t)sz.QuadPart;
-    str b(n, '\0'); DWORD got = 0;
-    if (n && !ReadFile(h, &b[0], (DWORD)n, &got, nullptr)) got = 0;
-    CloseHandle(h);
-    b.resize(got);
-    return b;
-}
-static str read_head(const wstr& p, size_t n) {
-    HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return str();
+    LARGE_INTEGER at; at.QuadPart = std::max(0LL, (long long)file_size(p) - (long long)n);
+    if (from_end) SetFilePointerEx(h, at, nullptr, FILE_BEGIN);
     str b(n, '\0'); DWORD got = 0;
     if (!ReadFile(h, &b[0], (DWORD)n, &got, nullptr)) got = 0;
     CloseHandle(h);
@@ -95,7 +85,7 @@ static str find_unity_version(const str& b) {
 }
 static void unity_version(Game& g) {
     for (const wchar_t* f : { L"globalgamemanagers", L"data.unity3d", L"mainData", L"level0" }) {
-        str v = find_unity_version(read_head(g.data_dir + f, 4096));
+        str v = find_unity_version(read_part(g.data_dir + f, 4096));
         if (!v.empty()) { g.eng_text = widen(v); break; }
     }
     if (g.eng_text.empty()) {
@@ -171,8 +161,7 @@ int refresh_rate() {
 }
 
 // ---------------------------------------------------------------- launch options
-wstr launch_args_for(const Game& g, const Selection& s, const std::vector<Entry>& entries) {
-    (void)g;
+wstr launch_args_for(const Selection& s, const std::vector<Entry>& entries) {
     wstr a;
     for (auto& e : entries) if (ieq(e.file, L"Args")) { if (!a.empty()) a += L" "; a += e.key; if (!e.value.empty()) a += L" " + e.value; }
     if (!s.launch_args.empty()) { if (!a.empty()) a += L" "; a += s.launch_args; }
@@ -195,7 +184,7 @@ Ishimura ishimura_state(const Game& g) {
     if (is_file(log)) {
         s.log = log; s.log_time = file_time(log);
         s.ran = s.log_time >= file_time(s.asi);
-        str raw = read_tail(log, 4u << 20);   // the newest part is enough to count hitches
+        str raw = read_part(log, 4u << 20, true);   // the newest part is enough to count hitches
         if (!raw.empty()) {
             for (auto& l : split_lines(raw)) {
                 str u = l; for (auto& c : u) c = (char)toupper((unsigned char)c);
@@ -205,7 +194,7 @@ Ishimura ishimura_state(const Game& g) {
     }
     return s;
 }
-static bool ishimura_installed_cached(const Game& g) {
+bool ishimura_installed_cached(const Game& g) {
     static wstr id; static ULONGLONG at = 0; static bool v = false;
     ULONGLONG now = GetTickCount64();
     if (id != g.id || now - at > 2000) { id = g.id; at = now; wstr d = g.bin_dir.empty() ? g.install_dir : g.bin_dir; v = g.engine == E_FROSTBITE && is_file(d + L"ishimurapatch.asi"); }
@@ -466,10 +455,9 @@ ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c) {
         if (arg) ++r.args; else ++r.count;
     }
     wstr gf = game_file(g, L".ini");
-    wstr sig = widen(entries_signature(g, s, build_entries(g, s, c))), when = fmt(L"%llu", now_ft()), cnt = fmt(L"%d", r.count);
+    wstr sig = L"1", when = fmt(L"%llu", now_ft());   // Signature: only whether it's there counts
     ini_write(gf, L"Applied", L"Signature", &sig);
     ini_write(gf, L"Applied", L"When", &when);
-    ini_write(gf, L"Applied", L"Count", &cnt);
     if (!errs.empty()) r.error = L"Some of your own lines were skipped:\n" + errs;
     r.summary = r.count ? fmt(L"%d settings written", r.count) : r.args ? fmt(L"%d start-up options set", r.args) : wstr(L"The game's own settings are back");
     log_line(L"Apply " + g.name + L": " + r.summary);
@@ -514,16 +502,13 @@ bool other_proof_test(const Game& g, bool on, wstr& err) {
     std::vector<Orig> old = load_orig(pp);
     if (!revert(g, old, nullptr, err)) return false;
     save_orig(pp, {});
-    wstr gf = game_file(g, L".ini");
-    if (on) make_backup(g);
-    if (!on) { ini_write(gf, L"Proof", L"Since", nullptr); return true; }
+    if (!on) return true;
+    make_backup(g);
     Entry e; e.file = L"UserCfg"; e.key = L"PerfOverlay.DrawFps"; e.value = L"1";
     std::vector<const Entry*> es = { &e };
     std::vector<Orig> rec; std::vector<wstr> touched;
     if (!write_entries(g, es, rec, touched, err)) return false;
     save_orig(pp, rec);
-    wstr when = fmt(L"%llu", now_ft());
-    ini_write(gf, L"Proof", L"Since", &when);
     return true;
 }
 
@@ -551,9 +536,9 @@ UnityLog unity_log(const Game& g) {
     static std::map<wstr, std::pair<unsigned long long, UnityLog>> cache;
     auto hit = cache.find(p);
     if (hit != cache.end() && hit->second.first == best) return hit->second.second;
-    str raw = read_head(p, 256u << 10);
+    str raw = read_part(p, 256u << 10);
     if (raw.empty()) return u;
-    u.path = p; u.when = best;
+    u.when = best;
     for (auto& l8 : split_lines(raw)) {
         wstr l = trim(widen(l8));
         if (u.version.empty() && starts_with_i(l, L"Initialize engine version:")) { wstr v = trim(l.substr(26)); size_t sp = v.find(L' '); u.version = sp == wstr::npos ? v : v.substr(0, sp); }
@@ -568,7 +553,6 @@ UnityLog unity_log(const Game& g) {
             else if (contains_i(l, L"OpenGL")) u.api = L"OpenGL";
         }
         else if (u.api.empty() && (starts_with_i(l, L"[Vulkan init]") || starts_with_i(l, L"Vulkan API version"))) u.api = L"Vulkan";
-        else if (u.gpu.empty() && starts_with_i(l, L"Renderer:")) { wstr v = trim(l.substr(9)); size_t b = v.find(L" (ID="); u.gpu = b == wstr::npos ? v : v.substr(0, b); }
     }
     u.have = !u.version.empty() || !u.api.empty();
     cache[p] = { best, u };
@@ -606,6 +590,3 @@ Report other_report(const Game& g, const std::vector<Entry>& wanted) {
     r.ini_intact = applied == 0 || other_intact(g);
     return r;
 }
-
-// Used by tweak_available (catalog.cpp).
-bool ishimura_installed_fast(const Game& g) { return ishimura_installed_cached(g); }

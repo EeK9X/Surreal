@@ -99,11 +99,10 @@ static int slider(int id, R r, const std::vector<wstr>& labels, int sel) {
     bool drag = ui.pressed == id && ui.mouse_down;
     int shown = drag ? slider_stop(r, n, ui.mx) : sel;
     float x0 = r.x + 10, x1 = r.x + r.w - SLIDER_VALUE_W - 10, step = (x1 - x0) / (n - 1), cy = r.cy(), tx = x0 + step * shown;
-    // 4 px track (accent up to the thumb, muted gray after it), an 8 px dot at every stop, then a 20 px thumb:
+    // 4 px track (accent up to the thumb, muted gray after it), then a 20 px thumb:
     // control fill with a thin border around a 12 px accent center.
     ui.fill(R(x0, cy - 2, x1 - x0, 4), T.text3, 2);
     ui.fill(R(x0, cy - 2, tx - x0, 4), T.acc, 2);
-    for (int i = 0; i < n; ++i) ui.circle(x0 + step * i, cy, 4, i <= shown ? T.acc : T.text3);
     bool hot = drag || ui.hot == id;
     ui.circle(tx, cy, 10, T.border2);
     ui.circle(tx, cy, 9.5f, T.surf2);
@@ -112,16 +111,29 @@ static int slider(int id, R r, const std::vector<wstr>& labels, int sel) {
     ui.text(R(r.x + r.w - SLIDER_VALUE_W + 4, r.y, SLIDER_VALUE_W - 4, r.h), labels[shown], F_LABEL, T.text, A_LEFT);
     return ui.take_click(id) ? slider_stop(r, n, ui.mx) : -1;
 }
-static float pill(float x, float y, const wstr& t, Col fg, Col bg, float h = 20) {
+static float pill(float x, float y, const wstr& t, Col fg, Col bg) {
+    const float h = 20;
     float w = ui.text_w(t, F_CAPS) + 14;
     ui.fill(R(x, y, w, h), bg, 4);
     ui.text(R(x, y, w, h), t, F_CAPS, fg, A_CENTER);
     return w;
 }
-static void tip(const R& r, const wstr& text) { if (r.has(ui.mx, ui.my) && !A.dlg) { A.tip = text; A.tip_x = r.cx(); A.tip_y = r.b() + 6; } }
+static void tip(R r, const wstr& text) {
+    if (A.dlg || !ui.to_view(r)) return;
+    ui.tips.push_back(r);
+    if (r.has(ui.mx, ui.my)) { A.tip = text; A.tip_x = r.cx(); A.tip_y = r.b() + 6; }
+}
 static void card(const R& r, bool hot = false) {
     ui.fill(r, hot ? T.surf2 : T.surf, 12);
     ui.stroke(r, hot ? T.border2 : T.border, 12);
+}
+// A tool card's top line: round icon, title and an optional state.
+static void card_head(float x, float y, Icon ic, const wstr& title, const wstr& state = L"", int kind = 0) {
+    ui.circle(x + 32, y + 32, 14, alpha(T.acc, 0.14f));
+    ui.icon(ic, x + 32, y + 32, 14, T.acc);
+    float tw = ui.text_w(title, F_H3);
+    ui.text(R(x + 60, y + 16, tw + 4, 24), title, F_H3, T.text);
+    if (!state.empty()) pill(x + 60 + tw + 10, y + 18, state, kind == 1 ? T.ok : kind == 2 ? T.warn : T.text2, kind == 1 ? T.ok_bg : kind == 2 ? T.warn_bg : T.surf2);
 }
 static void caps_label(float x, float y, const wstr& t) {
     wstr u; for (wchar_t c : t) u += (wchar_t)towupper(c);
@@ -130,7 +142,7 @@ static void caps_label(float x, float y, const wstr& t) {
 struct StatusLook { Icon ic; Col fg; wstr word; };
 static StatusLook status_look(int st) {
     switch (st) {
-    case V_CONFIRMED: case V_ALREADY: return { I_CHECK, T.ok, L"Confirmed" };
+    case V_CONFIRMED: return { I_CHECK, T.ok, L"Confirmed" };
     case V_SET_NO_READBACK: return { I_CHECK, T.ok, L"Read by game" };
     case V_OVERRIDDEN: return { I_WARN, T.warn, L"Overridden" };
     case V_STARTUP_MISMATCH: return { I_WARN, T.warn, L"Different at start" };
@@ -169,7 +181,7 @@ static Col hue(float h, float s, float l) {
 }
 static void art_tile(const Game& g, const R& r, float rad, bool hero) {
     const wstr& p = hero ? (g.art_hero.empty() ? g.art_capsule : g.art_hero) : (g.art_capsule.empty() ? g.art_hero : g.art_capsule);
-    if (!A.shot || !p.empty()) if (ui.has_bitmap(p)) { ui.bitmap_cover(p, r, 1.f, rad, hero ? 0.3f : 0.5f); return; }
+    if (!A.shot || !p.empty()) if (ui.has_bitmap(p)) { ui.bitmap_cover(p, r, rad, hero ? 0.3f : 0.5f); return; }
     unsigned h = name_hash(g.name);
     float h1 = (float)(h % 360), h2 = fmodf(h1 + 40 + (h >> 9) % 60, 360.f);
     ui.gradient_h(r, hue(h1, 0.55f, T.dark ? 0.32f : 0.42f), hue(h2, 0.6f, T.dark ? 0.22f : 0.36f), rad);
@@ -178,6 +190,8 @@ static void art_tile(const Game& g, const R& r, float rad, bool hero) {
         ui.text(r, ini, F_SMALL_B, rgb(0xFFFFFF, 0.95f), A_CENTER);
     }
 }
+// A text box that isn't on screen (a dialog is open, or it's partly scrolled out): its text is drawn in its place.
+static bool box_hidden(HWND e) { return A.shot || !e || !IsWindowVisible(e); }
 static Col sel_row() { return T.dark ? T.surf2 : rgb(0xE1E4EA); }
 static void draw_sidebar() {
     R side(0, 0, SW, ui.H);
@@ -194,7 +208,7 @@ static void draw_sidebar() {
     ui.fill(A.r_search, T.surf, 8);
     ui.stroke(A.r_search, GetFocus() == A.ed_search && A.ed_search ? T.focus : T.border, 8);
     ui.icon(I_SEARCH, 34, 78, 14, T.text3);
-    if (A.shot || !A.ed_search) ui.text(R(52, 60, SW - 80, 36), A.search.empty() ? L"Search games" : A.search, F_BODY, A.search.empty() ? T.text3 : T.text);
+    if (box_hidden(A.ed_search)) ui.text(R(52, 60, SW - 80, 36), A.search.empty() ? L"Search games" : A.search, F_BODY, A.search.empty() ? T.text3 : T.text);
     // list
     R list(0, 108, SW, ui.H - 108 - 56);
     if (ui.wheel != 0 && list.has(ui.mx, ui.my)) { A.side_scroll -= ui.wheel; ui.wheel = 0; }
@@ -359,6 +373,11 @@ static float draw_header(float x0, float w) {
     ui.text(R(tx, HERO - 40, tw, 20), meta, F_SMALL, T.text2);
     // profile bar, then its description on its own line (other engines: Game's own and Recommended; none without fixes)
     float y = HERO + 16;
+    auto profile_text = [&](const wstr& d) {
+        float dw = std::min(w - 2 * PAD, 1040.f), dh = std::min(ui.text_h(d, F_SMALL, dw), 34.f);
+        ui.text(R(tx, y + SEG_H + 8, dw, dh + 2), d, F_SMALL, T.text2, A_LEFT, true);
+        return SEG_H + 8 + dh + 12;
+    };
     if (g.unreal()) {
         int prof = detect_profile(A.s, g, A.caps);
         std::vector<wstr> labels = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality" };
@@ -376,10 +395,7 @@ static float draw_header(float x0, float w) {
         wstr pd = pdesc[prof];
         if (prof == P_GAME && A.my.have && !A.mys.surreal) pd = A.mys.mine_off ? L"The game's own settings. Your saved lines are switched off: see My setup." : L"My setup is in the game. Pick a profile to use Surreal's settings instead.";
         else if (prof == P_GAME && A.my_now > 0) pd = L"The game's own settings plus the lines already in its files. My setup can save and compare them.";
-        float dw = std::min(w - 2 * PAD, 1040.f);
-        float dh = std::min(ui.text_h(pd, F_SMALL, dw), 34.f);
-        ui.text(R(tx, y + SEG_H + 8, dw, dh + 2), pd, F_SMALL, T.text2, A_LEFT, true);
-        y += SEG_H + 8 + dh + 12;
+        y += profile_text(pd);
     } else if (engine_has_tweaks(g)) {
         int prof = detect_profile(A.s, g, A.caps);
         int seg = prof == P_GAME ? 0 : prof == P_CUSTOM ? 2 : 1;
@@ -392,10 +408,7 @@ static float draw_header(float x0, float w) {
                : prof == P_CUSTOM ? L"Your own mix. Pick a profile to start again from it."
                : g.engine == E_UNITY ? L"Stutter and input-lag fixes. Visuals unchanged. Experimental options stay off."
                : L"Smoother frame pacing and an even frame-rate cap. Visuals unchanged except motion blur off.";
-        float dw = std::min(w - 2 * PAD, 1040.f);
-        float dh = std::min(ui.text_h(d, F_SMALL, dw), 34.f);
-        ui.text(R(tx, y + SEG_H + 8, dw, dh + 2), d, F_SMALL, T.text2, A_LEFT, true);
-        y += SEG_H + 8 + dh + 12;
+        y += profile_text(d);
     }
     g_tabs_y = y;
     draw_tabs(x0, w, y);
@@ -408,7 +421,8 @@ static float draw_sticky(float x0, float w) {
     Game& g = *G();
     bool tabs = A.body_scroll > g_tabs_y - bar;
     float h = bar + (tabs ? 44 : 0);
-    ui.hit(uid("stickybg"), R(x0, 0, w, h), false);   // keeps clicks off the content underneath
+    ui.hit(uid("stickybg"), R(x0, 0, w, h), false);   // keeps clicks and tooltips off the content underneath
+    if (R(x0, 0, w, h).has(ui.mx, ui.my)) A.tip.clear();
     ui.fill(R(x0, 0, w, bar), T.side);
     ui.text(R(x0 + PAD, 0, w - 2 * PAD - 200, bar), g.name, F_H3, T.text);
     float pw = play_w();
@@ -433,7 +447,6 @@ static wstr flags_note(const Tweak& t) {
 static std::vector<wstr> choice_labels(const Tweak& t) { std::vector<wstr> l; for (int i = 0; i < t.count(); ++i) l.push_back(t.ch[i].label); return l; }
 static bool use_toggle(const Tweak& t) { return t.count() == 2 && ieq(t.ch[1].label, L"On"); }
 static float ctrl_w(const Tweak& t) { return use_toggle(t) ? 40 : seg_w(choice_labels(t)); }
-static bool experimental(const Tweak& t) { return t.tag && !wcscmp(t.tag, L"EXPERIMENTAL"); }
 static float row_h(const Tweak& t, float w, const Availability& a) {
     float tw = w - 40 - ctrl_w(t) - 32;
     float h = 16 + 20 + 4 + ui.text_h(t.desc, F_SMALL, tw);
@@ -457,7 +470,7 @@ static void draw_row(const Tweak& t, R r, bool last) {
     float ttw = std::min(tw, ui.text_w(t.title, F_BODY_B) + 2);
     ui.text(R(x, y, ttw, 20), t.title, F_BODY_B, title_c);
     float px = x + ttw + 8;
-    if (experimental(t)) px += pill(px, y, L"Experimental", T.warn, T.warn_bg) + 6;
+    if (t.flags & F_EXPERIMENTAL) px += pill(px, y, L"Experimental", T.warn, T.warn_bg) + 6;
     if (changed) pill(px, y, L"Changed", rgb(T.dark ? 0xB9BEFF : 0x3D43C9), rgb(T.dark ? 0x272B4A : 0xE8E9FD));
     y += 24;
     float dh = ui.text(R(x, y, tw, 400), t.desc, F_SMALL, usable ? T.text2 : T.text3, A_LEFT, true);
@@ -617,6 +630,25 @@ static float fact_row(float x, float y, float w, Icon ic, int state, const wstr&
     return std::max(48.f, 21 + dh + 12);
 }
 static float fact_h(float w, const wstr& d) { return std::max(48.f, 21 + ui.text_h(d, F_SMALL, w - 36) + 12); }
+// A category on Overview: how many of its settings are on. A click opens its tab.
+static void cat_card(const R& r, int i, int cat, Icon ic, const wchar_t* unit, const wstr& blurb) {
+    int id = uid("ovcard", i);
+    card(r, ui.hit(id, r));
+    int n = active_count(cat);
+    float o = n ? 1.f : 0.6f;
+    ui.circle(r.x + 30, r.y + 30, 14, alpha(T.acc, 0.14f * o));
+    ui.icon(ic, r.x + 30, r.y + 30, 15, alpha(T.acc, o));
+    if (cat_changed(cat)) ui.circle(r.r() - 18, r.y + 18, 3.5f, T.acc);
+    ui.text(R(r.x + 52, r.y + 18, r.w - 64, 24), cat_name(cat), F_H3, T.text);
+    if (n) {
+        wstr ns = fmt(L"%d", n);
+        float nw = ui.text_w(ns, F_BIG);
+        ui.text(R(r.x + 18, r.y + 52, nw + 4, 40), ns, F_BIG, T.text);
+        ui.text(R(r.x + 24 + nw, r.y + 64, r.w - nw - 36, 24), unit, F_SMALL, T.text2);
+    } else ui.text(R(r.x + 18, r.y + 52, r.w - 36, 40), L"None yet", F_H3, alpha(T.text2, 0.6f));
+    ui.text(R(r.x + 18, r.y + 98, r.w - 36, 34), blurb, F_SMALL, alpha(T.text3, o), A_LEFT, true);
+    if (ui.take_click(id)) { int t = TAB_STUTTER + cat; ui.defer([t] { A.tab = t; A.body_scroll = 0; }); }
+}
 static void draw_overview_other(float x, float y0, float w, float& y) {
     Game& g = *G();
     y = y0;
@@ -637,25 +669,7 @@ static void draw_overview_other(float x, float y0, float w, float& y) {
         int cols = (int)std::max<size_t>(cs.size(), 3);
         float gap = 12, cwid = (w - gap * (cols - 1)) / cols, ch = 148;
         for (size_t i = 0; i < cs.size(); ++i) {
-            float cx = x + i * (cwid + gap), cy = y;
-            R r(cx, cy, cwid, ch);
-            int id = uid("ovcard", (int)i);
-            bool hot = ui.hit(id, r);
-            card(r, hot);
-            int n = active_count(cs[i].cat);
-            float o = n ? 1.f : 0.6f;
-            ui.circle(cx + 30, cy + 30, 14, alpha(T.acc, 0.14f * o));
-            ui.icon(cs[i].ic, cx + 30, cy + 30, 15, alpha(T.acc, o));
-            if (cat_changed(cs[i].cat)) ui.circle(r.r() - 18, cy + 18, 3.5f, T.acc);
-            ui.text(R(cx + 52, cy + 18, cwid - 64, 24), cat_name(cs[i].cat), F_H3, T.text);
-            if (n) {
-                wstr ns = fmt(L"%d", n);
-                float nw = ui.text_w(ns, F_BIG);
-                ui.text(R(cx + 18, cy + 52, nw + 4, 40), ns, F_BIG, T.text);
-                ui.text(R(cx + 24 + nw, cy + 64, cwid - nw - 36, 24), cs[i].unit, F_SMALL, T.text2);
-            } else ui.text(R(cx + 18, cy + 52, cwid - 36, 40), L"None yet", F_H3, alpha(T.text2, 0.6f));
-            ui.text(R(cx + 18, cy + 98, cwid - 36, 34), cs[i].blurb, F_SMALL, alpha(T.text3, o), A_LEFT, true);
-            if (ui.take_click(id)) { int t = TAB_STUTTER + cs[i].cat; ui.defer([t] { A.tab = t; A.body_scroll = 0; }); }
+            cat_card(R(x + i * (cwid + gap), y, cwid, ch), (int)i, cs[i].cat, cs[i].ic, cs[i].unit, cs[i].blurb);
         }
         y += ch + 10;
         wstr m = L"This game has no settings for " + missing + L" that Surreal can change. Each engine keeps its settings differently, so Surreal only shows what works for this one.";
@@ -666,11 +680,9 @@ static void draw_overview_other(float x, float y0, float w, float& y) {
         float bh = ui.text_h(body, F_SMALL, w - 80);
         float h = 16 + 24 + bh + 14 + 36 + 18;
         card(R(x, y, w, h));
-        ui.circle(x + 32, y + 32, 14, alpha(T.acc, 0.14f));
-        ui.icon(I_BOLT, x + 32, y + 32, 14, T.acc);
-        ui.text(R(x + 60, y + 16, w - 80, 24), L"Measure stutter", F_H3, T.text);
+        card_head(x, y, I_BOLT, L"Measure stutter");
         ui.text(R(x + 60, y + 42, w - 80, bh + 2), body, F_SMALL, T.text2, A_LEFT, true);
-        if (button(uid("ovmeasure"), R(x + 60, y + h - 54, btn_w(L"Measure one minute", true), 36), L"Measure one minute", K_PRIMARY, I_PLAY)) ui.defer([] { A.tab = TAB_VERIFY; A.body_scroll = 0; });
+        if (button(uid("ovmeasure"), R(x + 60, y + h - 54, btn_w(L"Measure one minute", true), 36), L"Measure one minute", K_PRIMARY, I_PLAY)) ui.defer([] { A.tab = TAB_VERIFY; A.body_scroll = 0; measure_flow(); });
         y += h + 12;
     }
     // What Surreal found
@@ -741,24 +753,7 @@ static void draw_overview(float x, float y0, float w, float& y) {
     float ch = 148;
     for (int i = 0; i < 5; ++i) {
         float cx = x + (i % cols) * (cwid + gap), cy = y + (i / cols) * (ch + gap);
-        R r(cx, cy, cwid, ch);
-        int id = uid("ovcard", i);
-        bool hot = ui.hit(id, r);
-        card(r, hot);
-        int n = active_count(cs[i].cat);
-        float o = n ? 1.f : 0.6f;
-        ui.circle(cx + 30, cy + 30, 14, alpha(T.acc, 0.14f * o));
-        ui.icon(cs[i].ic, cx + 30, cy + 30, 15, alpha(T.acc, o));
-        if (cat_changed(cs[i].cat)) ui.circle(r.r() - 18, cy + 18, 3.5f, T.acc);
-        ui.text(R(cx + 52, cy + 18, cwid - 64, 24), cat_name(cs[i].cat), F_H3, T.text);
-        if (n) {
-            wstr ns = fmt(L"%d", n);
-            float nw = ui.text_w(ns, F_BIG);
-            ui.text(R(cx + 18, cy + 52, nw + 4, 40), ns, F_BIG, T.text);
-            ui.text(R(cx + 24 + nw, cy + 64, cwid - nw - 36, 24), cs[i].unit, F_SMALL, T.text2);
-        } else ui.text(R(cx + 18, cy + 52, cwid - 36, 40), L"None yet", F_H3, alpha(T.text2, 0.6f));
-        ui.text(R(cx + 18, cy + 98, cwid - 36, 34), cs[i].blurb, F_SMALL, alpha(T.text3, o), A_LEFT, true);
-        if (ui.take_click(id)) { int t = TAB_STUTTER + cs[i].cat; ui.defer([t] { A.tab = t; A.body_scroll = 0; }); }
+        cat_card(R(cx, cy, cwid, ch), i, cs[i].cat, cs[i].ic, cs[i].unit, cs[i].blurb);
     }
     y += ((5 + cols - 1) / cols) * (ch + gap) + 12;
     // lighting capabilities, two columns
@@ -787,7 +782,7 @@ static void draw_overview(float x, float y0, float w, float& y) {
     ui.text(R(x + 20, ly - 4, w - 40, 36), src, F_SMALL, T.text3, A_LEFT, true);
     y += lh + 12;
     // how settings reach the game
-    LiveState ls = live_state(g);
+    const LiveState& ls = A.ls;
     float hh = 16 + 26 + 3 * 52 + 8;
     card(R(x, y, w, hh));
     ui.text(R(x + 20, y + 16, w - 40, 24), L"How settings reach the game", F_H3, T.text);
@@ -804,9 +799,9 @@ static void draw_overview(float x, float y0, float w, float& y) {
           L"The game's last settings layer. Beats its presets and menus.", A.applied_ever ? (A.report.ini_intact ? 1 : 2) : 0);
     layer(I_SHIELD, L"Second settings layer" + wstr(A.s.device_profile ? L"" : L" (off)"),
           L"Ranks above the settings file, for games that set the same values themselves.", A.s.device_profile && A.applied_ever ? 1 : 0);
-    wstr live_d = !g.anticheat.empty() ? L"Not available with anti-cheat." : ls.installed ? (ls.log_problem.empty() ? L"Sets every value inside the game at the highest priority and reads it back each start." : L"The helper reported a problem: " + ls.log_problem)
+    wstr live_d = !g.anticheat.empty() ? L"Not available with anti-cheat." : ls.installed ? (A.live_err.empty() ? L"Sets every value inside the game at the highest priority and reads it back each start." : L"The helper reported a problem: " + A.live_err)
                                    : L"Off. Turn it on under Verify for the strongest guarantee.";
-    layer(I_TARGET, L"In-game check" + wstr(ls.installed ? L" (on)" : L""), live_d, ls.installed ? (ls.log_problem.empty() ? 1 : 2) : 0);
+    layer(I_TARGET, L"In-game check" + wstr(ls.installed ? L" (on)" : L""), live_d, ls.installed ? (A.live_err.empty() ? 1 : 2) : 0);
     y += hh + 12;
 }
 
@@ -918,11 +913,11 @@ static void draw_verify(float x, float y0, float w, float& y) {
     verify_banner(x, y, w);
     y += 12;
     if (g.unreal()) {
-    LiveState ls = live_state(g);
+    const LiveState& ls = A.ls;
     wstr note;
     if (!g.anticheat.empty()) note = L"Not available: " + g.anticheat + L" is in this game, and loading anything into it could get you banned." + wstr(A.live_left ? L" It's still in the game from before: press Apply to take it out." : L"");
     else if (ls.ue4ss && !ls.ours) note = L"This game already has the helper (UE4SS); Surreal only adds its own small mod.";
-    if (!ls.log_problem.empty()) note = L"The helper reported: " + ls.log_problem;
+    if (!A.live_err.empty()) note = L"The helper reported: " + A.live_err;
     caps_label(x + 4, y, L"How Surreal makes sure");
     y += 24;
     wstr b1 = L"Sets every value inside the running game at the highest priority, reads it back, and sets it again if the game changes it. Also learns which lighting the game shipped with. Downloads a free helper (UE4SS, 9 MB) once.";
@@ -934,13 +929,13 @@ static void draw_verify(float x, float y0, float w, float& y) {
     option_row(R(x, y, w, h1), L"In-game check", b1, A.s.live, uid("live"), g.anticheat.empty() && !A.busy, clk, note, false);
     if (clk) { bool v = !A.s.live; ui.defer([v] { toggle_live(v); }); }
     option_row(R(x, y + h1, w, h2), L"Lock the settings file", b2, A.s.lock_file, uid("lock"), !A.busy, clk, L"", false);
-    if (clk) ui.defer([] { A.s.lock_file = !A.s.lock_file; save_selection(*G(), A.s); refresh_derived(); });
+    if (clk) ui.defer([] { A.s.lock_file = !A.s.lock_file; save_sel(); });
     option_row(R(x, y + h1 + h2, w, h3), L"Second settings layer", b3, A.s.device_profile, uid("dp"), !A.busy, clk, L"", true);
-    if (clk) ui.defer([] { A.s.device_profile = !A.s.device_profile; save_selection(*G(), A.s); refresh_derived(); });
+    if (clk) ui.defer([] { A.s.device_profile = !A.s.device_profile; save_sel(); });
     y += h1 + h2 + h3 + 24;
     }
     // proof test (Unreal: 25% resolution; Frostbite: the engine's own frame-rate counter)
-    bool on = proof_test_on(g);
+    bool on = A.proof_on;
     if (g.unreal() || g.engine == E_FROSTBITE) {
         bool fb = g.engine == E_FROSTBITE;
         wstr body = fb ? (on ? L"The proof test is on. Start the game and look at the corners of the screen. Did a frame-rate counter appear?"
@@ -997,7 +992,7 @@ static void draw_verify(float x, float y0, float w, float& y) {
         auto& v = by[k];
         const VRow* worst = v[0];
         int match = 0;
-        for (auto* x : v) { if (rank(x->stat) > rank(worst->stat)) worst = x; if (x->stat == V_CONFIRMED || x->stat == V_ALREADY || x->stat == V_SET_NO_READBACK) ++match; }
+        for (auto* x : v) { if (rank(x->stat) > rank(worst->stat)) worst = x; if (x->stat == V_CONFIRMED || x->stat == V_SET_NO_READBACK) ++match; }
         Line l;
         l.name = v[0]->name;
         if (!A.show_tech) { int ti = tweak_index(v[0]->tweak.c_str()); if (ti >= 0) l.name = TWEAKS[ti].title; else if (v[0]->tweak == "custom") l.name = L"Your line: " + v[0]->name; }
@@ -1045,11 +1040,7 @@ static float tool_card(float x, float y, float w, Icon ic, const wstr& title, co
     float bh = ui.text_h(body, F_SMALL, tw);
     float h = 16 + 24 + bh + 14 + 36 + 18;
     card(R(x, y, w, h));
-    ui.circle(x + 32, y + 32, 14, alpha(T.acc, 0.14f));
-    ui.icon(ic, x + 32, y + 32, 14, T.acc);
-    float tw1 = ui.text_w(title, F_H3);
-    ui.text(R(x + 60, y + 16, tw1 + 4, 24), title, F_H3, T.text);
-    if (!state.empty()) pill(x + 60 + tw1 + 10, y + 18, state, state_kind == 1 ? T.ok : state_kind == 2 ? T.warn : T.text2, state_kind == 1 ? T.ok_bg : state_kind == 2 ? T.warn_bg : T.surf2);
+    card_head(x, y, ic, title, state, state_kind);
     ui.text(R(x + 60, y + 42, tw, bh + 2), body, F_SMALL, T.text2, A_LEFT, true);
     return h;
 }
@@ -1058,18 +1049,21 @@ static void draw_tools(float x, float y0, float w, float& y) {
     y = y0;
     float h = 0, bx = 0, by = 0, b1 = 0;
     // SCSKiller
-    wstr scs = scs_folder();
+    const wstr& scs = A.scs;
     if (scs_supports(g)) {
     h = tool_card(x, y, w, I_BOLT, L"SCSKiller", scs.empty() ? L"NOT INSTALLED" : L"INSTALLED", scs.empty() ? 0 : 1,
         L"Compiles this game's shaders into your graphics driver's cache before you play, so the game doesn't stop to compile them mid-game. A separate free app by BlueHeisenberg; Surreal drives it. Run it after game and driver updates.");
     bx = x + 60; by = y + h - 54;
     if (scs.empty()) {
-        if (button(uid("scsget"), R(bx, by, btn_w(L"Get SCSKiller", false), 36), L"Get SCSKiller", K_PRIMARY)) ui.defer([] { wstr e; scs_install(nullptr, e); show_toast(L"Opened SCSKiller's download page. Install it, then come back."); });
+        if (button(uid("scsget"), R(bx, by, btn_w(L"Get SCSKiller", false), 36), L"Get SCSKiller", K_PRIMARY)) ui.defer([] {
+            if (open_shell(L"https://github.com/BlueHeisenberg/SCSKiller/releases/latest")) show_toast(L"Opened SCSKiller's download page. Install it, then come back.");
+            else show_toast(L"Couldn't open the browser.", 2);
+        });
         float b1 = btn_w(L"Get SCSKiller", false) + 8;
         if (button(uid("scspick"), R(bx + b1, by, btn_w(L"I have a portable copy", false), 36), L"I have a portable copy", K_SECONDARY)) ui.defer([] { pick_scskiller(); });
     } else {
         float b1 = btn_w(L"Compile shaders now", true);
-        if (button(uid("scsrun"), R(bx, by, b1, 36), L"Compile shaders now", K_PRIMARY, I_BOLT, !A.running)) ui.defer([] { wstr e; if (scs_compile(*G(), nullptr, e)) show_toast(L"SCSKiller is compiling in its own window. Start the game when it says done."); else show_toast(e, 2); });
+        if (button(uid("scsrun"), R(bx, by, b1, 36), L"Compile shaders now", K_PRIMARY, I_BOLT, !A.running)) ui.defer([] { wstr e; if (scs_compile(*G(), e)) show_toast(L"SCSKiller is compiling in its own window. Start the game when it says done."); else show_toast(e, 2); });
         float b2 = btn_w(L"Raise its cache limit to 100 GB", false);
         if (button(uid("scscache"), R(bx + b1 + 8, by, b2, 36), L"Raise its cache limit to 100 GB", K_SECONDARY)) ui.defer([] { wstr e; if (!scs_cache_size(e)) show_toast(e, 2); });
     }
@@ -1077,7 +1071,7 @@ static void draw_tools(float x, float y0, float w, float& y) {
     }
     // UUU
     if (g.unreal()) {
-    wstr uuu = uuu_client();
+    const wstr& uuu = A.uuu;
     h = tool_card(x, y, w, I_TOOL, L"Universal Unreal Engine Unlocker", uuu.empty() ? L"NOT FOUND" : L"FOUND", uuu.empty() ? 0 : 1,
         L"For games that ignore settings files. UUU (a paid app by Otis_Inf) connects to the running game. Surreal copies its commands for you: start the game, open UUU and inject, paste into its console, then press Dump CVars so Surreal can verify.");
     bx = x + 60; by = y + h - 54;
@@ -1086,11 +1080,11 @@ static void draw_tools(float x, float y0, float w, float& y) {
     bx += b1 + 8;
     if (!uuu.empty()) {
         float b2 = btn_w(L"Open UUU", false);
-        if (button(uid("uuuopen"), R(bx, by, b2, 36), L"Open UUU", K_SECONDARY)) ui.defer([] { wstr u = uuu_client(); if (!run_elevated(u, L"", parent_of(u), false)) open_shell(u); });
+        if (button(uid("uuuopen"), R(bx, by, b2, 36), L"Open UUU", K_SECONDARY)) ui.defer([] { if (!run_elevated(A.uuu, L"", parent_of(A.uuu))) open_shell(A.uuu); });
         bx += b2 + 8;
     }
     {
-        bool dump = !uuu_dump_path(g).empty();
+        bool dump = A.uuu_dump;
         float bh2 = btn_w(L"List hidden settings", false);
         R br(bx, by, bh2, 36);
         if (button(uid("uuuhidden"), br, L"List hidden settings", K_SECONDARY, -1, dump)) ui.defer([] { game_settings_flow(); });
@@ -1161,12 +1155,7 @@ static void draw_tools(float x, float y0, float w, float& y) {
         for (auto& u : ups) { wstr hn = hint_of(u); rows_h += 36 + (hn.empty() ? 0 : ui.text_h(hn, F_SMALL, tw - 20) + 8); }
         h = 16 + 24 + ih + 10 + rows_h + (ups.empty() ? 0 : 10) + 36 + 18;
         card(R(x, y, w, h));
-        ui.circle(x + 32, y + 32, 14, alpha(T.acc, 0.14f));
-        ui.icon(I_SPARK, x + 32, y + 32, 14, T.acc);
-        wstr title = L"Upscalers in this game";
-        float tw1 = ui.text_w(title, F_H3);
-        ui.text(R(x + 60, y + 16, tw1 + 4, 24), title, F_H3, T.text);
-        pill(x + 60 + tw1 + 10, y + 18, ups.empty() ? wstr(L"NONE FOUND") : fmt(L"%d FOUND", (int)ups.size()), ups.empty() ? T.text2 : T.ok, ups.empty() ? T.surf2 : T.ok_bg);
+        card_head(x, y, I_SPARK, L"Upscalers in this game", ups.empty() ? wstr(L"NONE FOUND") : fmt(L"%d FOUND", (int)ups.size()), ups.empty() ? 0 : 1);
         ui.text(R(x + 60, y + 42, tw, ih + 2), intro, F_SMALL, T.text2, A_LEFT, true);
         float ry = y + 42 + ih + 10;
         for (size_t k = 0; k < ups.size(); ++k) {
@@ -1208,15 +1197,13 @@ static void draw_tools(float x, float y0, float w, float& y) {
     y += h + 12;
     }
     // backups
-    auto bks = list_backups(g);
+    const auto& bks = A.backups;
     wstr bl = bks.empty() ? L"No backups yet. Surreal saves the game's settings files before every change." : L"Surreal saves the game's settings files before every change. Newest first:";
     float rows = (float)std::min<size_t>(bks.size(), 5);
     float bh = ui.text_h(bl, F_SMALL, w - 80);
     h = 16 + 24 + bh + 10 + rows * 40 + 16;
     card(R(x, y, w, h));
-    ui.circle(x + 32, y + 32, 14, alpha(T.acc, 0.14f));
-    ui.icon(I_RESTORE, x + 32, y + 32, 14, T.acc);
-    ui.text(R(x + 60, y + 16, w - 80, 24), L"Backups", F_H3, T.text);
+    card_head(x, y, I_RESTORE, L"Backups");
     ui.text(R(x + 60, y + 42, w - 80, bh + 2), bl, F_SMALL, T.text2, A_LEFT, true);
     float ry = y + 42 + bh + 10;
     for (size_t i = 0; i < bks.size() && i < 5; ++i) {
@@ -1267,7 +1254,7 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
     if (!A.my.have) {
         wstr body = L"Surreal copies this game's settings files as they are now, including changes you made by hand or with other tools. Nothing in the game changes, and your mods are not touched.";
         wstr found = A.my_now ? fmt(L"Found %d of your own lines in ", A.my_now) + A.my_now_files + L"." : wstr(L"No lines of your own found yet: the game's files only hold the game's own settings.");
-        if (has_surreal_blocks(g)) found += L" Surreal's own lines are not included.";
+        if (A.surreal_lines) found += L" Surreal's own lines are not included.";
         bool ready = !g.config_dir.empty() && g.config_confirmed;
         float bh = ui.text_h(body, F_BODY, w - 48), fh = ui.text_h(found, F_SMALL, w - 48);
         float h = 24 + 28 + 8 + bh + 10 + fh + 20 + 36 + (ready ? 0 : 28) + 24;
@@ -1288,8 +1275,7 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
     else if (!A.mys.surreal && A.mys.matches) sel = 1;
     else if (A.mys.surreal) pillt = L"Surreal's settings plus your lines";
     else pillt = L"Changed since you saved it";
-    static const wchar_t* pnames[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom" };
-    wstr surreal_name = pnames[std::max(0, std::min(A.cmp_profile, (int)P_CUSTOM))];
+    wstr surreal_name = PROFILE_NAMES[std::max(0, std::min(A.cmp_profile, (int)P_CUSTOM))];
     wstr desc = sel == 0 ? L"The game's own settings. Your lines and Surreal's are switched off."
               : sel == 1 ? L"Your saved files, exactly as they were. Surreal adds nothing."
               : sel == 2 ? L"The game's own settings plus Surreal's " + surreal_name + L" profile."
@@ -1351,10 +1337,8 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
     if (!n[CMP_DIFF] && !n[CMP_MINE]) intro = L"Your setup matches Surreal's settings: nothing of yours is missing from them.";
     float ih = ui.text_h(intro, F_SMALL, w - 48);
     float fw = seg_w(fl);
-    bool stack = fw > w - 48;   // the filter goes on its own line when narrow
     float tip_h = 22;
-    h = 20 + 28 + 6 + ih + 14 + SEG_H + 14 + (addable.empty() ? 0 : 0) + HH + std::max(1, (int)rows.size()) * RH + 16 + tip_h + 18;
-    (void)stack;
+    h = 20 + 28 + 6 + ih + 14 + SEG_H + 14 + HH + std::max(1, (int)rows.size()) * RH + 16 + tip_h + 18;
     card(R(x, y, w, h));
     cy = y + 20;
     ui.text(R(x + 24, cy, 300, 28), L"Compare", F_H3, T.text);
@@ -1389,7 +1373,6 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
     }
     for (size_t i = 0; i < rows.size(); ++i) {
         const CmpRow& r = *rows[i];
-        R rr(x + 1, cy, w - 2, RH);
         if (i) ui.line(tx0, cy + 0.5f, tx0 + tw, cy + 0.5f, T.border);
         wstr where = (r.cvar ? wstr(L"Engine.ini") : r.file + L".ini") + L"  \x00B7  [" + (r.cvar && ieq(r.file, L"DeviceProfiles") ? L"SystemSettings" : r.section) + L"]";
         if (ieq(r.file, L"DeviceProfiles") && r.cvar) where = L"DeviceProfiles.ini  \x00B7  +CVars";
@@ -1428,7 +1411,6 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
                 if (!A.busy && ui.take_click(uidv)) ui.defer([copy] { mysetup_add({ copy }); });
             }
         }
-        (void)rr;
         cy += RH;
     }
     cy += 16;
@@ -1459,14 +1441,18 @@ static void draw_advanced(float x, float y0, float w, float& y) {
     ui.stroke(ed, GetFocus() == A.ed_custom && A.ed_custom ? T.focus : T.border2, 8);
     A.r_custom = ed.inset(10, 8);
     wstr example = g.engine == E_UNITY ? L"; for example\njob-worker-count=6" : g.engine == E_FROSTBITE ? L"; for example\nGameTime.MaxVariableFps 90" : L"; for example\nr.Tonemapper.Sharpen=0.8";
-    if (A.shot || !A.ed_custom) ui.text(A.r_custom, A.s.custom.empty() ? example : A.s.custom, F_MONO, A.s.custom.empty() ? T.text3 : T.text, A_LEFT, true);
+    if (box_hidden(A.ed_custom)) {
+        ui.push_clip(A.r_custom);
+        ui.text(A.r_custom, A.s.custom.empty() ? example : A.s.custom, F_MONO, A.s.custom.empty() ? T.text3 : T.text, A_LEFT, true);
+        ui.pop_clip();
+    }
     if (!A.entry_errors.empty()) ui.text(R(x + 20, ed.b() + 8, w - 40, 200), A.entry_errors, F_SMALL, T.warn, A_LEFT, true);
     y += h + 12;
     }
     // launch options
     wstr lhelp = g.unreal() ? L"Added when Surreal starts the game, for example -dx12 to force DirectX 12 (needed for ray tracing) or -dx11. Steam keeps its own launch options as well."
                             : L"Added when Surreal starts the game, after the options Surreal's own settings need. Steam keeps its own launch options as well.";
-    wstr all_args = launch_args_for(g, Selection(), A.entries);
+    wstr all_args = launch_args_for(Selection(), A.entries);
     if (!g.unreal() && !all_args.empty() && g.store == ST_STEAM)
         lhelp += L"\nWith Play here, Steam asks once to confirm the options. Starting from Steam instead? After Apply, copy these into the game's Launch Options in Steam (right-click the game > Properties): "
                  + all_args + L"\nRestore can't remove options you copied into Steam: delete them there.";
@@ -1479,7 +1465,7 @@ static void draw_advanced(float x, float y0, float w, float& y) {
     ui.fill(ar, T.surf2, 8);
     ui.stroke(ar, GetFocus() == A.ed_args && A.ed_args ? T.focus : T.border2, 8);
     A.r_args = ar.inset(10, 8);
-    if (A.shot || !A.ed_args) ui.text(R(ar.x + 12, ar.y, ar.w - 24, ar.h), A.s.launch_args.empty() ? L"None" : A.s.launch_args, F_MONO, A.s.launch_args.empty() ? T.text3 : T.text);
+    if (box_hidden(A.ed_args)) ui.text(R(ar.x + 12, ar.y, ar.w - 24, ar.h), A.s.launch_args.empty() ? L"None" : A.s.launch_args, F_MONO, A.s.launch_args.empty() ? T.text3 : T.text);
     y += h + 12;
     // preview
     wstr pv;
@@ -1542,7 +1528,7 @@ static void draw_settings(float x0, float w0) {
         ui.text(R(x + 20, ry, lw + 2, SEG_H), L"Theme", F_BODY, T.text2);
         int cur = A.theme_pref == L"light" ? 1 : A.theme_pref == L"system" ? 2 : 0;
         int c = segmented(uid("theme"), R(hx, ry, sw, SEG_H), th, cur);
-        if (c >= 0 && c != cur) ui.defer([c] { A.theme_pref = c == 1 ? L"light" : c == 2 ? L"system" : L"dark"; ini_write(app_ini(), L"App", L"Theme", &A.theme_pref); apply_theme_pref(); });
+        if (c >= 0 && c != cur) ui.defer([c] { A.theme_pref = c == 1 ? L"light" : c == 2 ? L"system" : L"dark"; ini_write(app_ini(), L"App", L"Theme", &A.theme_pref); apply_theme_pref(); settings_changed(); });
         ui.text(R(hx + sw + 12, ry, std::max(0.f, x + w - 20 - (hx + sw + 12)), SEG_H), L"Dark is the default.", F_SMALL, T.text3);
         ry += SEG_H + 16;
         ui.line(x + 20, ry - 8, x + w - 20, ry - 8, T.border);
@@ -1568,7 +1554,7 @@ static void draw_settings(float x0, float w0) {
     y += h + 12;
     // games
     float rw = btn_w(L"Look again", true);
-    h = settings_row(x, y, w, L"Games", fmt(L"%d games found in Steam, Epic Games, GOG, the Xbox app, the EA app and your own list.", (int)A.games.size()), rw);
+    h = settings_row(x, y, w, L"Games", fmt(L"%d %s found in Steam, Epic Games, GOG, the Xbox app, the EA app and your own list.", (int)A.games.size(), A.games.size() == 1 ? L"game" : L"games"), rw);
     if (button(uid("rescan"), R(x + w - 20 - rw, y + (h - 36) / 2, rw, 36), L"Look again", K_SECONDARY, I_REFRESH, !A.scanning)) ui.defer([] { start_scan(); });
     y += h + 12;
     // about: version, developer and license, the support and source links, credits, and the update check (only on click)
@@ -1731,7 +1717,7 @@ static void draw_tip() {
     if (A.tip.empty()) { A.tip_shown.clear(); return; }
     if (A.tip != A.tip_shown) {
         A.tip_shown = A.tip; A.tip_since = now;
-        if (A.hwnd && !A.shot) { SetTimer(A.hwnd, 3, 520, nullptr); SetTimer(A.hwnd, 4, 8020, nullptr); }
+        if (A.hwnd && !A.shot) { SetTimer(A.hwnd, TM_TIP, 520, nullptr); SetTimer(A.hwnd, TM_TIP_END, 8020, nullptr); }
     }
     if (!A.shot && (now - A.tip_since < 500 || now - A.tip_since > 8000)) return;
     const float maxw = 320, padx = 10, pady = 6;
@@ -1743,7 +1729,7 @@ static void draw_tip() {
     ui.fill(R(r.x, r.y + 2, r.w, r.h), rgb(0x000000, T.dark ? 0.35f : 0.12f), 6);
     ui.fill(r, T.dark ? T.surf2 : T.surf, 6);
     ui.stroke(r, T.border2, 6);
-    ui.text(R(r.x + padx, r.y + pady, w + 2, th + 2), A.tip, F_SMALL, T.text, A_LEFT, true, false);
+    ui.text(R(r.x + padx, r.y + pady, w + 2, th + 2), A.tip, F_SMALL, T.text, A_LEFT, true);
 }
 // The resize grip: six small dots in the bottom-right corner, in the muted color.
 static void draw_grip() {
@@ -1793,12 +1779,11 @@ void draw_app() {
                 y = end;
             }
             if (cat == C_STUTTER && g->unreal()) {
-                wstr scs = scs_folder();
                 bool clicked = false;
                 end = y + banner(cx, y, cw, 0, L"Shader compilation stutter: pre-compile with SCSKiller",
                     L"The settings below make the game prepare shaders earlier. SCSKiller goes further: it compiles them into your driver's cache before you play.",
-                    scs.empty() ? L"Get SCSKiller" : L"Compile now", uid("scsbanner"), &clicked) + 24;
-                if (clicked) ui.defer([] { if (scs_folder().empty()) { A.tab = TAB_TOOLS; A.body_scroll = 0; } else { wstr e; if (scs_compile(*G(), nullptr, e)) show_toast(L"SCSKiller is compiling in its own window."); else show_toast(e, 2); } });
+                    A.scs.empty() ? L"Get SCSKiller" : L"Compile now", uid("scsbanner"), &clicked) + 24;
+                if (clicked) ui.defer([] { if (A.scs.empty()) { A.tab = TAB_TOOLS; A.body_scroll = 0; } else { wstr e; if (scs_compile(*G(), e)) show_toast(L"SCSKiller is compiling in its own window."); else show_toast(e, 2); } });
                 y = end;
             }
             if (cat == C_LIGHTING && g->unreal() && g->ue_major == 4 && A.caps.rt != T_YES) {

@@ -49,7 +49,7 @@ Surreal isn't code-signed yet, so Windows may warn you the first time you run it
 
 ## Portable by default
 
-Surreal is portable. Unzip `Surreal-1.6.0-portable.zip` anywhere you can write to (not Program Files) and run `Surreal.exe`. Everything it keeps is in the `Data` folder next to it. Deleting the folder removes Surreal completely.
+Surreal is portable. Unzip `Surreal-<version>-portable.zip` anywhere you can write to (not Program Files) and run `Surreal.exe`. Everything it keeps is in the `Data` folder next to it. Deleting the folder removes Surreal completely.
 
 The one exception is optional: on first run Surreal asks whether to keep a backup of your settings in `%APPDATA%\Surreal Settings` (or in a `Surreal Settings` folder it makes inside a folder you choose). That copy survives deleting the Surreal folder, and a new copy of Surreal can restore it. If an earlier backup is already there, Surreal moves it into a `Previous` folder instead of writing over it. You can change this later under Settings.
 
@@ -124,7 +124,7 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall. Mods you added to that UE4SS stay in `ue4ss\Mods` |
 | PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
 | Settings backup | `%APPDATA%\Surreal Settings`, or `Surreal Settings` inside a chosen folder (1.8.3 and older: the chosen folder itself) | Only if you opt in, or when you uninstall and keep your settings | Uninstall with "delete everything", which deletes only Surreal's files there |
-| Update download, settings copy before an update | `Data\update`, `Data\update.ini`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |
+| Update download, settings copy before an update | `Data\update`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |
 
 Backups of every game file Surreal changes are kept in `Data\Backups` (the last 15 per game).
 

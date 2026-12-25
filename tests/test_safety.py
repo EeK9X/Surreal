@@ -120,6 +120,10 @@ run("--apply", HOL, "--profile", "2", "--live", "0")
 check(tree(u) == ["Mods/TheirMod/Scripts/main.lua", "Mods/mods.txt"] and not os.path.exists(proxy), "turning the check off keeps the user's own mods and takes out the rest")
 run("--apply", HOL, "--profile", "2", "--live", "1")
 check(b"TheirMod : 1" in rb(mt) and b"SurrealLive : 1" in rb(mt), "turning it on again keeps their mod switched on")
+put(os.path.join(u, "Mods", "SurrealLive", "list.txt.surreal-tmp", "x"))   # a folder where the new list is written first
+o = run("--apply", HOL, "--profile", "2", "--live", "1", "--custom", "[wrong")
+check("Couldn't write" in o and "Some Advanced lines were skipped" in o and "a [ without" in o, "Apply reports both the in-game check's problem and the skipped lines")
+run("--entries", HOL, "--custom", " ")
 shutil.rmtree(u); os.remove(proxy)
 # a copy that fails halfway leaves nothing behind
 put(os.path.join(u, "UE4SS-settings.ini", "x"))   # a folder in the way of a file

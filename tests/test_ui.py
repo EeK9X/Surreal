@@ -13,7 +13,9 @@ def check(cond, what):
 
 shutil.rmtree(APP, ignore_errors=True); os.makedirs(os.path.join(APP, "Data"))
 shutil.copy(EXE, APP); shutil.copy(UIW, APP)
-open(os.path.join(APP, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\n")
+subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, os.path.join(APP, "Data")], check=True, stdout=subprocess.DEVNULL)
+COPY = os.path.join(C, "surreal-ui-copy", "Surreal Settings"); shutil.rmtree(os.path.dirname(COPY), ignore_errors=True); os.makedirs(COPY)
+open(os.path.join(APP, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\n[Backup]\r\nFolder=C:\\surreal-ui-copy\\Surreal Settings\r\n[ManualGames]\r\nmanual:8def512991de=C:\\Games\\High On Life\r\n")
 
 # Layout of Settings (design units) for the slider clicks in ui_window.exe.
 def shot(name, *args):
@@ -48,11 +50,26 @@ UN = os.path.join(C, "surreal-un")
 shutil.rmtree(UN, ignore_errors=True); os.makedirs(os.path.join(UN, "Data"))
 shutil.copy(EXE, UN); shutil.copy(UIU, UN)
 open(os.path.join(UN, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\n")
-r = subprocess.run(["timeout", "90", W, os.path.join(UN, "ui_uninstall.exe"), r"C:\surreal-un"], cwd=UN,
-                   capture_output=True, text=True, errors="replace")
-print("  " + r.stdout.strip().replace("\n", " | "))
+def uninstall_test(*args):
+    r = subprocess.run(["timeout", "90", W, os.path.join(UN, "ui_uninstall.exe"), r"C:\surreal-un", *args], cwd=UN,
+                       capture_output=True, text=True, errors="replace")
+    print("  " + r.stdout.strip().replace("\n", " | "))
+    return r
+r = uninstall_test()
 check("exe removed: yes" in r.stdout, "uninstall removes the exe")
 check("console windows seen: 0" in r.stdout, "uninstall shows no console window")
+
+# Uninstall asked for by hand (--uninstall, no main window) while a changed game runs: it says which game to close, waits, then goes on.
+# The game is a program that only sleeps (ui_uninstall.exe itself), with the version text of the made-up game at its end.
+os.makedirs(os.path.join(UN, "Data")); shutil.copy(EXE, UN)
+GAME = os.path.join(C, "Games", "High On Life", "Oregon", "Binaries", "Win64", "Oregon-Win64-Shipping.exe")
+fixture = open(GAME, "rb").read(); open(GAME, "wb").write(open(UIU, "rb").read() + fixture)
+def app(*args): subprocess.run(["timeout", "90", W, os.path.join(UN, "Surreal.exe"), *args], cwd=UN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+app("--add", r"C:\Games\High On Life"); app("--apply", "manual:8def512991de", "--profile", "2")
+r = uninstall_test(r"C:\Games\High On Life\Oregon\Binaries\Win64\Oregon-Win64-Shipping.exe")
+check("asked to close the game: yes" in r.stdout, "uninstall with a changed game running asks to close it")
+check("went on after retry: yes" in r.stdout and not os.path.exists(os.path.join(UN, "Data")), "after closing the game, uninstall goes on")
+open(GAME, "wb").write(fixture)
 shutil.rmtree(UN, ignore_errors=True)
 
 print("%d failed" % fails)

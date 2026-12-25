@@ -7,7 +7,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Lean: no new dependency, network use, background process, telemetry or "Start with Windows" unless asked; say why when adding one.
 - Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
 - Text at 100%: body 14 px Regular, Semibold >= 14 px, captions 12 px Regular only, headings 16-20 px Semibold, max 3 sizes per screen, Segoe UI Variable Text else Segoe UI.
-- Must fit at 4K / 300% at every text size (slider, 5 stops: 70/85/100/125/150%, 100% default in the middle, a dot on the track at each stop); window opens at its default size; content scales with width.
+- Must fit at 4K / 300% at every text size (slider, 5 stops: 70/85/100/125/150%, 100% default in the middle; a plain line with the circle, no dots at the stops); window opens at its default size; content scales with width.
 - README screenshots: one per main tab or feature, made-up sample data from a screenshot build (never in a release), real Segoe UI Variable under Wine (dev-rules `snippets/screenshots/setup-segoe-wine.sh`), never EeK's PC; re-capture after visible changes. Capture spec: APP_RULES.
 - Admin rights: if the app asks for them, About and the README say exactly why, what it does not do, and what works without them.
 - Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.
@@ -16,6 +16,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Update tokens (private repos only): remove them from code, history and builds before going public, never mention them anywhere, and remind EeK to delete them on GitHub once unused.
 - README has the "First run on Windows" section (not code-signed yet: SmartScreen "More info, then Run anyway"; Smart App Control blocks it, no exception), wording in APP_RULES.md.
 - Tests: new features and settings get tests; bug fixes get a test that fails without the fix. Never skip or weaken a test. `docs/golden-paths.md` lists what "works" means, one test per line; add a line with each feature or fix.
+- `docs/threat-model.md` says what the app protects, from whom, and what it deliberately doesn't defend against. Read it before changing updates, admin rights or file actions. If it's missing, add it with the next update (how: `bug-hunt` skill, "Threat model").
 - Private repos: no GitHub Actions; Claude runs all tests (Wine for Windows UI) and builds in its session. Public repos: full CI on GitHub (free). If a private app can't be tested or built in Claude's session, stop, tell EeK exactly why in plain words, and offer options before using GitHub.
 
 ## Budget (tokens and Actions minutes)
