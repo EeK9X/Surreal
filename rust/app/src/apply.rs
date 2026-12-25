@@ -76,7 +76,7 @@ fn ansi_bytes(text: &str) -> Vec<u8> {
     out
 }
 fn swap_pairs(b: &mut [u8]) {
-    b.chunks_exact_mut(2).for_each(|c| c.swap(0, 1));
+    b.as_chunks_mut::<2>().0.iter_mut().for_each(|c| c.swap(0, 1));
 }
 
 impl Doc {

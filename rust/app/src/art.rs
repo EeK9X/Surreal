@@ -143,7 +143,7 @@ fn shade(px: &mut [u8], w: u32, h: u32, bg: Color, dark: bool) {
     let (top, left, right) = if dark { (0.25, 0.8, 0.1) } else { (0.15, 0.92, 0.25) };
     for (y, row) in px.chunks_exact_mut(w as usize * 4).enumerate() {
         let v = top + (1.0 - top) * y as f32 / (h.max(2) - 1) as f32;
-        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+        for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let across = left + (right - left) * x as f32 / w as f32;
             let keep = (1.0 - v) * (1.0 - across);
             for (c, to) in p.iter_mut().zip(to) {
@@ -162,7 +162,7 @@ fn round(px: &mut [u8], w: u32, h: u32, radius: f32) {
         if dy == 0.0 {
             continue;
         }
-        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+        for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = x as f32 + 0.5;
             let dx = (r - x).max(x - (w as f32 - r)).max(0.0);
             let cover = (r - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
