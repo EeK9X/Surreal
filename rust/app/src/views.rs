@@ -189,6 +189,32 @@ impl View<'_> {
         let hit = self.ui.enabled(on, |ui| ui.button(id, rect(x, y, w, 32.0), label, kind));
         (hit, x + w + 8.0)
     }
+    /// An On/Off switch in the middle of `r`, 80 units wide. True: it was clicked.
+    pub fn switch(&mut self, id: Id, r: Rect, on: bool, enabled: bool) -> bool {
+        let p = self.p;
+        let r = rect(r.x, r.y + (r.h - 32.0) / 2.0, 80.0, 32.0);
+        self.ui.enabled(enabled, |ui| {
+            let hit = ui.click(id, r);
+            if ui.painting() {
+                let k = rect(r.x, r.y + 4.0, 44.0, 24.0);
+                let (fill, knob) = match (on, enabled) {
+                    (true, true) => (p.accent, p.on_accent),
+                    (true, false) => (p.control, p.surface),
+                    _ => (p.surface3, p.text2),
+                };
+                ui.c.fill_round(k, 12.0, fill);
+                if !on {
+                    ui.c.stroke_round(k, 12.0, p.control, 1.0);
+                }
+                let x = if on { k.right() - 12.0 } else { k.x + 12.0 };
+                ui.c.fill_circle(x, k.y + 12.0, 8.0, knob);
+                let ink = if on && enabled { p.text } else { p.text2 };
+                ui.text(if on { "On" } else { "Off" }, rect(k.right() + 8.0, k.y, 28.0, 24.0), Font::Small, ink, LEFT);
+                ui.ring(id, r, 8.0);
+            }
+            hit
+        })
+    }
     pub fn link(&mut self, id: Id, x: f32, y: f32, label: &str) -> (bool, f32) {
         let (hit, r) = self.ui.link(id, x, y, label, Font::Small);
         (hit, r.right())
@@ -301,7 +327,8 @@ impl View<'_> {
     }
 
     fn games(&mut self, r: Rect, picked: &mut Option<usize>) -> f32 {
-        const GROUPS: [&str; 6] = ["Unreal Engine 5", "Unreal Engine 4", "Unity", "Frostbite", "RE Engine", "Other games"];
+        const GROUPS: [&str; 6] =
+            ["Unreal Engine 5", "Unreal Engine 4", "Unity", "Frostbite", "RE Engine", "Other games"];
         let (m, p) = (self.m, self.p);
         let mut y = r.y;
         let mut last = usize::MAX;
@@ -500,9 +527,13 @@ impl View<'_> {
         let last = match g.engine {
             Engine::Unreal if g.config_confirmed => "Settings folder found",
             Engine::Unreal => "Settings folder not confirmed",
-            Engine::Unity => c.unity_files,
+            Engine::Unity => m.unity_files,
             _ if crate::engines::ishimura_game(g) => {
-                if c.ish.installed { "Ishimura Patch installed" } else { "Ishimura Patch not installed" }
+                if c.ishimura.installed {
+                    "Ishimura Patch installed"
+                } else {
+                    "Ishimura Patch not installed"
+                }
             }
             _ if !catalog::engine_has_tweaks(g) => "Stutter check and tools only",
             _ => "",
@@ -520,7 +551,7 @@ impl View<'_> {
         if !g.unreal() && !catalog::engine_has_tweaks(g) {
             return 0.0;
         }
-        let now = catalog::detect_profile(&c.s, g, &c.caps);
+        let now = catalog::detect_profile(&c.selection, g, &c.caps);
         let choices: &[Profile] = if g.unreal() {
             &[Profile::Game, Profile::Fixes, Profile::Recommended, Profile::Max]
         } else {
@@ -536,10 +567,10 @@ impl View<'_> {
             }
         });
         let text = match now {
-            Profile::Game if c.my.have && !c.mys.surreal && c.mys.mine_off => {
+            Profile::Game if c.my.have && !c.my_state.surreal && c.my_state.mine_off => {
                 "The game's own settings. Your saved lines are switched off: see My setup."
             }
-            Profile::Game if c.my.have && !c.mys.surreal => {
+            Profile::Game if c.my.have && !c.my_state.surreal => {
                 "My setup is in the game. Pick a profile to use Surreal's settings instead."
             }
             Profile::Game if c.my_now > 0 => {
@@ -550,14 +581,14 @@ impl View<'_> {
             _ if g.engine == Engine::Unity => {
                 "Stutter and input-lag fixes. Visuals unchanged. Experimental options stay off."
             }
-            _ if !g.unreal() => "Smoother frame pacing and an even frame-rate cap. Visuals unchanged except motion blur off.",
+            _ if !g.unreal() => {
+                "Smoother frame pacing and an even frame-rate cap. Visuals unchanged except motion blur off."
+            }
             Profile::Fixes => "Stutter fixes and the effects most people turn off. Visuals otherwise unchanged.",
             Profile::Recommended => {
                 "Fixes plus quality and lighting upgrades that are worth their cost on a modern PC."
             }
-            Profile::Max => {
-                "Everything at its highest, including settings past the game's menus. Costs frame rate."
-            }
+            Profile::Max => "Everything at its highest, including settings past the game's menus. Costs frame rate.",
         };
         let r = rect(x, y, self.seg_w(&labels), SEG_H);
         if let Some(i) = self.ui.segmented(id::PROFILE, r, &labels, sel)
@@ -609,7 +640,11 @@ impl View<'_> {
                 }
             }
             if on {
-                self.ui.c.fill_round(rect(t.x + pad - 2.0, t.bottom() - 3.0, t.w - 2.0 * pad + 4.0, 3.0), 1.5, p.accent);
+                self.ui.c.fill_round(
+                    rect(t.x + pad - 2.0, t.bottom() - 3.0, t.w - 2.0 * pad + 4.0, 3.0),
+                    1.5,
+                    p.accent,
+                );
             }
             self.ui.ring(id, t.inset_xy(0.0, 6.0), 6.0);
         }
@@ -712,7 +747,9 @@ impl View<'_> {
         // Settings copy
         let copy = m.home.copy.as_ref().map(|c| c.display().to_string());
         let body = match &copy {
-            None => "Off. Surreal keeps everything in its own folder; deleting the folder removes it completely.".into(),
+            None => {
+                "Off. Surreal keeps everything in its own folder; deleting the folder removes it completely.".into()
+            }
             Some(c) => format!(
                 "A copy of your choices is kept in {c} each time they change, so it survives deleting the Surreal folder."
             ),
@@ -744,7 +781,8 @@ impl View<'_> {
         let label = if m.scanning { "Looking..." } else { "Look again" };
         let bw = self.ui.button_w(label);
         let c = self.row_card(x, y, w, "Games", &body, bw);
-        if self.button(id::RESCAN, c.right() - 20.0 - bw, c.y + (c.h - 32.0) / 2.0, label, Kind::Normal, !m.scanning).0 {
+        if self.button(id::RESCAN, c.right() - 20.0 - bw, c.y + (c.h - 32.0) / 2.0, label, Kind::Normal, !m.scanning).0
+        {
             self.act(Main::scan);
         }
         y = c.bottom() + 12.0;

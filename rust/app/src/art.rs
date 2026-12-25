@@ -115,7 +115,11 @@ fn make(j: &Job) -> Vec<u8> {
         Some(Some(px)) => px,
         _ => colors(k.seed, k.w, k.h, j.dark),
     };
-    if k.hero { shade(&mut px, k.w, k.h, Color(j.bg), j.dark) } else { round(&mut px, k.w, k.h, j.radius) }
+    if k.hero {
+        shade(&mut px, k.w, k.h, Color(j.bg), j.dark)
+    } else {
+        round(&mut px, k.w, k.h, j.radius)
+    }
     px
 }
 
@@ -176,8 +180,7 @@ fn load(path: &str, w: u32, h: u32, focus: f32) -> Option<Vec<u8>> {
     // SAFETY: COM objects used on this thread only; the buffer and its row length fit the box asked for.
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
-        let dec =
-            wic.CreateDecoderFromFilename(file.p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
+        let dec = wic.CreateDecoderFromFilename(file.p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
         let frame = dec.GetFrame(0).ok()?;
         let (mut iw, mut ih) = (0, 0);
         frame.GetSize(&mut iw, &mut ih).ok()?;

@@ -10,7 +10,7 @@ use crate::catalog;
 use crate::engines;
 use crate::look::{Icon, Tone};
 use crate::measure;
-use crate::state::Current;
+use crate::state::{self, Current};
 use crate::tools;
 use crate::types::*;
 use crate::views::{SEG_H, Tab, View, changed, id};
@@ -57,7 +57,8 @@ fn many(n: usize, one: &str, more: &str) -> String {
 
 fn counts(r: &Report) -> String {
     let mut s = format!("{} confirmed", r.confirmed);
-    for (n, what) in [(r.overridden, "overridden"), (r.absent, "not in this game's engine"), (r.unchecked, "not checked")]
+    for (n, what) in
+        [(r.overridden, "overridden"), (r.absent, "not in this game's engine"), (r.unchecked, "not checked")]
     {
         if n > 0 {
             s += &format!("  \u{B7}  {n} {what}");
@@ -103,7 +104,7 @@ fn status(v: &mut View, c: &Current, at: &mut At) {
         let to = match g.engine {
             Engine::Unreal => "into the game's settings",
             Engine::Unity => "into the game's boot.config and its start-up options",
-            _ if c.ish.installed => "into the game's user.cfg and Ishimura Patch's settings",
+            _ if c.ishimura.installed => "into the game's user.cfg and Ishimura Patch's settings",
             _ => "into the game's user.cfg",
         };
         let what = many(pending, "change is", "changes are");
@@ -147,7 +148,7 @@ fn status(v: &mut View, c: &Current, at: &mut At) {
         } else {
             format!("{} take effect", many(r.overridden, "setting didn't", "settings didn't"))
         };
-        let more = match (g.unreal(), c.s.live) {
+        let more = match (g.unreal(), c.selection.live) {
             (true, true) => " The in-game check is on; start the game again to re-check.",
             (true, false) => " Turn on the in-game check to set them at the highest priority.",
             _ => " See the report for why.",
@@ -181,7 +182,7 @@ fn frostbite(c: &Current, when: &str, open: Option<(Id, &'static str)>) -> Note 
     }
 }
 fn ignored(c: &Current) -> String {
-    let more = if c.ish.installed { " Ishimura Patch's settings still apply." } else { "" };
+    let more = if c.ishimura.installed { " Ishimura Patch's settings still apply." } else { "" };
     format!("So the user.cfg settings have no effect. The stutter check and tools still work.{more}")
 }
 
@@ -302,7 +303,7 @@ fn overview(v: &mut View, c: &Current, mut at: At) -> f32 {
     )];
     if g.ue5() {
         let own = caps.hw_lumen == Some(true);
-        let on = if own || catalog::hw_lumen_active(&c.s, g, caps) { Some(true) } else { caps.hw_lumen };
+        let on = if own || catalog::hw_lumen_active(&c.selection, g, caps) { Some(true) } else { caps.hw_lumen };
         list.push(cap("Dynamic lighting (Lumen)", caps.lumen_gi, "The game uses it", "The game doesn't use it"));
         list.push(cap(
             "Ray-traced lighting",
@@ -327,7 +328,7 @@ fn overview(v: &mut View, c: &Current, mut at: At) -> f32 {
     };
     facts(v, &mut at, "Lighting this game can use", &list, 2, &foot);
 
-    let live = c.ls.installed;
+    let live = c.live.installed;
     let file = match (c.applied.ever, c.report.ini_intact) {
         (true, true) => Some(Tone::Good),
         (true, false) => Some(Tone::Warn),
@@ -337,27 +338,27 @@ fn overview(v: &mut View, c: &Current, mut at: At) -> f32 {
         fact(
             Icon::Lock,
             file,
-            format!("Settings file, {}", if c.s.lock_file { "locked after writing" } else { "not locked" }),
+            format!("Settings file, {}", if c.selection.lock_file { "locked after writing" } else { "not locked" }),
             "The game's last settings layer. Beats its presets and menus.",
         ),
         fact(
             Icon::Shield,
-            (c.s.device_profile && c.applied.ever).then_some(Tone::Good),
-            if c.s.device_profile { "Second settings layer" } else { "Second settings layer (off)" },
+            (c.selection.device_profile && c.applied.ever).then_some(Tone::Good),
+            if c.selection.device_profile { "Second settings layer" } else { "Second settings layer (off)" },
             "Ranks above the settings file, for games that set the same values themselves.",
         ),
         fact(
             Icon::Target,
-            live.then_some(if c.live_err.is_empty() { Tone::Good } else { Tone::Warn }),
+            live.then_some(if c.live_error.is_empty() { Tone::Good } else { Tone::Warn }),
             if live { "In-game check (on)" } else { "In-game check" },
             if !g.anticheat.is_empty() {
                 "Not available with anti-cheat.".to_string()
             } else if !live {
                 "Off. Turn it on under Verify for the strongest guarantee.".into()
-            } else if c.live_err.is_empty() {
+            } else if c.live_error.is_empty() {
                 "Sets every value inside the game at the highest priority and reads it back each start.".into()
             } else {
-                format!("The helper reported a problem: {}", c.live_err)
+                format!("The helper reported a problem: {}", c.live_error)
             },
         ),
     ];
@@ -379,7 +380,7 @@ fn overview_other(v: &mut View, c: &Current, mut at: At) -> f32 {
             match (g.engine, cat) {
                 (Engine::Unity, Cat::Stutter) => "Processor load and graphics mode.",
                 (Engine::Unity, _) => "Fullscreen mode and which screen the game opens on.",
-                (_, Cat::Stutter) if c.ish.installed => "Frame pacing, frame-rate cap and Ishimura Patch.",
+                (_, Cat::Stutter) if c.ishimura.installed => "Frame pacing, frame-rate cap and Ishimura Patch.",
                 (_, Cat::Stutter) => "Frame pacing and frame-rate cap.",
                 (_, Cat::Clarity) => "Motion blur.",
                 _ => "Triple buffering.",
@@ -416,30 +417,30 @@ fn overview_other(v: &mut View, c: &Current, mut at: At) -> f32 {
                 format!("Version {}, read from the game's files.", g.eng_text)
             };
             list.push(fact(Icon::Info, good, crate::games::engine_name(g), text));
-            list.push(if c.ulog.have && !c.ulog.api.is_empty() {
-                let text = format!("From the game's log, {}.", base::time_text(c.ulog.when));
-                fact(Icon::Spark, good, format!("Last used {}", c.ulog.api), text)
+            list.push(if c.unity_log.have && !c.unity_log.api.is_empty() {
+                let text = format!("From the game's log, {}.", base::time_text(c.unity_log.when));
+                fact(Icon::Spark, good, format!("Last used {}", c.unity_log.api), text)
             } else {
                 let text = "Start the game once; Surreal reads its log when it closes.";
                 fact(Icon::Spark, None, "Graphics mode not known yet", text)
             });
         }
         Engine::Frostbite => {
-            list.push(if c.has_user_cfg {
+            list.push(if v.m.user_cfg {
                 fact(Icon::Info, good, "user.cfg is there", "Next to the game's program.")
             } else {
                 fact(Icon::Info, None, "No user.cfg yet", "Surreal creates it when you apply.")
             });
             if engines::ishimura_game(g) {
-                let ran = c.ish.ran || c.ish.log.is_empty();
-                list.push(if !c.ish.installed {
+                let ran = c.ishimura.ran || c.ishimura.log.is_empty();
+                list.push(if !c.ishimura.installed {
                     let text = "A free community fix for Dead Space stutter. See Tools.";
                     fact(Icon::Tool, None, "Ishimura Patch: not installed", text)
                 } else {
-                    let text = if c.ish.log.is_empty() {
+                    let text = if c.ishimura.log.is_empty() {
                         "It hasn't run yet.".into()
-                    } else if c.ish.ran {
-                        let (when, n) = (base::time_text(c.ish.log_time), c.ish.hitches);
+                    } else if c.ishimura.ran {
+                        let (when, n) = (base::time_text(c.ishimura.log_time), c.ishimura.hitches);
                         format!("Loaded last time, {when}. {n} hitches logged.")
                     } else {
                         "It didn't load last time. See Tools.".into()
@@ -490,7 +491,7 @@ fn overview_other(v: &mut View, c: &Current, mut at: At) -> f32 {
             let text = "Read by Frostbite at startup. Newer Frostbite games may ignore it: the proof test under Verify \
                         tells you.";
             list.push(fact(Icon::Folder, done, "user.cfg next to the game", text));
-            if c.ish.installed {
+            if c.ishimura.installed {
                 let text = "Surreal changes only the lines for the options you pick, and puts them back on Restore.";
                 list.push(fact(Icon::Tool, done, "Ishimura Patch's settings file", text));
             }
@@ -559,7 +560,7 @@ fn category(v: &mut View, c: &Current, mut at: At, cat: Cat) -> f32 {
     at.y += 4.0;
 
     let mut groups: Vec<(&str, Vec<Row>)> = Vec::new();
-    let hw = catalog::hw_lumen_active(&c.s, g, &c.caps);
+    let hw = catalog::hw_lumen_active(&c.selection, g, &c.caps);
     for (i, t) in catalog::TWEAKS.iter().enumerate().filter(|(_, t)| t.cat == cat) {
         let a = catalog::tweak_available(t, g, &c.caps);
         if !a.shown {
@@ -628,8 +629,8 @@ fn is_toggle(t: &Tweak) -> bool {
 
 fn setting(v: &mut View, c: &Current, row: &Row, r: Rect) {
     let (p, t) = (v.p, row.t);
-    let now = catalog::effective_choice(t, &c.s, &c.game, &c.caps);
-    let is_changed = c.changed(t);
+    let now = catalog::effective_choice(t, &c.selection, &c.game, &c.caps);
+    let is_changed = state::tweak_changed(c, t);
     if is_changed {
         v.ui.c.fill_round(rect(r.x + 4.0, r.y + 12.0, 3.0, r.h - 24.0), 1.5, p.accent);
     }
@@ -686,15 +687,15 @@ fn verify(v: &mut View, c: &Current, mut at: At) -> f32 {
 
 fn ways(v: &mut View, c: &Current, at: &mut At) {
     let g = &c.game;
-    let note = if !c.live_err.is_empty() {
-        format!("The helper reported: {}", c.live_err)
+    let note = if !c.live_error.is_empty() {
+        format!("The helper reported: {}", c.live_error)
     } else if !g.anticheat.is_empty() {
         let left = if c.live_left { " It's still in the game from before: press Apply to take it out." } else { "" };
         format!(
             "Not available: {} is in this game, and loading anything into it could get you banned.{left}",
             g.anticheat
         )
-    } else if c.ls.ue4ss && !c.ls.ours {
+    } else if c.live.ue4ss && !c.live.ours {
         "This game already has the helper (UE4SS); Surreal only adds its own small mod.".into()
     } else {
         String::new()
@@ -706,20 +707,20 @@ fn ways(v: &mut View, c: &Current, at: &mut At) {
             "Sets every value inside the running game at the highest priority, reads it back, and sets it again if the \
              game changes it. Also learns which lighting the game shipped with. Downloads a free helper (UE4SS, 9 MB) \
              once.",
-            c.s.live,
+            c.selection.live,
         ),
         (
             id::LOCK,
             "Lock the settings file",
             "Makes the settings file read-only after Apply, so a game that rewrites its settings on exit can't drop \
              Surreal's lines.",
-            c.s.lock_file,
+            c.selection.lock_file,
         ),
         (
             id::LAYER,
             "Second settings layer",
             "Also writes a second settings layer that ranks higher, for games that set the same values themselves.",
-            c.s.device_profile,
+            c.selection.device_profile,
         ),
     ];
     let tw = at.w - 72.0 - 80.0;
@@ -793,9 +794,9 @@ fn proof(v: &mut View, c: &Current, at: &mut At) {
             v.act(Main::proof_start);
         }
     } else {
-        let (yes, no) =
-            if fb { ("Yes, I saw it", "No counter") } else { ("It looked blurry", "It looked normal") };
-        let buttons = [(yes, Kind::Primary, Some(true)), (no, Kind::Normal, Some(false)), ("Turn off", Kind::Normal, None)];
+        let (yes, no) = if fb { ("Yes, I saw it", "No counter") } else { ("It looked blurry", "It looked normal") };
+        let buttons =
+            [(yes, Kind::Primary, Some(true)), (no, Kind::Normal, Some(false)), ("Turn off", Kind::Normal, None)];
         let mut x = x;
         for (i, (label, kind, answer)) in buttons.into_iter().enumerate() {
             let (hit, next) = v.button(id::PROOF + 1 + i as Id, x, y, label, kind, true);
@@ -1072,7 +1073,15 @@ fn results(v: &mut View, c: &Current, at: &mut At) {
 // ---- Tools ----
 
 /// A card with an icon, a title, a state and a text; `buttons`: room for a line of them at the bottom.
-fn tool(v: &mut View, at: &mut At, i: Icon, title: &str, state: Option<(&str, Tone)>, text: &str, buttons: bool) -> Rect {
+fn tool(
+    v: &mut View,
+    at: &mut At,
+    i: Icon,
+    title: &str,
+    state: Option<(&str, Tone)>,
+    text: &str,
+    buttons: bool,
+) -> Rect {
     let tw = at.w - 80.0;
     let h = 58.0 + v.height(text, Font::Small, tw) + if buttons { 52.0 } else { 0.0 };
     let r = at.card(v, h);
@@ -1186,10 +1195,12 @@ fn tool_page(v: &mut View, c: &Current, mut at: At) -> f32 {
             v.act(Main::choose_config_folder);
         }
     } else if catalog::engine_has_tweaks(g) {
-        let files: Vec<String> =
-            ["Boot", "UserCfg", "Ishimura"].iter().map(|f| engines::other_file_path(g, f)).filter(|f| !f.is_empty()).collect();
-        let text =
-            format!("{}\nSurreal only writes these files and backs each one up first.", files.join("\n"));
+        let files: Vec<String> = ["Boot", "UserCfg", "Ishimura"]
+            .iter()
+            .map(|f| engines::other_file_path(g, f))
+            .filter(|f| !f.is_empty())
+            .collect();
+        let text = format!("{}\nSurreal only writes these files and backs each one up first.", files.join("\n"));
         let r = tool(v, &mut at, Icon::Folder, "Files Surreal changes", None, &text, true);
         if v.button(T + 18, r.x + 60.0, r.bottom() - 48.0, "Open folder", Kind::Normal, true).0 {
             v.act(Main::open_config_folder);
@@ -1214,7 +1225,7 @@ fn tool_page(v: &mut View, c: &Current, mut at: At) -> f32 {
 
 fn ishimura(v: &mut View, c: &Current, at: &mut At) {
     use id::TOOLS as T;
-    let is = &c.ish;
+    let is = &c.ishimura;
     let text = if !is.installed {
         "A free community fix for Dead Space stutter, by lukeman3000. Surreal can't include it, but works with it once \
          installed: its options appear under Stutter."
@@ -1255,7 +1266,7 @@ fn ishimura(v: &mut View, c: &Current, at: &mut At) {
     if hit {
         appkit::sys::open_in_notepad(std::path::Path::new(&is.log));
     }
-    let back = is.loader.eq_ignore_ascii_case("dinput8.dll") && c.ish_switched;
+    let back = is.loader.eq_ignore_ascii_case("dinput8.dll") && c.ishimura_switched;
     let label = if back { "Switch back..." } else { "Switch to EA app version..." };
     let on = !v.m.running && (back || is.loader.eq_ignore_ascii_case("winmm.dll"));
     if v.button(T + 11, x, y, label, Kind::Normal, on).0 {
@@ -1416,9 +1427,11 @@ fn my_setup(v: &mut View, c: &Current, mut at: At) -> f32 {
 
 fn my_switch(v: &mut View, c: &Current, at: &mut At) {
     let (p, m) = (v.p, v.m);
-    let target = c.cmp_profile.name();
-    let (sel, desc) = match (c.mys.surreal, c.mys.mine_off, c.mys.matches) {
-        (false, true, _) => (Some(0), "The game's own settings. Your lines and Surreal's are switched off.".to_string()),
+    let target = c.compare_profile.name();
+    let (sel, desc) = match (c.my_state.surreal, c.my_state.mine_off, c.my_state.matches) {
+        (false, true, _) => {
+            (Some(0), "The game's own settings. Your lines and Surreal's are switched off.".to_string())
+        }
         (true, true, _) => (Some(2), format!("The game's own settings plus Surreal's {target} profile.")),
         (false, false, true) => (Some(1), "Your saved files, exactly as they were. Surreal adds nothing.".into()),
         (true, false, _) => {
@@ -1453,7 +1466,7 @@ fn my_switch(v: &mut View, c: &Current, at: &mut At) {
     if m.running {
         v.text("Close the game to switch.", rect(nx, s.y, 300.0, SEG_H), Font::Small, p.text3);
     } else if sel.is_none() {
-        let s2 = if c.mys.surreal { "Surreal's settings plus your lines" } else { "Changed since you saved it" };
+        let s2 = if c.my_state.surreal { "Surreal's settings plus your lines" } else { "Changed since you saved it" };
         v.tag(s2, nx, s.y + 6.0, Tone::Warn);
     }
     v.para(&desc, x, r.y + 84.0, tw, p.text2);
@@ -1463,15 +1476,16 @@ fn my_switch(v: &mut View, c: &Current, at: &mut At) {
     let y = y + mh + 14.0;
     v.ui.divider(x, y, tw);
     let y = y + 14.0;
-    let s = format!("My setup saved {}  \u{B7}  {}", base::time_text(c.my.when), many(c.my.lines.len(), "line", "lines"));
+    let s =
+        format!("My setup saved {}  \u{B7}  {}", base::time_text(c.my.when), many(c.my.lines.len(), "line", "lines"));
     let w = v.width(&s, Font::Small);
     v.text(&s, rect(x, y, w, 20.0), Font::Small, p.text3);
     let (hit, x) = v.link(id::MY_AGAIN, x + w + 14.0, y, "Save again");
     if hit {
         v.act(Main::my_save);
     }
-    if !c.my_prev.is_empty() {
-        let s = format!("Previous copy: {}", c.my_prev);
+    if !c.my_previous.is_empty() {
+        let s = format!("Previous copy: {}", c.my_previous);
         let w = v.width(&s, Font::Small);
         v.text(&s, rect(x + 28.0, y, w, 20.0), Font::Small, p.text3);
         if v.link(id::MY_PREVIOUS, x + 42.0 + w, y, "Put back").0 {
@@ -1483,7 +1497,7 @@ fn my_switch(v: &mut View, c: &Current, at: &mut At) {
 fn my_compare(v: &mut View, c: &Current, at: &mut At) {
     const ROW: f32 = 50.0;
     let (p, m) = (v.p, v.m);
-    let count = |k: CmpKind| c.cmp.iter().filter(|r| r.kind == k).count();
+    let count = |k: CmpKind| c.compare.iter().filter(|r| r.kind == k).count();
     const KINDS: [CmpKind; 4] = [CmpKind::Diff, CmpKind::Mine, CmpKind::Rec, CmpKind::Same];
     let n = KINDS.map(count);
     let filter = m.cmp_filter.unwrap_or(if n[0] > 0 { 0 } else { 4 });
@@ -1496,16 +1510,17 @@ fn my_compare(v: &mut View, c: &Current, at: &mut At) {
     ];
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let rows: Vec<(usize, &CmpRow)> =
-        c.cmp.iter().enumerate().filter(|(_, r)| KINDS.get(filter).is_none_or(|&k| r.kind == k)).collect();
+        c.compare.iter().enumerate().filter(|(_, r)| KINDS.get(filter).is_none_or(|&k| r.kind == k)).collect();
     let mine = |r: &CmpRow| matches!(r.kind, CmpKind::Diff | CmpKind::Mine);
-    let addable: Vec<usize> = rows.iter().filter(|(_, r)| mine(r) && !c.my_added(r)).map(|r| r.0).collect();
+    let addable: Vec<usize> =
+        rows.iter().filter(|(_, r)| mine(r) && !state::mysetup_added(c, r)).map(|r| r.0).collect();
     let intro = if n[0] + n[1] == 0 {
         "Your setup matches Surreal's settings: nothing of yours is missing from them.".to_string()
     } else {
         format!(
             "Your saved lines next to Surreal's {} profile. \"Game decides\" means the line isn't set, so the game uses \
              its own value.",
-            c.cmp_profile.name()
+            c.compare_profile.name()
         )
     };
     let tw = at.w - 48.0;
@@ -1576,7 +1591,7 @@ fn my_compare(v: &mut View, c: &Current, at: &mut At) {
         if !mine(row) {
             continue;
         }
-        let (added, lx, ly) = (c.my_added(row), x + cols[4], line.y + 15.0);
+        let (added, lx, ly) = (state::mysetup_added(c, row), x + cols[4], line.y + 15.0);
         let id = id::COMPARE + i as Id;
         if added {
             let w = v.tag("Added", lx, ly, Tone::Good);
@@ -1613,7 +1628,7 @@ fn advanced(v: &mut View, c: &Current, mut at: At) -> f32 {
                 "job-worker-count=6",
             ),
             Engine::Frostbite => {
-                let more = if c.ish.installed {
+                let more = if c.ishimura.installed {
                     " Ishimura Patch settings name their section: [Ishimura:Fix]Suballocate=0."
                 } else {
                     ""
@@ -1637,7 +1652,7 @@ fn advanced(v: &mut View, c: &Current, mut at: At) -> f32 {
         v.text("Your own lines", rect(r.x + 20.0, r.y + 14.0, tw, 24.0), Font::Heading, p.text);
         v.para(&help, r.x + 20.0, r.y + 42.0, tw, p.text2);
         let b = rect(r.x + 20.0, r.y + 54.0 + hh, tw, 220.0);
-        let mut text = c.s.custom.clone();
+        let mut text = c.selection.custom.clone();
         let o = TextBox { hint: example, multiline: true, max: 200_000, ..Default::default() };
         if changed(v.ui.text_box(id::CUSTOM, b, &mut text, o)) {
             v.act(move |m| m.typed(|s| s.custom = text));
@@ -1666,7 +1681,7 @@ fn advanced(v: &mut View, c: &Current, mut at: At) -> f32 {
     let r = at.card(v, 106.0 + hh);
     v.text("Launch options", rect(r.x + 20.0, r.y + 14.0, tw, 24.0), Font::Heading, p.text);
     v.para(&help, r.x + 20.0, r.y + 42.0, tw, p.text2);
-    let mut text = c.s.launch_args.clone();
+    let mut text = c.selection.launch_args.clone();
     let o = TextBox { hint: "None, for example -dx12", max: 2_000, ..Default::default() };
     if changed(v.ui.text_box(id::ARGS, rect(r.x + 20.0, r.y + 54.0 + hh, tw, 36.0), &mut text, o)) {
         v.act(move |m| m.typed(|s| s.launch_args = text));
@@ -1735,8 +1750,16 @@ mod tests {
 
     #[test]
     fn a_setting_shows_its_worst_value() {
-        let row = |name: &str, stat| VRow { name: name.into(), wanted: "1".into(), got: "1".into(), stat, tweak: "t".into(), note: String::new() };
-        let mut r = Report { rows: vec![row("a", VStat::Confirmed), row("b", VStat::Overridden)], ..Default::default() };
+        let row = |name: &str, stat| VRow {
+            name: name.into(),
+            wanted: "1".into(),
+            got: "1".into(),
+            stat,
+            tweak: "t".into(),
+            note: String::new(),
+        };
+        let mut r =
+            Report { rows: vec![row("a", VStat::Confirmed), row("b", VStat::Overridden)], ..Default::default() };
         let l = lines(&r, false);
         assert_eq!((l.len(), l[0].got.as_str(), l[0].worst.stat), (1, "1 of 2 applied", VStat::Overridden));
         assert_eq!(lines(&r, true).len(), 2);

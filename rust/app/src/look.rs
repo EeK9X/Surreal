@@ -74,10 +74,34 @@ impl Tone {
     pub fn back(self) -> Color {
         let dark = theme::is_dark();
         rgb(match self {
-            Tone::Plain => if dark { 0x1A1D33 } else { 0xE9EBFD },
-            Tone::Good => if dark { 0x13261D } else { 0xE4F5EC },
-            Tone::Warn => if dark { 0x2A2214 } else { 0xFCF1DC },
-            Tone::Bad => if dark { 0x2B1719 } else { 0xFBE6E6 },
+            Tone::Plain => {
+                if dark {
+                    0x1A1D33
+                } else {
+                    0xE9EBFD
+                }
+            }
+            Tone::Good => {
+                if dark {
+                    0x13261D
+                } else {
+                    0xE4F5EC
+                }
+            }
+            Tone::Warn => {
+                if dark {
+                    0x2A2214
+                } else {
+                    0xFCF1DC
+                }
+            }
+            Tone::Bad => {
+                if dark {
+                    0x2B1719
+                } else {
+                    0xFBE6E6
+                }
+            }
         })
     }
 }
@@ -128,7 +152,11 @@ pub fn icon(c: &mut dyn Canvas, i: Icon, cx: f32, cy: f32, size: f32, ink: Color
         Icon::Check => lines(c, &[(3.0, 8.5), (6.5, 12.0), (13.0, 4.5)], false),
         Icon::Dash => lines(c, &[(4.0, 8.0), (12.0, 8.0)], false),
         Icon::Question => {
-            lines(c, &[(5.2, 5.8), (6.0, 3.8), (8.0, 3.0), (10.0, 3.8), (10.6, 5.6), (9.6, 7.4), (8.0, 8.6), (8.0, 10.0)], false);
+            lines(
+                c,
+                &[(5.2, 5.8), (6.0, 3.8), (8.0, 3.0), (10.0, 3.8), (10.6, 5.6), (9.6, 7.4), (8.0, 8.6), (8.0, 10.0)],
+                false,
+            );
             dot(c, 8.0, 13.0, 1.1);
         }
         Icon::Warn => {
@@ -145,16 +173,18 @@ pub fn icon(c: &mut dyn Canvas, i: Icon, cx: f32, cy: f32, size: f32, ink: Color
             let path = appkit::canvas::Path::parse("M 5 3.5 L 13 8 L 5 12.5 Z");
             c.fill_path(&path, appkit::canvas::Place { x: cx - 8.0 * u, y: cy - 8.0 * u, scale: u }, ink);
         }
-        Icon::Folder => {
-            lines(c, &[(2.0, 4.0), (6.5, 4.0), (8.0, 5.5), (14.0, 5.5), (14.0, 12.5), (2.0, 12.5)], true)
-        }
+        Icon::Folder => lines(c, &[(2.0, 4.0), (6.5, 4.0), (8.0, 5.5), (14.0, 5.5), (14.0, 12.5), (2.0, 12.5)], true),
         Icon::Search => {
             ring(c, 7.0, 7.0, 4.2);
             lines(c, &[(10.2, 10.2), (13.5, 13.5)], false);
         }
         Icon::Bolt => lines(c, &[(9.5, 1.5), (3.5, 9.0), (8.0, 9.0), (6.5, 14.5), (12.5, 7.0), (8.0, 7.0)], true),
         Icon::Eye => {
-            lines(c, &[(1.5, 8.0), (4.4, 4.9), (8.0, 3.8), (11.6, 4.9), (14.5, 8.0), (11.6, 11.1), (8.0, 12.2), (4.4, 11.1)], true);
+            lines(
+                c,
+                &[(1.5, 8.0), (4.4, 4.9), (8.0, 3.8), (11.6, 4.9), (14.5, 8.0), (11.6, 11.1), (8.0, 12.2), (4.4, 11.1)],
+                true,
+            );
             ring(c, 8.0, 8.0, 2.0);
         }
         Icon::Spark => lines(
@@ -164,7 +194,16 @@ pub fn icon(c: &mut dyn Canvas, i: Icon, cx: f32, cy: f32, size: f32, ink: Color
         ),
         Icon::Sun => {
             ring(c, 8.0, 8.0, 3.0);
-            for (x, y) in [(0.0, 1.0f32), (0.71, 0.71), (1.0, 0.0), (0.71, -0.71), (0.0, -1.0), (-0.71, -0.71), (-1.0, 0.0), (-0.71, 0.71)] {
+            for (x, y) in [
+                (0.0, 1.0f32),
+                (0.71, 0.71),
+                (1.0, 0.0),
+                (0.71, -0.71),
+                (0.0, -1.0),
+                (-0.71, -0.71),
+                (-1.0, 0.0),
+                (-0.71, 0.71),
+            ] {
                 lines(c, &[(8.0 + x * 5.2, 8.0 + y * 5.2), (8.0 + x * 7.0, 8.0 + y * 7.0)], false);
             }
         }
@@ -179,7 +218,11 @@ pub fn icon(c: &mut dyn Canvas, i: Icon, cx: f32, cy: f32, size: f32, ink: Color
             true,
         ),
         Icon::Restore => {
-            lines(c, &[(2.8, 8.4), (4.4, 4.6), (8.4, 3.2), (12.0, 5.0), (13.2, 8.4), (11.8, 11.8), (8.4, 13.2), (5.4, 12.2)], false);
+            lines(
+                c,
+                &[(2.8, 8.4), (4.4, 4.6), (8.4, 3.2), (12.0, 5.0), (13.2, 8.4), (11.8, 11.8), (8.4, 13.2), (5.4, 12.2)],
+                false,
+            );
             lines(c, &[(0.8, 6.0), (2.8, 8.4), (5.4, 6.8)], false);
         }
         Icon::Tool => {
