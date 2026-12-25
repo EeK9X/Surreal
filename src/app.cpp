@@ -154,11 +154,12 @@ void refresh_derived() {
     invalidate();
 }
 static void find_tools() {
-    Game* g = G();
-    A.scs = scs_folder();
-    A.uuu = g && g->unreal() ? uuu_client() : wstr();
-    A.uuu_dump = g && !uuu_dump_path(*g).empty();
-    invalidate();
+    struct Found { wstr scs, uuu; bool dump; };
+    auto look = [g = G() ? *G() : Game()] { bool any = !g.id.empty(); return Found{ scs_folder(), any && g.unreal() ? uuu_client() : wstr(), any && !uuu_dump_path(g).empty() }; };
+    auto show = [](const Found& f) { A.scs = f.scs; A.uuu = f.uuu; A.uuu_dump = f.dump; invalidate(); };
+    if (!A.hwnd) { show(look()); return; }
+    static int latest = 0;   // only the newest look counts
+    std::thread([look, show, mine = ++latest] { Found f = look(); post_ui([show, f, mine] { if (mine == latest) show(f); }); }).detach();
 }
 static void learn_caps(Game& g) {
     Caps c = load_caps(g);
@@ -167,7 +168,16 @@ static void learn_caps(Game& g) {
     if (live || log) save_caps(g, c);
     A.caps = load_caps(g);
 }
+void save_sel() { if (G()) save_selection(*G(), A.s); refresh_derived(); }
+// Typing in Advanced is saved after a short pause, and at once when the box loses the focus, another game is selected or the window closes.
+static void save_typed() {
+    if (!g_typed) return;
+    g_typed = false;
+    KillTimer(A.hwnd, TM_SAVE);
+    save_sel();
+}
 void select_game(int i) {
+    save_typed();
     if (i < 0 || i >= (int)A.games.size()) { A.sel = -1; invalidate(); return; }
     A.sel = i;
     Game& g = A.games[i];
@@ -181,14 +191,6 @@ void select_game(int i) {
     refresh_derived();
     find_tools();
     if (A.live_left) show_toast(g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
-}
-void save_sel() { if (G()) save_selection(*G(), A.s); refresh_derived(); }
-// Typing in Advanced is saved after a short pause, and at once when the box loses the focus or the window closes.
-static void save_typed() {
-    if (!g_typed) return;
-    g_typed = false;
-    KillTimer(A.hwnd, TM_SAVE);
-    save_sel();
 }
 void set_pick(const Tweak& t, int choice) {
     Game* g = G(); if (!g) return;
@@ -241,9 +243,9 @@ static void end_progress() { A.dlg.reset(); A.busy = false; invalidate(); }
 static void finish_apply(bool play_after) {
     Game* g = G(); if (!g) return;
     ApplyResult r = apply_game(*g, A.s, A.caps);
+    if (r.ok) save_applied(*g);
+    refresh_derived();   // also after an error: a backup was made and some files may have changed
     if (!r.ok) { show_dialog(L"Couldn't apply", r.error, { L"OK" }, 0, nullptr); return; }
-    save_applied(*g);
-    refresh_derived();
     wstr msg = r.count ? fmt(L"Applied %d settings. They take effect next time the game starts.", r.count) : r.summary + L".";
     if (r.args) msg = (r.count ? fmt(L"Applied %d settings and %d start-up options.", r.count, r.args) : fmt(L"Set %d start-up options.", r.args))
                       + L" Start-up options work when you start the game with Play here.";
@@ -489,7 +491,7 @@ void toggle_live(bool on) {
 void proof_start() {
     Game* g = G(); if (!g) return;
     wstr e;
-    if (!proof_test(*g, true, e)) { show_toast(e, 2); return; }
+    if (!proof_test(*g, true, e)) { refresh_derived(); show_toast(e, 2); return; }
     remember_game(*g);   // so uninstall can turn the test off even if nothing was applied
     refresh_derived();
     do_play();
@@ -497,7 +499,7 @@ void proof_start() {
 void proof_end(int result) {
     Game* g = G(); if (!g) return;
     wstr e;
-    if (!proof_test(*g, false, e)) { show_toast(e, 2); return; }
+    if (!proof_test(*g, false, e)) { refresh_derived(); show_toast(e, 2); return; }
     wstr gf = game_file(*g, L".ini");
     if (result) { wstr v = result == 1 ? L"yes" : L"no"; ini_write(gf, L"Proof", L"Result", &v); }
     refresh_derived();
@@ -522,6 +524,7 @@ static void forget_applied(const Game& g) {   // after Restore or a backup put b
 bool put_back_backup(const wstr& stamp, wstr& err) {
     bool ok = restore_backup(*G(), stamp, err);
     if (ini_read(game_file(*G(), L".ini"), L"Applied", L"Signature").empty()) forget_applied(*G());   // also when it stopped halfway: Surreal's settings are out
+    else refresh_derived();
     return ok;
 }
 void restore_game_flow() {
@@ -532,7 +535,7 @@ void restore_game_flow() {
             if (b != 1) return;
             Game* g = G();
             ApplyResult r = restore_game(*g, true);
-            if (!r.ok) { show_dialog(L"Couldn't restore", r.error, { L"OK" }, 0, nullptr); return; }
+            if (!r.ok) { refresh_derived(); show_dialog(L"Couldn't restore", r.error, { L"OK" }, 0, nullptr); return; }
             A.s.live = false; A.s.custom.clear(); A.s.profile = P_GAME; A.s.pick.clear();
             save_selection(*g, A.s);
             forget_applied(*g);
@@ -591,7 +594,7 @@ static bool mysetup_switch_now(int target, bool cli = false) {
     if (A.mys.surreal || A.s.profile != P_GAME) stash_surreal(*g);
     Selection back = unstash_surreal(*g);
     ApplyResult r = restore_game(*g, true);   // Surreal's lines and the in-game check out, switched-off lines back on
-    if (!r.ok) { g_my_err = r.error; if (!cli) show_dialog(L"Couldn't switch", r.error, { L"OK" }, 0, nullptr); return false; }
+    if (!r.ok) { g_my_err = r.error; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", r.error, { L"OK" }, 0, nullptr); return false; }
     wstr e;
     if (!mysetup_use(*g, target == 1, e)) { g_my_err = e; if (!cli) show_dialog(L"Couldn't switch", e, { L"OK" }, 0, nullptr); forget_applied(*g); return false; }
     A.s = Selection(); A.s.profile = P_GAME;
@@ -1091,7 +1094,9 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     for (auto f : { L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" }) delete_file(g_app_dir + f);
     for (auto& f : update_leftovers()) if (is_file(f)) delete_file(f);   // the previous version's files after an update
     wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH);
-    wstr cmd = L"cmd.exe /d /c ping 127.0.0.1 -n 4 >nul & del /f /q \"" + wstr(me) + L"\" & rmdir \"" + no_slash(g_app_dir) + L"\"";
+    // The paths go in as variables: written out, a % in a folder's name would be read as one.
+    SetEnvironmentVariableW(L"SURREAL_EXE", me); SetEnvironmentVariableW(L"SURREAL_DIR", no_slash(g_app_dir).c_str());
+    wstr cmd = L"cmd.exe /d /c ping 127.0.0.1 -n 4 >nul & del /f /q \"%SURREAL_EXE%\" & rmdir \"%SURREAL_DIR%\"";
     STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
     si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(0);

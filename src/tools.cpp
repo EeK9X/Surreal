@@ -27,7 +27,7 @@ static bool scs_console(const wstr& cmdline, bool admin, wstr& err) {
 wstr scs_command(const Game& g, const wstr& cli) {
     wstr target, q = L"\"" + cli + L"\"";
     if (g.store == ST_STEAM && !g.steam_appid.empty()) target = L"steam:" + g.steam_appid;
-    else for (wchar_t c : g.name) if (c >= L' ' && c != L'"') target += c;   // the store's files name the game, and it goes inside quotes here
+    else for (wchar_t c : g.name) if (c >= L' ' && c != L'"' && c != L'%') target += c;   // the store's files name the game, and it goes inside quotes here
     wstr cmd = q + L" scan";
     if (g.store == ST_MANUAL || g.store == ST_XBOX) cmd += L" && " + q + L" add \"" + g.exe + L"\" \"" + no_slash(g.install_dir) + L"\"";
     return cmd + L" && " + q + L" compile \"" + target + L"\"";

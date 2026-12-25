@@ -100,6 +100,15 @@ shutil.rmtree(boot + ".surreal-tmp"); shutil.copy(EXE, APP)
 uninstall("delete")
 check(rb(boot) == rb(boot.replace("boot.config", "boot.original")) and not os.path.exists(DATA), "a second uninstall finishes the job")
 
+# a folder whose name reads like a Windows variable: uninstall deletes Surreal there, not somewhere else
+ODD = os.path.join(C, "Apps & %OS% 100%"); shutil.rmtree(ODD, ignore_errors=True); os.makedirs(ODD); shutil.copy(EXE, ODD)
+subprocess.run(["timeout", "90", W, os.path.join(ODD, "Surreal.exe"), "--uninstall-silent", "delete"], cwd=ODD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(60):
+    if not os.path.exists(ODD): break
+    time.sleep(0.25)
+check(not os.path.exists(ODD), "uninstall works from a folder with % and & in its name")
+shutil.rmtree(ODD, ignore_errors=True)
+
 # ---- the in-game check
 eac = os.path.join(C, "Games", "High On Life", "EasyAntiCheat")
 u, proxy = os.path.join(BIN, "ue4ss"), os.path.join(BIN, "dwmapi.dll")

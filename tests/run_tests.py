@@ -386,12 +386,12 @@ check(all(os.path.exists(os.path.join(APP, n + ".png")) for n in ["u0", "u1", "u
 # Xbox app: the game's name comes from an XML file
 XB = os.path.join(C, "XboxGames", "Reach"); shutil.rmtree(os.path.dirname(XB), ignore_errors=True)
 shutil.copytree(os.path.join(G, "High On Life"), os.path.join(XB, "Content"))
-open(os.path.join(XB, "Content", "MicrosoftGame.config"), "w", encoding="utf-8").write('<Game><ShellVisuals DefaultDisplayName="Tom &amp; Mia&apos;s &quot;Reach&quot; \u2122"/></Game>')
+open(os.path.join(XB, "Content", "MicrosoftGame.config"), "w", encoding="utf-8").write('<Game><ShellVisuals DefaultDisplayName="Tom &amp; Mia&apos;s &quot;Reach&quot; %PATH% \u2122"/></Game>')
 lst = {l.split("|")[0]: l.split("|") for l in run("--list").splitlines()}
-check(lst.get("xbox:Reach", ["", ""])[1] == 'Tom & Mia\'s "Reach" \u2122', "an Xbox game's name shows & and quotes as they are")
+check(lst.get("xbox:Reach", ["", ""])[1] == 'Tom & Mia\'s "Reach" %PATH% \u2122', "an Xbox game's name shows & and quotes as they are")
 # and that name can't end the quotes in the command line for SCSKiller
 o = run("--scs-command", "xbox:Reach").strip()
-check(o.endswith(' && "scskiller.exe" compile "Tom & Mia\'s Reach \u2122"'), "a game's name stays inside its quotes in the SCSKiller command")
+check(o.endswith(' && "scskiller.exe" compile "Tom & Mia\'s Reach PATH \u2122"'), "a game's name can't end its quotes or name a variable in the SCSKiller command")
 shutil.rmtree(os.path.dirname(XB))
 # ray tracing at full detail (Unreal 5.4 and later) is experimental: only when picked
 N5 = os.path.join(G, "New55"); shutil.copytree(os.path.join(G, "Hellblade2"), N5)

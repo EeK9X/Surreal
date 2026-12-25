@@ -170,13 +170,14 @@ static void layout(TdDlg *d)
     HMONITOR mon;
     POINT pt;
     float scale;
-    int h, room;
+    int h, room, wide;
     if (d->hwnd) mon = MonitorFromWindow(d->hwnd, MONITOR_DEFAULTTONEAREST);
     else if (d->owner) mon = MonitorFromWindow(d->owner, MONITOR_DEFAULTTONEAREST);
     else { GetCursorPos(&pt); mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST); }
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(mon, &mi);
     room = (mi.rcWork.bottom - mi.rcWork.top) * 85 / 100;
+    wide = (mi.rcWork.right - mi.rcWork.left) * 95 / 100;
     /* Long text gets a wider dialog so it stays on the screen; if that isn't enough, smaller text. */
     for (scale = g_text_scale;; scale *= 0.9f) {
         float width = 440.0f;
@@ -187,9 +188,9 @@ static void layout(TdDlg *d)
         d->f_bold = make_font(d, 9.0f, FW_SEMIBOLD);
         for (;; width += 160.0f) {
             h = layout_at(d, dc, width);
-            if (h <= room || width >= 900.0f || d->w * 100 / 85 >= mi.rcWork.right - mi.rcWork.left) break;
+            if (h <= room || width >= 900.0f || px(d, width + 160.0f) > wide) break;
         }
-        if (h <= room || scale < 0.7f) break;
+        if ((h <= room && d->w <= wide) || scale < 0.7f) break;
     }
     d->h = h;
     ReleaseDC(NULL, dc);

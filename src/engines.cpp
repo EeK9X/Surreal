@@ -52,10 +52,11 @@ static wstr largest_exe(const wstr& dir) {
 static str read_part(const wstr& p, size_t n, bool from_end = false) {
     HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return str();
-    LARGE_INTEGER at; at.QuadPart = std::max(0LL, (long long)file_size(p) - (long long)n);
-    if (from_end) SetFilePointerEx(h, at, nullptr, FILE_BEGIN);
+    LARGE_INTEGER size = {}, at = {}; GetFileSizeEx(h, &size);
+    n = (size_t)std::min(size.QuadPart, (long long)n);
+    if (from_end) { at.QuadPart = size.QuadPart - (long long)n; SetFilePointerEx(h, at, nullptr, FILE_BEGIN); }
     str b(n, '\0'); DWORD got = 0;
-    if (!ReadFile(h, &b[0], (DWORD)n, &got, nullptr)) got = 0;
+    if (n && !ReadFile(h, &b[0], (DWORD)n, &got, nullptr)) got = 0;
     CloseHandle(h);
     b.resize(got);
     return b;
