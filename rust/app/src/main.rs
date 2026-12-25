@@ -7,6 +7,8 @@ mod engines;
 mod games;
 mod live;
 mod measure;
+mod mysetup;
+mod report;
 mod tools;
 mod types;
 
