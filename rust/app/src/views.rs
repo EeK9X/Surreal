@@ -297,7 +297,7 @@ impl View<'_> {
 
         let list = rect(0.0, 108.0, r.w, r.h - 108.0 - 56.0);
         let mut picked = None;
-        let mut v = View { m, ui: &mut *self.ui, acts: &mut *self.acts, p };
+        let v = View { m, ui: &mut *self.ui, acts: &mut *self.acts, p };
         // The closure needs the ui it is called with, so the view is rebuilt inside.
         let acts = &mut *v.acts;
         v.ui.scroll(id::SIDEBAR, list, |ui, r| {

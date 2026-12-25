@@ -26,6 +26,8 @@ fn main() {
     let Some(started) = appkit::portable::start(&app::INFO, app::hooks()) else {
         return;
     };
+    #[cfg(debug_assertions)]
+    std::panic::set_hook(Box::new(|i| eprintln!("{i}")));
     let options = appkit::window::Options {
         design: views::DESIGN,
         min_h: 400.0,

@@ -236,8 +236,8 @@ mod tests {
 
     #[test]
     fn a_file_that_is_no_picture_gives_none() {
-        let dir = appkit::fsx::test_dir("art");
-        let f = dir.join("x.jpg");
+        let _data = crate::base::test_data();
+        let f = std::path::PathBuf::from(crate::base::data_dir()).join("x.jpg");
         std::fs::write(&f, b"\xFF\xD8\xFF\xE0 not really").unwrap();
         // SAFETY: balanced by the end of the test's thread.
         _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
