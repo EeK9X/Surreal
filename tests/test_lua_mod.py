@@ -43,7 +43,7 @@ function ExecuteInGameThread(f) f() end
 function LoopAsync(ms, f) loop = f end
 UnrealVersion = { GetMajor=function() return 5 end, GetMinor=function() return 3 end }
 ''')
-lua.execute('dofile(...)', main) if False else lua.globals().dofile(main)
+lua.globals().dofile(main)
 g = lua.globals()
 check(g.notify is not None and g.loop is not None, "mod registers its hooks")
 g.notify(None)

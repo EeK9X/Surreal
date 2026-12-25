@@ -1,6 +1,5 @@
 /* Themed message and question dialogs (see tdialog.h). */
 #include <windows.h>
-#include <commctrl.h>
 #include "tdialog.h"
 
 #include <string.h>
@@ -79,7 +78,7 @@ static int px(const TdDlg *d, float dip) { return (int)(dip * d->g + 0.5f); }
 
 static HFONT make_font(const TdDlg *d, float pt, int weight)
 {
-    int h = -(int)(pt * (float)d->dpi * g_text_scale / 72.0f + 0.5f);
+    int h = -(int)(pt * 96.0f / 72.0f * d->g + 0.5f);
     return CreateFontW(h, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                        CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 }
@@ -170,24 +169,28 @@ static void layout(TdDlg *d)
     MONITORINFO mi;
     HMONITOR mon;
     POINT pt;
-    float width = 440.0f;
-    int h, room;
-    free_fonts(d);
-    d->g = (float)d->dpi / 96.0f * g_text_scale;
-    d->f_text = make_font(d, 9.0f, FW_NORMAL);
-    d->f_head = make_font(d, 12.0f, FW_SEMIBOLD);
-    d->f_bold = make_font(d, 9.0f, FW_SEMIBOLD);
+    float scale;
+    int h, room, wide;
     if (d->hwnd) mon = MonitorFromWindow(d->hwnd, MONITOR_DEFAULTTONEAREST);
     else if (d->owner) mon = MonitorFromWindow(d->owner, MONITOR_DEFAULTTONEAREST);
     else { GetCursorPos(&pt); mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST); }
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(mon, &mi);
     room = (mi.rcWork.bottom - mi.rcWork.top) * 85 / 100;
-    /* Long text gets a wider dialog so it stays on the screen. */
-    for (;;) {
-        h = layout_at(d, dc, width);
-        if (h <= room || width >= 900.0f || d->w * 100 / 85 >= mi.rcWork.right - mi.rcWork.left) break;
-        width += 160.0f;
+    wide = (mi.rcWork.right - mi.rcWork.left) * 95 / 100;
+    /* Long text gets a wider dialog so it stays on the screen; if that isn't enough, smaller text. */
+    for (scale = g_text_scale;; scale *= 0.9f) {
+        float width = 440.0f;
+        free_fonts(d);
+        d->g = (float)d->dpi / 96.0f * scale;
+        d->f_text = make_font(d, 9.0f, FW_NORMAL);
+        d->f_head = make_font(d, 12.0f, FW_SEMIBOLD);
+        d->f_bold = make_font(d, 9.0f, FW_SEMIBOLD);
+        for (;; width += 160.0f) {
+            h = layout_at(d, dc, width);
+            if (h <= room || width >= 900.0f || px(d, width + 160.0f) > wide) break;
+        }
+        if ((h <= room && d->w <= wide) || scale < 0.7f) break;
     }
     d->h = h;
     ReleaseDC(NULL, dc);
@@ -211,6 +214,18 @@ static void draw_text(HDC dc, HFONT f, COLORREF c, const wchar_t *s, RECT r, UIN
     SetTextColor(dc, c);
     DrawTextW(dc, s, -1, &r, flags | DT_NOPREFIX);
     SelectObject(dc, old);
+}
+
+static void focus_ring(const TdDlg *d, HDC dc, RECT f, float radius)
+{
+    HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    HPEN pen = CreatePen(PS_SOLID, px(d, 2) < 2 ? 2 : px(d, 2), d->p.accent);
+    HGDIOBJ op = SelectObject(dc, pen);
+    InflateRect(&f, px(d, 3), px(d, 3));
+    RoundRect(dc, f.left, f.top, f.right, f.bottom, px(d, radius), px(d, radius));
+    SelectObject(dc, op);
+    SelectObject(dc, ob);
+    DeleteObject(pen);
 }
 
 static void paint(TdDlg *d, HDC out)
@@ -249,17 +264,7 @@ static void paint(TdDlg *d, HDC out)
             fill_round(dc, &t->rc, px(d, 6), fill, line, px(d, 1) < 1 ? 1 : px(d, 1));
             draw_text(dc, d->f_text, ink, t->label, t->rc, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         }
-        if (focus) {
-            RECT f = t->rc;
-            HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-            HPEN pen = CreatePen(PS_SOLID, px(d, 2) < 2 ? 2 : px(d, 2), p->accent);
-            HGDIOBJ op = SelectObject(dc, pen);
-            InflateRect(&f, px(d, 3), px(d, 3));
-            RoundRect(dc, f.left, f.top, f.right, f.bottom, px(d, 10), px(d, 10));
-            SelectObject(dc, op);
-            SelectObject(dc, ob);
-            DeleteObject(pen);
-        }
+        if (focus) focus_ring(d, dc, t->rc, 10);
     }
     if (d->has_check) {
         int bs = px(d, 18), top = d->r_check.top + px(d, 1);
@@ -278,17 +283,7 @@ static void paint(TdDlg *d, HDC out)
             DeleteObject(pen);
         }
         draw_text(dc, d->f_text, p->text, d->check_text, tr, DT_WORDBREAK);
-        if (d->focus == d->n) {
-            RECT f = box;
-            HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-            HPEN pen = CreatePen(PS_SOLID, px(d, 2) < 2 ? 2 : px(d, 2), p->accent);
-            HGDIOBJ op = SelectObject(dc, pen);
-            InflateRect(&f, px(d, 3), px(d, 3));
-            RoundRect(dc, f.left, f.top, f.right, f.bottom, px(d, 8), px(d, 8));
-            SelectObject(dc, op);
-            SelectObject(dc, ob);
-            DeleteObject(pen);
-        }
+        if (d->focus == d->n) focus_ring(d, dc, box, 8);
     }
     BitBlt(out, 0, 0, d->w, d->h, dc, 0, 0, SRCCOPY);
     SelectObject(dc, obm);

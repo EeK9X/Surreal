@@ -100,6 +100,15 @@ shutil.rmtree(boot + ".surreal-tmp"); shutil.copy(EXE, APP)
 uninstall("delete")
 check(rb(boot) == rb(boot.replace("boot.config", "boot.original")) and not os.path.exists(DATA), "a second uninstall finishes the job")
 
+# a folder whose name reads like a Windows variable: uninstall deletes Surreal there, not somewhere else
+ODD = os.path.join(C, "Apps & %OS% 100%"); shutil.rmtree(ODD, ignore_errors=True); os.makedirs(ODD); shutil.copy(EXE, ODD)
+subprocess.run(["timeout", "90", W, os.path.join(ODD, "Surreal.exe"), "--uninstall-silent", "delete"], cwd=ODD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(60):
+    if not os.path.exists(ODD): break
+    time.sleep(0.25)
+check(not os.path.exists(ODD), "uninstall works from a folder with % and & in its name")
+shutil.rmtree(ODD, ignore_errors=True)
+
 # ---- the in-game check
 eac = os.path.join(C, "Games", "High On Life", "EasyAntiCheat")
 u, proxy = os.path.join(BIN, "ue4ss"), os.path.join(BIN, "dwmapi.dll")
@@ -120,6 +129,10 @@ run("--apply", HOL, "--profile", "2", "--live", "0")
 check(tree(u) == ["Mods/TheirMod/Scripts/main.lua", "Mods/mods.txt"] and not os.path.exists(proxy), "turning the check off keeps the user's own mods and takes out the rest")
 run("--apply", HOL, "--profile", "2", "--live", "1")
 check(b"TheirMod : 1" in rb(mt) and b"SurrealLive : 1" in rb(mt), "turning it on again keeps their mod switched on")
+put(os.path.join(u, "Mods", "SurrealLive", "list.txt.surreal-tmp", "x"))   # a folder where the new list is written first
+o = run("--apply", HOL, "--profile", "2", "--live", "1", "--custom", "[wrong")
+check("Couldn't write" in o and "Some Advanced lines were skipped" in o and "a [ without" in o, "Apply reports both the in-game check's problem and the skipped lines")
+run("--entries", HOL, "--custom", " ")
 shutil.rmtree(u); os.remove(proxy)
 # a copy that fails halfway leaves nothing behind
 put(os.path.join(u, "UE4SS-settings.ini", "x"))   # a folder in the way of a file

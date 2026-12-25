@@ -1,5 +1,4 @@
 // Surreal: Direct2D/DirectWrite drawing toolkit and theme.
-#include "tdialog.h"
 #include "ui.h"
 #include <algorithm>
 
@@ -14,7 +13,6 @@ Col mix(Col a, Col b, float t) { return D2D1::ColorF(a.r + (b.r - a.r) * t, a.g 
 Col alpha(Col c, float a) { c.a = a; return c; }
 
 void set_theme(bool dark) {
-    td_set_style(dark, 1.0f);
     T.dark = dark;
     if (dark) {
         T.bg = rgb(0x0D0F13); T.side = rgb(0x111419); T.surf = rgb(0x161A20); T.surf2 = rgb(0x1C2129); T.hover = rgb(0x222833); T.pressed = rgb(0x1A1F27);
@@ -52,8 +50,6 @@ static bool family_exists(const wchar_t* name) {
     return e;
 }
 static wstr pick(std::initializer_list<const wchar_t*> names) {
-    wstr o = env(L"SURREAL_FONT");
-    if (!o.empty()) return o;
     for (auto n : names) if (family_exists(n)) return n;
     return L"Segoe UI";
 }
@@ -65,13 +61,12 @@ void fonts_create(float zoom) {
     wstr disp = pick({ L"Segoe UI Variable Display", L"Segoe UI", L"Inter Display", L"Inter" });
     wstr small = pick({ L"Segoe UI Variable Small", L"Segoe UI", L"Inter" });
     wstr mono = pick({ L"Cascadia Mono", L"Consolas", L"JetBrains Mono", L"DejaVu Sans Mono" });
-    if (!env(L"SURREAL_MONO").empty()) mono = env(L"SURREAL_MONO");
     struct D { FontId id; const wstr* fam; float size; DWRITE_FONT_WEIGHT w; };
     D ds[] = {
         { F_TITLE, &disp, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_H2, &disp, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_BIG, &disp, 32, DWRITE_FONT_WEIGHT_SEMI_BOLD },
         { F_H3, &text, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_BODY, &text, 14, DWRITE_FONT_WEIGHT_NORMAL }, { F_BODY_B, &text, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD },
         { F_SMALL, &small, 12, DWRITE_FONT_WEIGHT_NORMAL }, { F_SMALL_B, &small, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_CAPS, &small, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD },
-        { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_BRAND, &disp, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL_R, &text, 13, DWRITE_FONT_WEIGHT_NORMAL },
+        { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_BRAND, &disp, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD },
     };
     for (auto& d : ds) {
         if (d.size < floor_dip) d.size = floor_dip;
@@ -93,30 +88,36 @@ int Ui::top_hit(float x, float y) const {
     for (size_t i = last_hits.size(); i-- > 0;) if (last_hits[i].layer >= overlay_layer && last_hits[i].r.has(x, y)) return last_hits[i].id;
     return 0;
 }
-bool Ui::enabled_for(int) const { return true; }
+int Ui::tip_at(float x, float y) const {
+    for (size_t i = last_tips.size(); i-- > 0;) if (last_tips[i].has(x, y)) return (int)i;
+    return -1;
+}
+bool Ui::to_view(R& r) const {
+    r.x += tx; r.y += ty;
+    if (clips.empty()) return true;
+    const R& c = clips.back();
+    float x1 = std::max(r.x, c.x), y1 = std::max(r.y, c.y), x2 = std::min(r.r(), c.r()), y2 = std::min(r.b(), c.b());
+    r = R(x1, y1, x2 - x1, y2 - y1);
+    return x2 > x1 && y2 > y1;
+}
 void Ui::begin() {
     hot = top_hit(mx, my);
     cursor_hand = 0;
     for (auto& h : last_hits) if (h.id == hot && h.layer >= overlay_layer) { cursor_hand = h.hand; break; }
-    hits.clear();
+    hits.clear(); tips.clear();
     tx = ty = 0;
     clips.clear();
     layer = 0;
     rt->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 void Ui::end() {
-    last_hits = hits;
+    last_hits = hits; last_tips = tips;
     clicked = 0;
     wheel = 0;
 }
 bool Ui::hit(int id, const R& r0, bool hand) {
-    R r(r0.x + tx, r0.y + ty, r0.w, r0.h);
-    if (!clips.empty()) {
-        const R& c = clips.back();
-        float x1 = std::max(r.x, c.x), y1 = std::max(r.y, c.y), x2 = std::min(r.r(), c.r()), y2 = std::min(r.b(), c.b());
-        if (x2 <= x1 || y2 <= y1) return false;
-        r = R(x1, y1, x2 - x1, y2 - y1);
-    }
+    R r = r0;
+    if (!to_view(r)) return false;
     hits.push_back({ r, id, layer, hand });
     return hot == id;
 }
@@ -187,16 +188,15 @@ static IDWriteTextLayout* layout(const wstr& s, FontId f, float w, float h, bool
     else { DWRITE_TRIMMING t = { DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 }; l->SetTrimming(&t, g_ellipsis[f]); }
     return l;
 }
-float Ui::text(const R& r, const wstr& s, FontId f, Col c, Align a, bool wrap, bool vcenter) {
+float Ui::text(const R& r, const wstr& s, FontId f, Col c, Align a, bool wrap) {
     if (s.empty()) return 0;
     IDWriteTextLayout* l = layout(s, f, r.w, wrap ? 10000.f : r.h, wrap);
     if (!l) return 0;
     l->SetTextAlignment(a == A_CENTER ? DWRITE_TEXT_ALIGNMENT_CENTER : a == A_RIGHT ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
     DWRITE_TEXT_METRICS m = {};
     l->GetMetrics(&m);
-    float y = r.y;
-    if (!wrap && vcenter) { l->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
-    rt->DrawTextLayout(D2D1::Point2F(r.x, y), l, brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (!wrap) l->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    rt->DrawTextLayout(D2D1::Point2F(r.x, r.y), l, brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     l->Release();
     return m.height;
 }
@@ -284,8 +284,6 @@ void Ui::icon(Icon i, float cx, float cy, float sz, Col c, float w) {
     case I_FOLDER: p.move(X(2), Y(4)); p.to(X(6.5f), Y(4)); p.to(X(8), Y(5.5f)); p.to(X(14), Y(5.5f)); p.to(X(14), Y(12.5f)); p.to(X(2), Y(12.5f)); p.close(); break;
     case I_SEARCH: ring(X(7), Y(7), 4.2f * u, c, w); line(X(10.2f), Y(10.2f), X(13.5f), Y(13.5f), c, w); return;
     case I_CHEVRON_R: p.move(X(6), Y(3.5f)); p.to(X(10.5f), Y(8)); p.to(X(6), Y(12.5f)); break;
-    case I_CHEVRON_D: p.move(X(3.5f), Y(6)); p.to(X(8), Y(10.5f)); p.to(X(12.5f), Y(6)); break;
-    case I_ARROW_R: p.move(X(3), Y(8)); p.to(X(13), Y(8)); p.move(X(9), Y(4)); p.to(X(13), Y(8)); p.to(X(9), Y(12)); break;
     case I_BOLT: p.move(X(9.5f), Y(1.5f)); p.to(X(3.5f), Y(9)); p.to(X(8), Y(9)); p.to(X(6.5f), Y(14.5f)); p.to(X(12.5f), Y(7)); p.to(X(8), Y(7)); p.close(); break;
     case I_EYE:
         p.move(X(1.5f), Y(8)); p.arc(X(14.5f), Y(8), 9.5f * u); p.arc(X(1.5f), Y(8), 9.5f * u); p.draw(c, w);
@@ -303,9 +301,6 @@ void Ui::icon(Icon i, float cx, float cy, float sz, Col c, float w) {
     case I_COPY: stroke(R(X(5), Y(5), 9 * u, 9 * u), c, 2 * u, w); p.move(X(3), Y(10.5f)); p.to(X(2), Y(10.5f)); p.to(X(2), Y(2)); p.to(X(10.5f), Y(2)); p.to(X(10.5f), Y(3)); break;
     case I_TOOL: p.move(X(3), Y(13)); p.to(X(8.5f), Y(7.5f)); p.draw(c, w * 1.6f); ring(X(10.5f), Y(5.5f), 3 * u, c, w); return;
     case I_LOCK: stroke(R(X(3), Y(7), 10 * u, 7.5f * u), c, 2 * u, w); p.move(X(5.2f), Y(7)); p.to(X(5.2f), Y(5)); p.arc(X(10.8f), Y(5), 2.8f * u); p.to(X(10.8f), Y(7)); break;
-    case I_CODE: p.move(X(5.5f), Y(4)); p.to(X(1.5f), Y(8)); p.to(X(5.5f), Y(12)); p.move(X(10.5f), Y(4)); p.to(X(14.5f), Y(8)); p.to(X(10.5f), Y(12)); break;
-    case I_FLASK: p.move(X(6), Y(1.5f)); p.to(X(6), Y(6)); p.to(X(2), Y(13)); p.to(X(14), Y(13)); p.to(X(10), Y(6)); p.to(X(10), Y(1.5f)); p.move(X(4.6f), Y(1.5f)); p.to(X(11.4f), Y(1.5f)); break;
-    case I_DOT: circle(cx, cy, 3.2f * u, c); return;
     }
     p.draw(c, w);
 }
@@ -332,7 +327,7 @@ static ID2D1Bitmap* get_bitmap(const wstr& path) {
     return bmp;
 }
 bool Ui::has_bitmap(const wstr& path) { return !path.empty() && get_bitmap(path) != nullptr; }
-void Ui::bitmap_cover(const wstr& path, const R& r, float opacity, float rad, float focus_y) {
+void Ui::bitmap_cover(const wstr& path, const R& r, float rad, float focus_y) {
     ID2D1Bitmap* b = get_bitmap(path);
     if (!b) return;
     D2D1_SIZE_F s = b->GetSize();
@@ -340,7 +335,7 @@ void Ui::bitmap_cover(const wstr& path, const R& r, float opacity, float rad, fl
     float dw = s.width * k, dh = s.height * k;
     float ox = r.x + (r.w - dw) / 2, oy = r.y + (r.h - dh) * focus_y;
     ID2D1BitmapBrush* bb = nullptr;
-    rt->CreateBitmapBrush(b, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(opacity), &bb);
+    rt->CreateBitmapBrush(b, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(1.f), &bb);
     if (!bb) return;
     bb->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(ox, oy));
     if (rad > 0) rt->FillRoundedRectangle(D2D1::RoundedRect(r.d2d(), rad, rad), bb); else rt->FillRectangle(r.d2d(), bb);

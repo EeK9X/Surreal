@@ -1,8 +1,8 @@
-The settings backup now gets its own Surreal Settings folder inside the one you pick, and Surreal only ever deletes its own files there. If you picked a folder with other files in it, update before you uninstall Surreal.
-Starting fresh no longer writes over an earlier settings backup.
-If a game update adds anti-cheat, Surreal takes its in-game check out when you next press Apply or Play.
-A game's settings folder that you picked yourself is remembered after a restart.
-Restore makes a backup first for Unity and Frostbite games too, and putting a backup back no longer leaves Surreal's lines behind.
-My setup returns your files with their own line ends and blank lines.
-Turning off the in-game check keeps mods you added to its UE4SS.
-If a game's files can't be put back during uninstall, Surreal keeps the originals and says so.
+Changing a setting saves faster, and scrolling is lighter with the in-game check on.
+Max quality leaves "Ray tracing at full detail" off now, because it's experimental: turn it on under Lighting if you want it. A game that already has it keeps it until you press Apply.
+Choosing Game's own asks before it clears your Advanced lines.
+Tooltips show for the right row in scrolled pages, and the Advanced box no longer goes blank when it's partly scrolled away.
+Pop-up dialogs such as Uninstall follow the Text size setting.
+A new theme or text size goes into your settings backup right away.
+Xbox app games with an & in their name show it correctly.
+After you cancel a download, Check for updates works again without a restart.

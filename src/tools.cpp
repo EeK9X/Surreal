@@ -1,7 +1,6 @@
 // Surreal: SCSKiller (shader pre-compiling, GPL, separate app driven through its CLI) and
 // Universal Unreal Engine Unlocker (UUU, paid and closed: Surreal finds it, hands it the commands and reads its dump).
 #include "surreal.h"
-#include <knownfolders.h>
 
 // ---------------------------------------------------------------- SCSKiller
 wstr scs_folder() {
@@ -20,16 +19,20 @@ wstr scs_cli() { wstr d = scs_folder(); return d.empty() || !is_file(d + L"cli\\
 static bool scs_console(const wstr& cmdline, bool admin, wstr& err) {
     wstr d = scs_folder();
     wstr cmd = L"/k \"title SCSKiller & " + cmdline + L"\"";
-    bool ok = admin ? run_elevated(L"cmd.exe", cmd, d, false) : open_shell(L"cmd.exe", cmd);
+    bool ok = admin ? run_elevated(L"cmd.exe", cmd, d) : open_shell(L"cmd.exe", cmd);
     if (!ok) err = L"Couldn't open SCSKiller.";
     return ok;
 }
-static wstr scs_target(const Game& g) {
-    if (g.store == ST_STEAM && !g.steam_appid.empty()) return L"steam:" + g.steam_appid;
-    return g.name;
+// What the command window runs: a scan first, so a new install or a game update is known. Games SCSKiller can't find by itself are added.
+wstr scs_command(const Game& g, const wstr& cli) {
+    wstr target, q = L"\"" + cli + L"\"";
+    if (g.store == ST_STEAM && !g.steam_appid.empty()) target = L"steam:" + g.steam_appid;
+    else for (wchar_t c : g.name) if (c >= L' ' && c != L'"' && c != L'%') target += c;   // the store's files name the game, and it goes inside quotes here
+    wstr cmd = q + L" scan";
+    if (g.store == ST_MANUAL || g.store == ST_XBOX) cmd += L" && " + q + L" add \"" + g.exe + L"\" \"" + no_slash(g.install_dir) + L"\"";
+    return cmd + L" && " + q + L" compile \"" + target + L"\"";
 }
-bool scs_compile(const Game& g, const std::function<void(const wstr&)>& line, wstr& err) {
-    (void)line;
+bool scs_compile(const Game& g, wstr& err) {
     wstr cli = scs_cli();
     if (cli.empty()) {
         wstr d = scs_folder();
@@ -37,22 +40,12 @@ bool scs_compile(const Game& g, const std::function<void(const wstr&)>& line, ws
         err = L"SCSKiller isn't installed."; return false;
     }
     if (game_running(g)) { err = L"Close the game first. SCSKiller compiles while the game is closed."; return false; }
-    wstr q = L"\"" + cli + L"\"";
-    // Scan first so a new install or a game update is known; add games SCSKiller can't find by itself.
-    wstr cmd = q + L" scan";
-    if (g.store == ST_MANUAL || g.store == ST_XBOX) cmd += L" && " + q + L" add \"" + g.exe + L"\" \"" + no_slash(g.install_dir) + L"\"";
-    cmd += L" && " + q + L" compile \"" + scs_target(g) + L"\"";
-    return scs_console(cmd, false, err);
+    return scs_console(scs_command(g, cli), false, err);
 }
 bool scs_cache_size(wstr& err) {
     wstr cli = scs_cli();
     if (cli.empty()) { err = L"SCSKiller isn't installed."; return false; }
     return scs_console(L"\"" + cli + L"\" cache set 100", true, err);
-}
-bool scs_install(const std::function<void(const wstr&, double)>& progress, wstr& err) {
-    (void)progress;
-    if (!open_shell(L"https://github.com/BlueHeisenberg/SCSKiller/releases/latest")) { err = L"Couldn't open the browser."; return false; }
-    return true;
 }
 
 // ---------------------------------------------------------------- UUU

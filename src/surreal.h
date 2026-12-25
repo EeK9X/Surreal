@@ -4,7 +4,7 @@
 
 // ---------------------------------------------------------------- games
 enum Store { ST_STEAM, ST_EPIC, ST_GOG, ST_XBOX, ST_MANUAL, ST_EA };
-enum Engine { E_UNREAL, E_UNITY, E_FROSTBITE, E_RE, E_OTHER, E_COUNT };
+enum Engine { E_UNREAL, E_UNITY, E_FROSTBITE, E_RE, E_OTHER };
 enum Tri { T_UNKNOWN = -1, T_NO = 0, T_YES = 1 };
 
 struct Game {
@@ -20,11 +20,10 @@ struct Game {
     bool ver_guessed = true;
     wstr ver_source;         // "build string", "IoStore", "pak", "file version", "guess"
     wstr anticheat;          // name of the anti-cheat found, empty if none
-    bool exe_readable = true;
     wstr config_dir;         // ...\Saved\Config\<Platform>\ (empty: unknown yet)
     bool config_confirmed = false;   // the game itself wrote there (GameUserSettings.ini or Engine.ini present)
     wstr saved_dir;          // ...\Saved\ (with slash)
-    wstr steam_appid, epic_app, epic_ns, epic_item, gog_id;
+    wstr steam_appid, epic_app, epic_ns, epic_item;
     wstr art_hero, art_capsule;      // local library art, may be empty
     // Engines other than Unreal (engines.cpp)
     int engine = E_UNREAL;
@@ -74,7 +73,6 @@ struct Tweak {
     const wchar_t* group;      // section inside the tab
     const wchar_t* title;
     const wchar_t* desc;
-    const wchar_t* tag;        // short caps tag ("RAY TRACING", "UE5", "DX12"), may be null
     int min_ver, max_ver;      // 0 / 9999 = any
     unsigned needs, flags;
     int pre[3];                // choice index for Fixes only, Recommended, Max quality
@@ -97,7 +95,6 @@ struct Caps {
     int hw_lumen = T_UNKNOWN;    // already uses hardware Lumen
     int nanite = T_UNKNOWN;
     int vsm = T_UNKNOWN;
-    int dfields = T_UNKNOWN;     // mesh distance fields built
     int readback = T_UNKNOWN;    // the engine can read CVars back (KismetSystemLibrary getters)
     wstr source;                 // "Live mode, 21 Nov 22:14" or "game log"
     unsigned long long when = 0;
@@ -127,6 +124,8 @@ int detect_profile(const Selection& s, const Game& g, const Caps& c);   // P_CUS
 bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
 int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
 wstr game_file(const Game& g, const wstr& ext);  // Data\Games\<id><ext>
+wstr safe_id(const wstr& id);                    // the id as a file name
+extern const wchar_t* const PROFILE_NAMES[P_CUSTOM + 1];
 void settings_changed();                         // mirrors settings to the optional backup folder (app.cpp)
 
 // ---------------------------------------------------------------- apply engine
@@ -140,7 +139,6 @@ struct Entry {               // one concrete setting
 };
 std::vector<Entry> build_entries(const Game& g, const Selection& s, const Caps& c, wstr* errors = nullptr);
 bool parse_lines(const wstr& lines, const Game& g, const str& tweak, std::vector<Entry>& out, wstr* errors);
-str entries_signature(const Game& g, const Selection& s, const std::vector<Entry>& e);
 
 struct ApplyResult { bool ok = true; wstr summary, error; int count = 0, args = 0; std::vector<wstr> files; };   // args: start-up options (other engines)
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c);
@@ -172,7 +170,7 @@ std::vector<CmpRow> mysetup_compare(const Game& g, const MySetup& m, const Selec
 wstr mysetup_custom_line(const CmpRow& r);                      // the row's own value as an Advanced line
 
 // Verification
-enum VStat { V_CONFIRMED, V_OVERRIDDEN, V_ABSENT, V_STARTUP_MISMATCH, V_NOT_CHECKED, V_ALREADY, V_SET_NO_READBACK };
+enum VStat { V_CONFIRMED, V_OVERRIDDEN, V_ABSENT, V_STARTUP_MISMATCH, V_NOT_CHECKED, V_SET_NO_READBACK };
 struct VRow { wstr name, wanted, got; int stat = V_NOT_CHECKED; str tweak; wstr note; };
 struct Report {
     bool have = false;
@@ -193,11 +191,10 @@ struct LiveState {
     bool installed = false;      // our mod present
     bool ue4ss = false;          // a UE4SS install present in the game
     bool ours = false;           // Surreal installed that UE4SS (and may remove it)
-    wstr ue4ss_version;
     wstr ue4ss_dir;              // the folder with UE4SS.dll (bin_dir\ue4ss\ or bin_dir)
-    wstr log_problem;            // from UE4SS.log: why it didn't start, if it didn't
 };
 LiveState live_state(const Game& g);
+wstr live_problem(const LiveState& s);           // from UE4SS.log: why it didn't start, empty if it did
 // Downloads (or reuses) UE4SS, installs it with Surreal's mod. progress(text, fraction)
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err);
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err);
@@ -232,9 +229,9 @@ wstr run_compare(const std::vector<Run>& runs, int* better = nullptr);     // la
 // ---------------------------------------------------------------- external tools
 wstr scs_folder();                       // SCSKiller install with cli\scskiller.exe, empty if none
 wstr scs_cli();
-bool scs_compile(const Game& g, const std::function<void(const wstr&)>& line, wstr& err);
+wstr scs_command(const Game& g, const wstr& cli);
+bool scs_compile(const Game& g, wstr& err);
 bool scs_cache_size(wstr& err);
-bool scs_install(const std::function<void(const wstr&, double)>& progress, wstr& err);
 wstr uuu_client();                       // UuuClient.exe chosen once, empty if none
 void set_uuu_client(const wstr& p);
 wstr uuu_command_line(const std::vector<Entry>& entries);   // commands chained with '|'
@@ -246,7 +243,7 @@ bool uuu_game_settings(const Game& g, wstr& out_file, int& count, wstr& err);   
 const wchar_t* engine_label(int e);              // sidebar group: "Unity", "Frostbite", "RE Engine", "Other games"
 bool detect_other_engine(Game& g, const wstr& root);   // Unity, Frostbite or RE Engine in this folder
 void other_engine_fill(Game& g);                 // config_dir and friends for a non-Unreal game
-wstr launch_args_for(const Game& g, const Selection& s, const std::vector<Entry>& entries);
+wstr launch_args_for(const Selection& s, const std::vector<Entry>& entries);
 int refresh_rate();                              // main display, Hz (60 if unknown)
 // what Apply writes for non-Unreal engines (boot.config, user.cfg, ishimurapatch.ini) with undo
 ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c);
@@ -259,7 +256,7 @@ bool other_proof_on(const Game& g);
 Report other_report(const Game& g, const std::vector<Entry>& wanted);
 bool other_intact(const Game& g);                // the files still hold what Surreal wrote
 // Unity log
-struct UnityLog { bool have = false; unsigned long long when = 0; wstr path, version, api, jobs, gpu; };
+struct UnityLog { bool have = false; unsigned long long when = 0; wstr version, api, jobs; };
 UnityLog unity_log(const Game& g);
 // Ishimura Patch (Dead Space; a separate mod by lukeman3000 that Surreal can't redistribute)
 struct Ishimura { bool installed = false; wstr asi, ini, loader, log; unsigned long long log_time = 0; int hitches = 0; bool ran = false; };
@@ -272,7 +269,7 @@ wstr re_shader_cache(const Game& g);             // shader.cache2 / shader.cache
 bool re_rebuild_shader_cache(const Game& g, wstr& err);   // moves it into Surreal's backups
 bool scs_supports(const Game& g);                // SCSKiller handles this engine
 wstr make_backup(const Game& g);                 // copies every file Surreal may change into Data\Backups\<id>\<stamp>
-bool ishimura_installed_fast(const Game& g);     // cached, for the catalog
+bool ishimura_installed_cached(const Game& g);   // checked again after 2 s, for the catalog
 
 // ---------------------------------------------------------------- updates (update.cpp): manual check and install from the builds branch
 struct UpdateInfo { wstr version, notes, zip, sha256; };

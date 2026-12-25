@@ -94,10 +94,8 @@ wstr file_version(const wstr& path);                      // "310.2.1.0", empty 
 bool ultrawide_display();
 bool copy_to_clipboard(HWND owner, const wstr& text);
 
-// Runs a program. capture: collects stdout+stderr (UTF-8/OEM) through a pipe; on_line gets each line as it comes.
-int run_process(const wstr& exe, const wstr& args, const wstr& dir, bool hidden, wstr* capture,
-                const std::function<void(const wstr&)>& on_line = nullptr, DWORD timeout_ms = INFINITE);
-bool run_elevated(const wstr& exe, const wstr& args, const wstr& dir, bool wait, DWORD* code = nullptr, int show = SW_SHOWNORMAL);   // false: declined or failed
+bool unpack_zip(const wstr& zip, const wstr& to, wstr& output);   // into an empty folder, with Windows' own tools; output: what they said
+bool run_elevated(const wstr& exe, const wstr& args, const wstr& dir);   // false: declined or failed
 bool open_shell(const wstr& target, const wstr& args = L"");
 DWORD find_process(const wstr& exe_name);                 // first pid with this image name, 0 if none
 
@@ -122,9 +120,7 @@ struct Json {
     std::vector<Json> a;
     std::vector<std::pair<str, Json>> o;
     const Json& operator[](const char* k) const;
-    const Json& operator[](size_t i) const;
     str text(const char* k) const;          // string member or ""
-    bool is_null() const { return type == NUL; }
 };
 bool json_parse(const str& text, Json& out);
 
@@ -135,4 +131,5 @@ void log_line(const wstr& line);
 wstr app_ini();             // Data\Surreal.ini
 wstr ini_read(const wstr& file, const wstr& sec, const wstr& key, const wstr& def = L"");
 bool ini_write(const wstr& file, const wstr& sec, const wstr& key, const wstr* value);   // value null deletes
+bool ini_write_section(const wstr& file, const wstr& sec, const std::vector<std::pair<wstr, wstr>>& kv);   // the whole section in one write
 std::vector<wstr> ini_keys(const wstr& file, const wstr& sec);

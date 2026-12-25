@@ -148,19 +148,6 @@ struct InstallLock {
     ~InstallLock() { if (owned) ReleaseMutex(h); if (h) CloseHandle(h); }
 };
 
-static bool unpack(const wstr& zip, const wstr& to, wstr& err) {
-    wstr tar = known_folder(FOLDERID_System) + L"\\tar.exe";
-    int code = is_file(tar) ? run_process(tar, L"-xf \"" + zip + L"\" -C \"" + no_slash(to) + L"\"", to, true, nullptr, nullptr, 120000) : -1;
-    if (code != 0) {
-        // Older Windows without tar.exe: PowerShell's Expand-Archive, into an emptied folder.
-        delete_tree(no_slash(to)); mkdirs(to);
-        wstr ps = known_folder(FOLDERID_System) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        auto q = [](const wstr& p) { wstr o; for (wchar_t c : p) { o += c; if (c == L'\'' || c == 0x2018 || c == 0x2019 || c == 0x201A || c == 0x201B) o += c; } return o; };
-        code = run_process(ps, L"-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + q(zip) + L"' -DestinationPath '" + q(no_slash(to)) + L"' -Force\"", to, true, nullptr, nullptr, 180000);
-    }
-    if (code != 0) { err = L"The update couldn't be unpacked. Windows' tar.exe and PowerShell both failed."; return false; }
-    return true;
-}
 static void backup_settings() {
     wstr dst = g_data_dir + L"settings.pre-update\\";
     delete_tree(no_slash(dst));
@@ -200,7 +187,7 @@ bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(
     }
     // 3. Unpack and check that it is Surreal of the promised version.
     if (progress) progress(L"Unpacking", 0.86);
-    if (!unpack(zip, fresh, err)) return give_up(err);
+    if (wstr said; !unpack_zip(zip, fresh, said)) return give_up(L"The update couldn't be unpacked. Windows' tar.exe and PowerShell both failed.");
     wstr src = is_file(fresh + L"Surreal.exe") ? fresh : is_file(fresh + L"Surreal\\Surreal.exe") ? fresh + L"Surreal\\" : wstr();
     if (src.empty()) return give_up(L"The update has no Surreal.exe, so it wasn't installed.");
     wstr fv = version_of(src + L"Surreal.exe");
