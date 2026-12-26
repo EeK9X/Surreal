@@ -1,6 +1,6 @@
 # Surreal (Rust preview)
 
-A rebuild of [Surreal](https://github.com/EeK9X/Surreal) in Rust. It's a preview: unfinished, and not what you want if you just need your games fixed. For that, get the [normal Surreal](https://github.com/EeK9X/Surreal/releases/latest).
+A rebuild of [Surreal](https://github.com/EeK9X/Surreal) in Rust. It has only been tested on a simulated Windows so far, not on a real PC, so it's not what you want if you just need your games fixed. For that, get the [normal Surreal](https://github.com/EeK9X/Surreal/releases/latest).
 
 Download the zip above, unzip it into its own folder and run `Surreal-Rust.exe`. Its `README.txt` has the rest.
 

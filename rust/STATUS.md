@@ -18,7 +18,14 @@ Not tried yet: a real PC, real games and stores, the real UE4SS and PresentMon d
 
 Same machine, Wine without a graphics card, nine games in the list. Only good for comparing the two.
 
-NUMBERS
+| | 1.8.6 | Rust preview |
+|---|---|---|
+| Start to window, 100% / 300% (median of 10) | 0.80 / 1.31 s | 0.17 / 0.17 s |
+| Own memory with the window open, 100% / 300% | 174 / 209 MB | 16 / 48 MB |
+| Processor use when idle | 0% | 0% |
+| Program / zip | 1.56 / 0.76 MB | 1.46 / 0.77 MB |
+
+Most of the difference in time and memory is Direct3D, which 1.8.6 draws with and which Wine has to imitate here. On a real PC with a graphics card the gap will be much smaller.
 
 ## Build and test
 
