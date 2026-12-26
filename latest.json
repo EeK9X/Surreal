@@ -1,0 +1,6 @@
+{
+  "version": "1.8.8",
+  "notes": "Switching to My setup or Game's own stops, with a message, when Surreal can't save your current choices first. They used to be lost.\nSurreal tells you when a choice can't be saved, and tries again with the lines you typed.\nSwitching offers to save changes you made to the settings files while Surreal was open.\nStart-up options typed after picking Game's own are kept when you switch.\nThe Restore question says when your Advanced lines are cleared too.",
+  "zip": "Surreal-1.8.8-portable.zip",
+  "sha256": "da7a803aebc07f1a10171979afb734a09ac86610356d12ee3c53ec4f8ecbec33"
+}
