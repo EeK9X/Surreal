@@ -4,7 +4,7 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 
 ## What must be protected
 
-- **Your files.** Surreal changes only the files in the README's "Writes outside its folder" table, makes a backup first, and can put them back. It deletes only what it made.
+- **Your files.** Surreal changes only the files in the README's "Writes outside its folder" table, makes a backup first, and can put them back. If a backup or a write fails, nothing is changed. It deletes only what it made.
 - **Your game accounts.** Nothing is ever loaded into a game that has anti-cheat.
 - **Your settings.** Updates, uninstall and moving the settings backup must not lose them.
 - **Your PC.** Nothing Surreal downloads may run unless it's the exact file it expects.
@@ -14,9 +14,9 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 | Input | What Surreal does with it |
 |---|---|
 | Updates (`latest.json` and the zip on GitHub) | HTTPS only, and the SHA-256 checksum and version inside must match. If anything fails, the old version stays. |
-| UE4SS and PresentMon downloads | Checked against a checksum built into Surreal. PresentMon is checked again before every run, because it runs as administrator. |
+| UE4SS and PresentMon downloads | Checked against a checksum built into Surreal. PresentMon runs as administrator, so it is checked again before every run, can't be swapped while it starts, and has its folder to itself. |
 | Game folders and store files (names, paths, versions) | Read as plain data. Names are cleaned before they go into a command line. |
-| Game settings files | Edited line by line; the rest of the file and its text encoding stay as they are. |
+| Game settings files | Edited line by line; every other byte stays as it is. A file Surreal can't read, or couldn't write back exactly, is left alone. |
 | Advanced lines you type | Checked for form, then written to that game's settings files and nowhere else. |
 | Reports from the in-game check and PresentMon | Read as text and shown, never run. |
 

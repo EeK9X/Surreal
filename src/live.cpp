@@ -3,12 +3,16 @@
 // probes what the game shipped with (ray tracing, Lumen, Nanite) and writes a report Surreal shows under Verify.
 // It is never offered for games with anti-cheat.
 #include "surreal.h"
+#include <algorithm>
 
 static const wchar_t* UE4SS_VER = L"v4.0.0";
 static const wchar_t* UE4SS_URL = L"https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip";
 static const char* UE4SS_SHA = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45";   // of that zip
 static const wchar_t* MOD = L"SurrealLive";
-static const wchar_t* MARK = L"Surreal-installed.txt";
+static const wchar_t* IN_USE = L"Some UE4SS files couldn't be removed. Close the game and try again.";
+static const wchar_t* PROXY = L"dwmapi.dll";                   // loads the rest
+static const wchar_t* MARK = L"ue4ss\\Surreal-installed.txt";   // the files Surreal added, one per line
+static const wchar_t* MIXED = L"Some files were here before. Only the ones listed are Surreal's.";   // a line in it: the ue4ss folder isn't all Surreal's
 
 static const char* LUA = R"LUA(-- Surreal Live mode. Sets Surreal's settings at console priority, reads them back and reports.
 -- Written by Surreal; it replaces this file on every Apply. Remove it from Surreal (Verify > Live mode).
@@ -138,12 +142,11 @@ wstr live_report_path(const Game& g) {
 LiveState live_state(const Game& g) {
     LiveState s;
     if (g.bin_dir.empty()) return s;
-    if (is_file(g.bin_dir + L"ue4ss\\UE4SS.dll")) s.ue4ss_dir = g.bin_dir + L"ue4ss\\";
-    else if (is_file(g.bin_dir + L"UE4SS.dll")) s.ue4ss_dir = g.bin_dir;
-    if (s.ue4ss_dir.empty()) return s;
-    s.ue4ss = true;
-    s.ours = is_file(s.ue4ss_dir + MARK);
-    s.installed = is_file(mod_dir(s) + L"Scripts\\main.lua");
+    s.ours = is_file(g.bin_dir + MARK);
+    s.ue4ss = is_file(g.bin_dir + L"ue4ss\\UE4SS.dll");
+    if (s.ue4ss || s.ours) s.ue4ss_dir = g.bin_dir + L"ue4ss\\";
+    if (!s.ue4ss && is_file(g.bin_dir + L"UE4SS.dll")) { s.ue4ss = true; s.ue4ss_dir = g.bin_dir; }
+    s.installed = s.ue4ss && is_file(mod_dir(s) + L"Scripts\\main.lua");
     return s;
 }
 // Why the helper didn't start, from UE4SS.log. Read again only when the log changed. For the window's thread.
@@ -227,10 +230,18 @@ static bool ensure_ue4ss(wstr& extracted, const std::function<void(const wstr&, 
     write_file(done, UE4SS_SHA);
     return true;
 }
-// The files under src (relative to it) that skip doesn't leave out.
-static void list_tree(const wstr& src, const wstr& rel, const std::function<bool(const wstr&)>& skip, std::vector<wstr>& out) {
-    for (auto& d : list_dir(src + rel, L"*", true, false)) if (!skip(rel + d + L"\\")) list_tree(src, rel + d + L"\\", skip, out);
-    for (auto& f : list_dir(src + rel, L"*")) if (!skip(rel + f)) out.push_back(rel + f);
+// The files of a UE4SS package Surreal puts into a game: without the mods it doesn't need. Nothing else is ever copied or deleted.
+static bool needed(const wstr& rel) {
+    wstr r = lower(rel);
+    if (r == PROXY) return true;
+    if (!starts_with_i(r, L"ue4ss\\") || r.find(L"..") != wstr::npos || r.find_first_of(L":/") != wstr::npos) return false;
+    if (!starts_with_i(r, L"ue4ss\\mods\\")) return true;
+    wstr m = r.substr(11);
+    return m == L"mods.txt" || m == L"mods.json" || starts_with_i(m, L"shared\\") || starts_with_i(m, L"consoleenablermod\\");
+}
+static void list_tree(const wstr& src, const wstr& rel, std::vector<wstr>& out) {   // the needed files under src, relative to it
+    for (auto& d : list_dir(src + rel, L"*", true, false)) list_tree(src, rel + d + L"\\", out);
+    for (auto& f : list_dir(src + rel, L"*")) if (needed(rel + f)) out.push_back(rel + f);
 }
 static void set_ini_value(wstr& text, const wstr& key, const wstr& value) {
     auto lines = split(text, L'\n');
@@ -242,30 +253,42 @@ static void set_ini_value(wstr& text, const wstr& key, const wstr& value) {
     text.clear();
     for (size_t i = 0; i < lines.size(); ++i) { text += lines[i]; if (i + 1 < lines.size()) text += L'\n'; }
 }
-static void write_mods_txt(const LiveState& s, bool console, bool include = true) {
-    wstr p = s.ue4ss_dir + L"Mods\\mods.txt";
-    str raw; read_file(p, raw);
-    int enc = ENC_UTF8;
-    wstr t = decode_text(raw, &enc);
-    std::vector<wstr> keep;
-    for (auto& l : split(replace_all(t, L"\r", L""), L'\n')) {
-        wstr n = trim(l.substr(0, l.find(L':')));
-        if (ieq(n, MOD)) continue;
-        if (s.ours && ieq(n, L"ConsoleEnablerMod")) continue;
-        // Surreal's own UE4SS copy carries only the mods it needs: drop lines for mods that aren't there.
-        if (s.ours && !n.empty() && n[0] != L';' && !is_dir(s.ue4ss_dir + L"Mods\\" + n)) continue;
-        keep.push_back(l);
+// What Surreal put into this game. Only names it can have written: the list is in the game's folder, where others can change it.
+static const wchar_t* MODS = L"ue4ss\\Mods\\mods.txt";
+struct Added {
+    std::vector<wstr> files; bool whole = false;
+    bool has(const wchar_t* f) const { for (auto& x : files) if (ieq(x, f)) return true; return false; }
+    bool own_mods() const { return whole || has(MODS); }   // the list of mods came with Surreal's copy
+};
+static Added added(const Game& g) {
+    Added a; str raw;
+    if (!read_file(g.bin_dir + MARK, raw)) return a;
+    a.whole = true;
+    for (auto& l : split_lines(raw)) {
+        if (widen(l) == MIXED) a.whole = false;
+        else if (needed(widen(l))) a.files.push_back(widen(l));
     }
-    while (!keep.empty() && trim(keep.back()).empty()) keep.pop_back();
-    // Before the built-in Keybinds line, which UE4SS wants last.
-    size_t at = keep.size();
-    for (size_t i = 0; i < keep.size(); ++i) if (starts_with_i(trim(keep[i]), L"Keybinds") || starts_with_i(trim(keep[i]), L"; Built-in keybinds")) { at = i; break; }
-    std::vector<wstr> add;
-    if (include) add.push_back(wstr(MOD) + L" : 1");
-    if (include && s.ours) add.push_back(wstr(L"ConsoleEnablerMod : ") + (console ? L"1" : L"0"));
-    keep.insert(keep.begin() + at, add.begin(), add.end());
-    wstr o; for (auto& l : keep) o += l + L"\r\n";
-    write_file(p, encode_text(o, enc));
+    return a;
+}
+// Switches Surreal's mod on in UE4SS's list of mods, or takes it out. own: the list came with Surreal's copy. Other lines stay as they are.
+static bool write_mods_txt(const wstr& dir, bool own, bool include, bool console = false) {
+    TextFile t; wstr e;
+    if (!t.load(dir + L"Mods\\mods.txt", e)) return false;
+    str before = t.bytes();
+    for (size_t i = t.lines.size(); i-- > 0; ) {
+        wstr n = trim(t.lines[i].substr(0, t.lines[i].find(L':')));
+        // Surreal's own UE4SS copy carries only the mods it needs: lines for mods that aren't there go.
+        if (ieq(n, MOD) || (own && (ieq(n, L"ConsoleEnablerMod") || (!n.empty() && n[0] != L';' && !is_dir(dir + L"Mods\\" + n))))) t.lines.erase(t.lines.begin() + i);
+    }
+    if (include) {
+        // Before the built-in Keybinds line, which UE4SS wants last.
+        size_t at = t.lines.size();
+        for (size_t i = 0; i < t.lines.size() && at == t.lines.size(); ++i) if (starts_with_i(trim(t.lines[i]), L"Keybinds") || starts_with_i(trim(t.lines[i]), L"; Built-in keybinds")) at = i;
+        std::vector<wstr> add = { wstr(MOD) + L" : 1" };
+        if (own) add.push_back(wstr(L"ConsoleEnablerMod : ") + (console ? L"1" : L"0"));
+        t.insert(at, add);
+    } else if (t.blank()) return delete_file(t.path);
+    return t.bytes() == before || write_file(t.path, t.bytes());
 }
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err) {
     LiveState st = live_state(g);
@@ -278,86 +301,80 @@ bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>
         o += narrow((e.cvar && !e.startup ? L"S\t" : L"V\t") + e.key + L"\t" + e.value) + "\n";
     }
     if (!write_file(mod_dir(st) + L"list.txt", o)) { err = L"Couldn't write Live mode's list in the game folder."; return false; }
-    write_mods_txt(st, s.console);
+    if (!write_mods_txt(st.ue4ss_dir, st.ours && added(g).own_mods(), true, s.console)) { err = L"Couldn't switch Surreal's mod on in the game folder's mods.txt."; return false; }
     return true;
 }
-// Takes out the UE4SS copy Surreal added (dir: where its files are). Mods the user put in it stay, with the list that turns them on.
-// False when a file is in use: then UE4SS.dll and the list of files stay, so the next try still knows the copy is Surreal's.
-static bool remove_ours(const Game& g, const wstr& dir) {
-    str mark; read_file(dir + MARK, mark);
-    std::vector<wstr> listed;
-    std::set<wstr> own_mods = { lower(MOD), L"shared" };
-    for (auto& l : split_lines(mark)) {
-        wstr rel = widen(l);
-        if (l.empty() || l.find("Installed by") == 0 || rel.find(L"..") != wstr::npos || rel.find(L':') != wstr::npos) continue;
-        listed.push_back(rel);
-        auto p = split(lower(rel), L'\\');
-        for (size_t i = 0; i + 2 < p.size(); ++i) if (p[i] == L"mods") own_mods.insert(p[i + 1]);
+// Takes out the UE4SS copy Surreal added. Mods the user put in it stay, with the list that turns them on.
+// False when a file is in use: then the list of files stays, so the next try still knows the copy is Surreal's.
+static bool remove_ours(const Game& g) {
+    const wchar_t* DLL = L"ue4ss\\UE4SS.dll";
+    wstr dir = g.bin_dir + L"ue4ss\\", mods = dir + L"Mods\\";
+    Added a = added(g);
+    auto drop = [&](const wstr& f) { delete_file(g.bin_dir + f); return !is_file(g.bin_dir + f); };
+    for (auto& f : a.files) {
+        if (ieq(f, DLL) || ieq(f, MODS)) continue;
+        if (!drop(f)) return false;
+        for (wstr d = parent_of(f); d.find(L'\\') != wstr::npos && RemoveDirectoryW((g.bin_dir + d).c_str()); ) d = parent_of(d);   // folders it leaves empty
     }
+    if (!delete_tree(mods + MOD) || (a.has(DLL) && !drop(DLL))) return false;
     std::vector<wstr> theirs;
-    for (auto& m : list_dir(dir + L"Mods", L"*", true, false)) if (!own_mods.count(lower(m))) theirs.push_back(m);
-    std::stable_partition(listed.begin(), listed.end(), [](const wstr& f) { return !ieq(file_part(f), L"UE4SS.dll"); });
-    for (auto& f : listed) {
-        if (!theirs.empty() && ends_with_i(f, L"\\mods.txt")) continue;
-        delete_file(g.bin_dir + f);
-        if (is_file(g.bin_dir + f)) return false;
+    for (auto& m : list_dir(mods, L"*", true, false)) if (!a.whole || !(ieq(m, L"shared") || ieq(m, L"ConsoleEnablerMod"))) theirs.push_back(m);
+    bool ok = true;
+    if (is_file(g.bin_dir + MODS)) {
+        ok = write_mods_txt(dir, a.own_mods(), false);
+        TextFile t; wstr e; bool used = !t.load(g.bin_dir + MODS, e);   // Surreal's own list goes too, once no mod is on it
+        for (auto& l : t.lines) { wstr n = trim(l); if (!n.empty() && n[0] != L';') used = true; }
+        if (ok && a.has(MODS) && !used) ok = drop(MODS);
     }
-    delete_file(dir + MARK);
-    if (ieq(no_slash(dir), no_slash(g.bin_dir))) { delete_tree(dir + L"Mods\\" + MOD); delete_file(dir + L"UE4SS.log"); return true; }
-    if (theirs.empty()) { delete_tree(dir); return true; }   // with what UE4SS made at runtime (logs, caches)
-    for (auto& e : list_dir(dir, L"*", true, true)) if (!ieq(e, L"Mods")) delete_tree(dir + e);
-    for (auto& m : list_dir(dir + L"Mods", L"*", true, false)) if (own_mods.count(lower(m))) delete_tree(dir + L"Mods\\" + m);
-    log_line(L"In-game check removed from " + g.name + fmt(L"; %d of your own mods kept in ", (int)theirs.size()) + dir + L"Mods");
+    if (a.whole) {   // with what UE4SS made at runtime (logs, caches)
+        for (auto& e : list_dir(dir, L"*", true, true)) if (!ieq(e, file_part(MARK)) && (theirs.empty() || !ieq(e, L"Mods"))) ok = delete_tree(dir + e) && ok;
+        for (auto& m : { L"shared", L"ConsoleEnablerMod" }) ok = delete_tree(mods + m) && ok;
+    } else { ok = drop(L"ue4ss\\UE4SS.log") && ok; RemoveDirectoryW(mods.c_str()); }
+    if (!ok || !drop(MARK)) return false;
+    RemoveDirectoryW(no_slash(dir).c_str());
+    if (!theirs.empty()) log_line(L"In-game check removed from " + g.name + fmt(L"; %d of your own mods kept in ", (int)theirs.size()) + mods);
     return true;
 }
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err) {
     if (!g.anticheat.empty()) { err = L"Live mode isn't available for games with anti-cheat (" + g.anticheat + L")."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
     if (!dir_writable(g.bin_dir)) { err = L"Surreal can't write to the game's folder (" + g.bin_dir + L"). Run Surreal as administrator for this game, or move the game out of a protected folder."; return false; }
+    if (!settle_folder(g, err)) return false;   // so uninstall knows about it, whatever happens next
     LiveState st = live_state(g);
     if (!st.ue4ss) {
+        if (st.ours && !remove_ours(g)) { err = IN_USE; return false; }
         wstr ex;
         if (!ensure_ue4ss(ex, progress, err)) return false;
         if (progress) progress(L"Adding Surreal's mod to the game", 1);
-        auto skip_mods = [](const wstr& rel) {
-            wstr r = lower(rel);
-            size_t m = r.find(L"mods\\");
-            if (m == wstr::npos || (m && r[m - 1] != L'\\')) return false;
-            wstr rest = r.substr(m + 5);
-            if (rest.empty() || rest == L"mods.txt" || rest == L"mods.json") return false;
-            return !(starts_with_i(rest, L"shared") || starts_with_i(rest, L"consoleenablermod"));
-        };
-        if (is_file(g.bin_dir + L"dwmapi.dll")) { err = L"Another mod already uses dwmapi.dll in this game's folder, so UE4SS can't load. Remove that mod first, or install UE4SS yourself."; return false; }
-        std::vector<wstr> files;
-        list_tree(ex, L"", skip_mods, files);
-        // The list goes in first, so whatever happens Surreal knows what to take out. dwmapi.dll, which loads the rest, goes in last.
-        std::stable_partition(files.begin(), files.end(), [](const wstr& f) { return !ieq(f, L"dwmapi.dll"); });
-        wstr mark_file = g.bin_dir + (is_file(ex + L"ue4ss\\UE4SS.dll") ? L"ue4ss\\" : L"") + MARK;
+        if (exists(g.bin_dir + PROXY)) { err = L"Another mod already uses dwmapi.dll in this game's folder, so UE4SS can't load. Remove that mod first, or install UE4SS yourself."; return false; }
+        wstr dir = g.bin_dir + L"ue4ss\\";
+        std::vector<wstr> all, files;
+        list_tree(ex, L"", all);
+        // A file that is already there isn't Surreal's: it stays, now and later. Only a list of mods can be from last time, with the user's own.
+        bool whole = list_dir(dir, L"*").empty();
+        for (auto& d : list_dir(dir, L"*", true, false)) if (!ieq(d, L"Mods")) whole = false;
+        for (auto& f : all) if (!is_file(g.bin_dir + f)) files.push_back(f);
+            else if (!ends_with_i(f, L"\\mods.txt")) whole = false;
+        std::stable_partition(files.begin(), files.end(), [](const wstr& f) { return !ieq(f, PROXY); });   // last, as it loads the rest
+        // The list goes in first, so whatever happens Surreal knows what to take out.
         str mark = "Installed by Surreal " SURREAL_VERSION_A ". Surreal removes these files when you turn off the in-game check or uninstall Surreal.\n";
+        if (!whole) mark += narrow(MIXED) + "\n";
         for (auto& f : files) mark += narrow(f) + "\n";
-        bool ok = write_file(mark_file, mark);
-        for (auto& f : files) {
-            if (!ok) break;
-            if (ends_with_i(f, L"\\mods.txt") && is_file(g.bin_dir + f)) continue;   // kept with the user's own mods from last time
-            ok = copy_file(ex + f, g.bin_dir + f);
-        }
+        bool ok = write_file(g.bin_dir + MARK, mark), quiet = false;
+        for (auto& f : files) { ok = ok && copy_file(ex + f, g.bin_dir + f); if (ieq(f, L"ue4ss\\UE4SS-settings.ini")) quiet = true; }
         st = live_state(g);
         if (!ok || !st.ue4ss) {
-            remove_ours(g, parent_of(mark_file) + L"\\");
+            remove_ours(g);
             err = L"Couldn't copy UE4SS into the game folder.";
             return false;
         }
         // Quiet settings: no console windows, no hot reload.
         str raw; int enc = ENC_UTF8;
-        if (read_file(st.ue4ss_dir + L"UE4SS-settings.ini", raw)) {
+        if (quiet && read_file(dir + L"UE4SS-settings.ini", raw)) {
             wstr t = decode_text(raw, &enc);
-            set_ini_value(t, L"ConsoleEnabled", L"0");
-            set_ini_value(t, L"GuiConsoleEnabled", L"0");
-            set_ini_value(t, L"GuiConsoleVisible", L"0");
-            set_ini_value(t, L"EnableHotReloadSystem", L"0");
-            write_file(st.ue4ss_dir + L"UE4SS-settings.ini", encode_text(t, enc));
+            for (auto k : { L"ConsoleEnabled", L"GuiConsoleEnabled", L"GuiConsoleVisible", L"EnableHotReloadSystem" }) set_ini_value(t, k, L"0");
+            write_file(dir + L"UE4SS-settings.ini", encode_text(t, enc));
         }
-        st = live_state(g);
     }
     wstr md = mod_dir(st);
     mkdirs(md + L"Scripts");
@@ -366,14 +383,13 @@ bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& e
 }
 bool live_remove(const Game& g, wstr& err) {
     LiveState st = live_state(g);
-    if (!st.ue4ss) return true;
+    if (!st.ue4ss && !st.ours) return true;
     if (game_running(g)) { err = L"Close the game first."; return false; }
-    if (st.ours) {
-        if (!remove_ours(g, st.ue4ss_dir) || live_state(g).ue4ss) { err = L"Some UE4SS files couldn't be removed. Close the game and try again."; return false; }
-        return true;
-    }
+    if (st.ours && !remove_ours(g)) { err = IN_USE; return false; }
+    st = live_state(g);
+    if (!st.ue4ss) return true;
     // Someone else's UE4SS: remove only Surreal's mod.
-    delete_tree(mod_dir(st));
-    write_mods_txt(st, false, false);
-    return !is_dir(mod_dir(st)) || (err = L"Couldn't remove Surreal's Live mode files.", false);
+    if (delete_tree(no_slash(mod_dir(st))) && (!is_file(st.ue4ss_dir + L"Mods\\mods.txt") || write_mods_txt(st.ue4ss_dir, false, false))) return true;
+    err = L"Couldn't remove Surreal's Live mode files.";
+    return false;
 }

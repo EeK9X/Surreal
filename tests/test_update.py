@@ -33,7 +33,7 @@ def publish(version, zipname=None, sha=None, exe=EXE9):
     zp = os.path.join(SRV, "Surreal-%s-portable.zip" % version)
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_STORED) as z:   # stored: the test tar.exe doesn't inflate
         z.write(exe, "Surreal/Surreal.exe")
-        z.writestr("Surreal/README.txt", "new readme\r\n")
+        z.writestr("Surreal/README.txt", "new readme of Surreal\r\n")
     real = hashlib.sha256(open(zp, "rb").read()).hexdigest()
     json.dump({"version": version, "notes": "Test notes.\nSecond line.", "zip": zipname, "sha256": real if sha is None else sha}, open(os.path.join(SRV, "latest.json"), "w"))
     return real
@@ -42,7 +42,7 @@ def rb(p): return open(p, "rb").read()
 shutil.rmtree(APP, ignore_errors=True); shutil.rmtree(SRV, ignore_errors=True)
 os.makedirs(os.path.join(APP, "Data", "Games")); os.makedirs(SRV)
 shutil.copy(EXE, APP)
-open(os.path.join(APP, "README.txt"), "w").write("old readme\r\n")
+open(os.path.join(APP, "README.txt"), "w").write("old readme of Surreal\r\n")
 open(os.path.join(APP, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\nTheme=light\r\n")
 open(os.path.join(APP, "Data", "Games", "x.ini"), "w").write("[Game]\r\nId=x\r\n")
 sysdir = os.path.join(C, "windows", "system32")
@@ -127,7 +127,7 @@ try:
     # back to this build for the normal install below
     shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
     for f in ("Surreal.old.exe", "README.old.txt"): os.remove(os.path.join(APP, f))
-    open(os.path.join(APP, "README.txt"), "w").write("old readme\r\n")
+    open(os.path.join(APP, "README.txt"), "w").write("old readme of Surreal\r\n")
     for d in ("update", "settings.pre-update"): shutil.rmtree(os.path.join(APP, "Data", d))
     # install
     open(os.path.join(SRV, "requests.log"), "w").close()
@@ -160,7 +160,7 @@ try:
     time.sleep(2)
     # an interrupted swap (no version.txt) is undone at the next start
     shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
-    open(os.path.join(APP, "README.txt"), "w").write("old readme\r\n")
+    open(os.path.join(APP, "README.txt"), "w").write("old readme of Surreal\r\n")
     publish("9.9.9")
     o = run("--update-install")
     os.remove(os.path.join(APP, "Data", "update", "version.txt"))
@@ -174,6 +174,12 @@ try:
     check("didn't start properly" in o and rb(os.path.join(APP, "Surreal.exe")) == before and open(os.path.join(APP, "README.txt")).read().startswith("old readme"), "a new version that doesn't start: the old one is put back (" + o.replace("\n", " / ") + ")")
     run("--list")
     check(not any(f.endswith((".old.exe", ".failed.exe", ".old.txt", ".failed.txt")) for f in os.listdir(APP)), "no leftovers after that roll-back")
+    # Surreal.exe in a folder with another program's files
+    for f in ("README.txt", "LICENSE.old.txt"): open(os.path.join(APP, f), "w").write("about something else\r\n")
+    publish("9.9.9")
+    o = run("--update-install"); run("--list")
+    check(o == "installed 9.9.9" and all(rb(os.path.join(APP, f)) == b"about something else\r\n" for f in ("README.txt", "LICENSE.old.txt")) and not os.path.exists(os.path.join(APP, "README.old.txt")), "an update leaves another program's README and license files in the same folder")
+    shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
     # uninstall removes leftovers of an update
     shutil.copy(EXE, os.path.join(APP, "Surreal.old.exe"))
     run("--uninstall-silent", "delete")

@@ -17,62 +17,104 @@ static const wchar_t* END = L"; <<< Surreal";
 static const wchar_t* PBEGIN = L"; >>> Surreal proof test (remove this block or turn the proof test off in Surreal)";
 static const wchar_t* PEND = L"; <<< Surreal proof test";
 static const wchar_t* OFF = L";Surreal-off: ";
+static const wchar_t* MINEOFF = L";Surreal-mine-off: ";   // a line My setup switched off
 
 wstr config_file(const Game& g, const wstr& name) { return g.config_dir + name + L".ini"; }
 
-struct IniText { std::vector<wstr> lines; int enc = ENC_UTF8; bool existed = false; };
-static IniText load_ini(const wstr& path) {
-    IniText t; str raw;
-    if (read_file(path, raw)) {
-        t.existed = true;
-        wstr w = decode_text(raw, &t.enc);
-        t.lines = split(replace_all(w, L"\r", L""), L'\n');
-        while (!t.lines.empty() && trim(t.lines.back()).empty()) t.lines.pop_back();
-    }
-    return t;
+wstr couldnt_read(const wstr& p) { return L"Couldn't read " + p + L". Is it open in another program?"; }
+bool TextFile::load(const wstr& p, wstr& err) {
+    *this = TextFile(); path = p;
+    str raw;
+    if (p.empty() || !exists(p)) return true;
+    if (!read_file(p, raw)) { err = couldnt_read(p); return false; }
+    existed = true;
+    wstr w = decode_text(raw, &enc);
+    crlf = w.find(L"\r\n") != wstr::npos || w.find(L'\n') == wstr::npos;
+    final_nl = w.empty() || w.back() == L'\n';
+    lines = split(w, L'\n');
+    if (final_nl) lines.pop_back();
+    else if (crlf) lines.back() += L'\r';   // off again in bytes(), unless a line comes after it
+    // Big-endian UTF-16, or half a character at the end.
+    if (raw.compare(0, 2, "\xFE\xFF") == 0 || bytes() != raw) { foreign = true; err = p + L" is in a text format Surreal can't write back, so it leaves the file alone."; return false; }
+    return true;
 }
-static wstr ini_join(const std::vector<wstr>& lines) {
+str TextFile::bytes() const {
     wstr o;
-    for (auto& l : lines) { o += l; o += L"\r\n"; }
-    return o;
+    for (size_t i = 0; i < lines.size(); ++i) { o += lines[i]; if (i + 1 < lines.size() || final_nl) o += L'\n'; }
+    if (!final_nl && crlf && !o.empty() && o.back() == L'\r') o.pop_back();
+    return encode_text(o, enc);
 }
-static bool is_header(const wstr& l, wstr* name = nullptr) {
+void TextFile::insert(size_t at, const std::vector<wstr>& texts) {
+    std::vector<wstr> add;
+    for (auto& t : texts) add.push_back(crlf ? t + L"\r" : t);
+    lines.insert(lines.begin() + at, add.begin(), add.end());
+}
+bool TextFile::blank() const {
+    for (auto& l : lines) if (!trim(l).empty()) return false;
+    return true;
+}
+bool is_header(const wstr& l, wstr* name) {
     wstr t = trim(l);
     if (t.size() < 3 || t[0] != L'[' || t.back() != L']') return false;
     if (name) *name = t.substr(1, t.size() - 2);
     return true;
 }
-// Removes the managed block(s) with these markers. An unterminated block ends at the next section header.
-static bool strip(std::vector<wstr>& lines, const wchar_t* b, const wchar_t* e) {
-    bool found = false;
-    std::vector<wstr> out;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (starts_with_i(trim(lines[i]), b)) {
-            found = true;
-            size_t j = i + 1;
-            bool closed = false;
-            for (; j < lines.size(); ++j) if (starts_with_i(trim(lines[j]), e) && trim(lines[j]).size() == wcslen(e)) { closed = true; break; }
-            if (!closed) { j = i + 1; while (j < lines.size() && !is_header(lines[j])) ++j; --j; }
-            i = j;
-            continue;
-        }
-        out.push_back(lines[i]);
-    }
-    // Tidy doubled blank lines left behind.
-    std::vector<wstr> tidy;
-    for (auto& l : out) { if (trim(l).empty() && !tidy.empty() && trim(tidy.back()).empty()) continue; tidy.push_back(l); }
-    while (!tidy.empty() && trim(tidy.back()).empty()) tidy.pop_back();
-    lines = tidy;
-    return found;
-}
-static void restore_off(std::vector<wstr>& lines) {
-    for (auto& l : lines) if (starts_with_i(l, OFF)) l = l.substr(wcslen(OFF));
-}
-static bool has_marker(const wstr& path, const wchar_t* m) {
-    IniText t = load_ini(path);
-    for (auto& l : t.lines) if (starts_with_i(trim(l), m)) return true;
+// Loads one of a game's settings files. False with an error: stop. False without: a file Surreal can't write and has nothing in, to skip.
+static bool load_config(TextFile& t, const Game& g, const wstr& f, bool wanted, wstr& err) {
+    if (t.load(config_file(g, f), err)) return true;
+    bool ours = wanted || !t.foreign;
+    for (auto& l : t.lines) if (l.find(L"Surreal") != wstr::npos) ours = true;
+    if (!ours) err.clear();
     return false;
 }
+static bool begins(const wstr& l, const wchar_t* mark) { return starts_with_i(trim(l), mark); }
+// A line that means something only together with the section above it, also when it's switched off.
+static bool is_setting(const wstr& l) {
+    wstr t = trim(starts_with_i(l, OFF) ? l.substr(wcslen(OFF)) : starts_with_i(l, MINEOFF) ? l.substr(wcslen(MINEOFF)) : l);
+    return !t.empty() && t[0] != L';' && t[0] != L'#' && t[0] != L'[' && !starts_with_i(t, L"//");
+}
+// Takes the block(s) with these markers out, and nothing else.
+static bool strip(std::vector<wstr>& lines, const wchar_t* b, const wchar_t* e) {
+    const size_t n = lines.size();
+    auto block_at = [&](size_t i) { return i < n && (begins(lines[i], BEGIN) || begins(lines[i], PBEGIN)); };
+    auto end_after = [&](size_t i) { for (; i < n && !block_at(i); ++i) if (ieq(trim(lines[i]), e)) return i; return n; };
+    std::vector<wstr> out;
+    bool found = false;
+    for (size_t i = 0; i < n; ) {
+        if (!begins(lines[i], b)) { if (!ieq(trim(lines[i]), e)) out.push_back(lines[i]); ++i; continue; }
+        found = true;
+        size_t head = i + 1, stop = end_after(head);
+        // Up to 1.8.5 a block for the file's last section could end up inside the one for a new section, right after its first line.
+        if (stop == n && block_at(head)) if (size_t in = end_after(head + 1); in + 1 < n && is_header(lines[in + 1])) { head = in + 1; stop = end_after(head); }
+        bool own_section = head < n && is_header(lines[head]);
+        // Without its end marker a block is only the lines Surreal can have written: settings without a gap.
+        if (stop < n) ++stop;
+        else for (stop = own_section ? head + 1 : i + 1; stop < n && is_setting(lines[stop]) && !starts_with_i(lines[stop], OFF) && !starts_with_i(lines[stop], MINEOFF); ) ++stop;
+        // The user's lines after the block belong to its section: they keep the header.
+        if (own_section) for (size_t j = stop; j < n && !is_header(lines[j]) && !block_at(j); ++j) if (is_setting(lines[j])) { out.push_back(lines[head]); break; }
+        i = stop;
+    }
+    lines = out;
+    return found;
+}
+static bool switch_on(std::vector<wstr>& lines, const wchar_t* prefix) {
+    bool any = false;
+    for (auto& l : lines) if (starts_with_i(l, prefix)) { l = l.substr(wcslen(prefix)); any = true; }
+    return any;
+}
+// The lines without Surreal, apart from the ones My setup switched off. True: there was a block with settings.
+static bool without_surreal(std::vector<wstr>& lines) {
+    bool had = strip(lines, BEGIN, END);
+    strip(lines, PBEGIN, PEND);
+    switch_on(lines, OFF);
+    return had;
+}
+static bool has(const TextFile& t, const wchar_t* mark) {
+    for (auto& l : t.lines) if (begins(l, mark)) return true;
+    return false;
+}
+// For what the window shows: a file that can't be read right now counts as empty.
+static TextFile peek(const wstr& path) { TextFile t; wstr e; t.load(path, e); return t; }
 // Comments out keys in [sec] (and in [ConsoleVariables]/[SystemSettings] for console variables) that Surreal now sets.
 static void disable_conflicts(std::vector<wstr>& lines, const std::vector<const Entry*>& es) {
     wstr cur;
@@ -92,30 +134,53 @@ static void disable_conflicts(std::vector<wstr>& lines, const std::vector<const 
         }
     }
 }
-static void insert_blocks(std::vector<wstr>& lines, const std::vector<const Entry*>& es) {
-    // Group by section, in first-seen order.
-    std::vector<wstr> order;
+static void insert_blocks(TextFile& t, const std::vector<const Entry*>& es) {
+    std::vector<wstr> order;   // sections in first-seen order
     for (auto* e : es) { bool seen = false; for (auto& o : order) if (ieq(o, e->section)) seen = true; if (!seen) order.push_back(e->section); }
-    for (auto& sec : order) {
+    // Sections the file has first: later, its last one would run into the block of a new one.
+    for (bool fresh : { false, true }) for (auto& sec : order) {
+        int last = -1;
+        for (size_t i = 0; i < t.lines.size(); ++i) { wstr n; if (is_header(t.lines[i], &n) && ieq(n, sec)) last = (int)i; }
+        if (fresh ? last >= 0 : last < 0) continue;
         std::vector<wstr> block = { BEGIN };
+        if (fresh) block.push_back(L"[" + sec + L"]");
         for (auto* e : es) if (ieq(e->section, sec)) block.push_back(e->key + L"=" + e->value);
         block.push_back(END);
-        int last = -1;
-        for (size_t i = 0; i < lines.size(); ++i) { wstr n; if (is_header(lines[i], &n) && ieq(n, sec)) last = (int)i; }
-        if (last >= 0) {
-            size_t j = last + 1;
-            while (j < lines.size() && !is_header(lines[j])) ++j;
-            while (j > (size_t)last + 1 && trim(lines[j - 1]).empty()) --j;
-            lines.insert(lines.begin() + j, block.begin(), block.end());
-        } else {
-            if (!lines.empty()) lines.push_back(L"");
-            block.insert(block.begin() + 1, L"[" + sec + L"]");
-            lines.insert(lines.end(), block.begin(), block.end());
+        size_t j = t.lines.size();
+        if (!fresh) {
+            j = last + 1;
+            while (j < t.lines.size() && !is_header(t.lines[j])) ++j;
+            while (j > (size_t)last + 1 && trim(t.lines[j - 1]).empty()) --j;
         }
+        t.insert(j, block);
     }
 }
-static bool only_blank(const std::vector<wstr>& lines) {
-    for (auto& l : lines) if (!trim(l).empty()) return false;
+
+// ---------------------------------------------------------------- writing
+struct FileChange { wstr path; str now; bool gone = false, readonly = false; };
+static bool put(const FileChange& c) {
+    bool ok = c.gone ? delete_file(c.path) : write_file(c.path, c.now);
+    if (ok && !c.gone) set_readonly(c.path, c.readonly);
+    return ok;
+}
+// All of the changes or none: when one fails, the files before it get their old content back.
+static bool commit(const std::vector<FileChange>& changes, wstr& err) {
+    std::vector<FileChange> before;
+    for (auto& c : changes) {
+        FileChange b; b.path = c.path; b.gone = !exists(c.path); b.readonly = is_readonly(c.path);
+        if (!b.gone && !read_file(c.path, b.now)) { err = couldnt_read(c.path); return false; }
+        before.push_back(b);
+    }
+    for (size_t i = 0; i < changes.size(); ++i) {
+        const FileChange& c = changes[i], & b = before[i];
+        if (c.gone == b.gone && c.now == b.now) { if (!c.gone && c.readonly != b.readonly) set_readonly(c.path, c.readonly); continue; }
+        if (put(c)) continue;
+        err = L"Couldn't write " + c.path + L". Is it open in another program?";
+        set_readonly(c.path, b.readonly);
+        for (; i-- > 0; ) if (!put(before[i])) err += L"\n\n" + before[i].path + L" couldn't be put back. A copy is in Surreal's backups.";
+        log_line(err);
+        return false;
+    }
     return true;
 }
 
@@ -130,7 +195,20 @@ std::vector<wstr> list_backups(const Game& g) {
 static const wchar_t* ORIG = L"changed-lines.txt";
 static wstr orig_file(const Game& g) { return game_file(g, L".orig.txt"); }
 static const wchar_t* FILES[] = { L"Engine", L"Game", L"Input", L"Scalability", L"DeviceProfiles" };
-wstr make_backup(const Game& g) {
+bool make_backup(const Game& g, wstr& err) {
+    std::vector<std::pair<wstr, str>> files;
+    wstr where;
+    for (auto& [name, p] : backup_files(g)) {
+        if (!is_file(p)) continue;
+        str raw; if (!read_file(p, raw)) { err = couldnt_read(p); return false; }
+        files.push_back({ name, raw }); where += p + L"\r\n";
+    }
+    if (files.empty()) return true;
+    files.push_back({ L"where.txt", narrow(where) });
+    if (str rec; is_file(orig_file(g))) {   // goes back with the files, so their changes can still be undone
+        if (!read_file(orig_file(g), rec)) { err = couldnt_read(orig_file(g)); return false; }
+        files.push_back({ ORIG, rec });
+    }
     SYSTEMTIME t; GetLocalTime(&t);
     wstr stamp = fmt(L"%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     if (wstr fixed = env(L"SURREAL_TEST_BACKUP_STAMP"); !fixed.empty()) stamp = fixed;   // tests: two applies in one second
@@ -138,21 +216,17 @@ wstr make_backup(const Game& g) {
     wstr base = stamp;
     for (int n = 2; is_dir(backups_dir(g) + stamp); ++n) stamp = base + fmt(L"-%d", n);
     wstr dir = backups_dir(g) + stamp + L"\\";
-    bool any = false;
-    wstr where;
-    for (auto& [name, p] : backup_files(g)) {
-        if (!is_file(p)) continue;
-        mkdirs(dir);
-        if (copy_file(p, dir + name)) { any = true; where += p + L"\r\n"; }
+    for (auto& [name, raw] : files) if (!write_file(dir + name, raw)) {
+        delete_tree(no_slash(dir));
+        err = L"Couldn't make a backup in " + backups_dir(g) + L", so nothing was changed. Is the disk full?";
+        return false;
     }
-    if (!any) return wstr();
-    write_file(dir + L"where.txt", narrow(where));
-    if (is_file(orig_file(g))) copy_file(orig_file(g), dir + ORIG);   // goes back with the files, so their changes can still be undone
-    // Keep the 15 newest.
+    // Keep the 15 newest, and this one whatever the PC's clock says.
     auto all = list_backups(g);
-    for (size_t i = 15; i < all.size(); ++i) delete_tree(backups_dir(g) + all[i]);
-    return stamp;
+    for (size_t i = 15; i < all.size(); ++i) if (all[i] != stamp) delete_tree(backups_dir(g) + all[i]);
+    return true;
 }
+static wstr name_only(const wstr& p) { wstr f = file_part(p); return f.substr(0, f.rfind(L'.')); }   // Engine
 bool restore_backup(const Game& g, const wstr& stamp, wstr& err) {
     if (game_running(g)) { err = L"Close the game first."; return false; }
     wstr dir = backups_dir(g) + stamp + L"\\";
@@ -164,54 +238,93 @@ bool restore_backup(const Game& g, const wstr& stamp, wstr& err) {
     if (back.empty()) { err = L"That backup is gone."; return false; }
     str rec; bool has_rec = read_file(dir + ORIG, rec);
     // Everything of Surreal's comes out first, with files it created and the in-game check, so nothing is left that the backup didn't have.
-    ApplyResult u = restore_game(g, true);   // makes the backup of the current files
+    ApplyResult u = restore_game(g);   // makes the backup of the current files
     if (!u.ok) { err = u.error; return false; }
     err = u.error;
-    if (has_rec) write_file(orig_file(g), rec);   // first: if a file below can't be written, the ones before it can still be undone
-    wstr gf = game_file(g, L".ini"), one = L"1";
+    wstr gf = game_file(g, L".ini"), one = L"1", e;
+    std::vector<FileChange> changes;
+    if (has_rec) changes.push_back({ orig_file(g), rec });
     for (auto& [dst, raw] : back) {
-        set_readonly(dst, false);
-        if (!write_file(dst, raw)) { err = L"Couldn't write " + dst + L". Surreal's settings are out of the game now; press Apply to put them back."; return false; }
+        changes.push_back({ dst, raw, false, is_readonly(dst) });
         if (!g.unreal()) continue;
-        std::vector<wstr> lines = load_ini(dst).lines;   // a file that held only Surreal's lines is one it created
-        if (strip(lines, BEGIN, END) && only_blank(lines)) ini_write(gf, L"Created", file_part(dst).substr(0, file_part(dst).size() - 4), &one);
+        TextFile t; t.lines = split(decode_text(raw, &t.enc), L'\n');   // a file that held only Surreal's lines is one it created
+        if (without_surreal(t.lines) && t.blank()) ini_write(gf, L"Created", name_only(dst), &one);
     }
+    if (!commit(changes, e)) { err = e + L"\n\nSurreal's settings are out of the game now; press Apply to put them back."; return false; }
     return true;
 }
 
 // ---------------------------------------------------------------- apply / restore
-static bool write_ini(const wstr& path, const IniText& t, std::vector<wstr>& lines, bool lock, wstr& err) {
-    if (only_blank(lines) && !t.existed) return true;
-    mkdirs(parent_of(path));
-    set_readonly(path, false);
-    if (!write_file(path, encode_text(ini_join(lines), t.existed ? t.enc : ENC_UTF8))) { err = L"Couldn't write " + path + L". Is it open in another program?"; return false; }
-    if (lock) set_readonly(path, true);
-    return true;
-}
-bool has_surreal_blocks(const Game& g) {
-    if (!g.unreal()) return other_has_changes(g);
+static bool any_file_has(const Game& g, const wchar_t* mark) {
     if (g.config_dir.empty()) return false;
-    for (auto f : FILES) if (has_marker(config_file(g, f), BEGIN)) return true;
+    for (auto f : FILES) {
+        TextFile t; wstr e;
+        if (t.load(config_file(g, f), e) || t.foreign ? has(t, mark) : !ini_read(game_file(g, L".ini"), L"Applied", L"Signature").empty()) return true;   // can't be read now: uninstall must not forget it
+    }
     return false;
 }
+bool has_surreal_blocks(const Game& g) { return g.unreal() ? any_file_has(g, BEGIN) : other_has_changes(g); }
 static wstr dp_section(const Game& g) { return (ieq(g.platform, L"WinGDK") ? L"WinGDK" : L"Windows") + wstr(L" DeviceProfile"); }
 
+static const wchar_t* NO_RECORD = L"Surreal couldn't write in its Data folder, so nothing was changed. Is the disk full?";
+bool remember_game(const Game& g, wstr& err) {
+    wstr f = game_file(g, L".ini");
+    bool ok = true;
+    auto gput = [&](const wchar_t* k, const wstr& v) { ok = ok && ini_write(f, L"Game", k, &v); };
+    gput(L"Id", g.id); gput(L"Name", g.name); gput(L"Exe", g.exe); gput(L"BinDir", g.bin_dir); gput(L"ConfigDir", g.config_dir);
+    gput(L"SavedDir", g.saved_dir); gput(L"Platform", g.platform); gput(L"Project", g.project); gput(L"InstallDir", g.install_dir);
+    gput(L"Engine", fmt(L"%d", g.engine)); gput(L"DataDir", g.data_dir);
+    if (!ok) err = NO_RECORD;
+    return ok;
+}
+// Was this file read-only before Surreal? Locked says what Surreal did to it: 1 locked, 0 left alone.
+static bool users_readonly(const Game& g, const wchar_t* f, bool had_block) {
+    wstr locked = ini_read(game_file(g, L".ini"), L"Locked", f);
+    return is_readonly(config_file(g, f)) && locked != L"1" && (!locked.empty() || !had_block);
+}
+static void drop_notes(const Game& g) { for (auto f : FILES) for (auto sec : { L"Created", L"Locked" }) ini_write(game_file(g, L".ini"), sec, f, nullptr); }
+// Takes Surreal's lines out of the files, and turns the lines My setup switched off back on.
+static bool take_out(const Game& g, std::vector<wstr>& files, wstr& err) {
+    wstr gf = game_file(g, L".ini");
+    std::vector<FileChange> changes;
+    for (auto f : FILES) {
+        TextFile t; if (!load_config(t, g, f, false, err)) { if (err.empty()) continue; return false; }
+        if (!t.existed) continue;
+        FileChange c; c.path = t.path;
+        str before = t.bytes();
+        bool had = without_surreal(t.lines);
+        switch_on(t.lines, MINEOFF);
+        c.readonly = users_readonly(g, f, had);
+        c.now = t.bytes();
+        if (c.now != before) files.push_back(c.path);
+        if (c.now != before && t.blank() && ini_read(gf, L"Created", f) == L"1") { c.gone = true; c.now.clear(); }
+        changes.push_back(c);
+    }
+    if (!make_backup(g, err) || !commit(changes, err)) return false;
+    drop_notes(g);   // last: until then the old notes hold
+    return true;
+}
+static void add_proof(TextFile& t, const Game& g, const wstr& f) {
+    bool engine = ieq(f, L"Engine");
+    t.insert(t.lines.size(), { PBEGIN, engine ? wstr(L"[SystemSettings]") : L"[" + dp_section(g) + L"]", engine ? L"r.ScreenPercentage=25" : L"+CVars=r.ScreenPercentage=25", PEND });
+}
 // The settings folder changed since the last Apply (another one was picked, or the game moved it): take Surreal's lines out of the old one.
 static bool leave_old_folder(const Game& g, wstr& err) {
     Game old = g;
     old.config_dir = ini_read(game_file(g, L".ini"), L"Game", L"ConfigDir");
-    if (old.config_dir.empty() || ieq(old.config_dir, g.config_dir) || !(has_surreal_blocks(old) || proof_test_on(old) || mysetup_state(old, MySetup()).mine_off)) return true;
-    mysetup_turn_on(old);
-    ApplyResult r = restore_game(old, false);
-    err = r.error;
-    return r.ok;
+    if (!g.unreal() || old.config_dir.empty() || ieq(old.config_dir, g.config_dir)) return true;
+    std::vector<wstr> files;
+    if (any_file_has(old, BEGIN) || any_file_has(old, PBEGIN) || any_file_has(old, trim(MINEOFF).c_str())) return take_out(old, files, err);
+    drop_notes(old);
+    return true;
 }
+bool settle_folder(const Game& g, wstr& err) { return leave_old_folder(g, err) && remember_game(g, err); }
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     if (!g.unreal()) return apply_other(g, s, c);
     ApplyResult r;
     if (g.config_dir.empty()) { r.ok = false; r.error = L"Surreal doesn't know where this game keeps its settings yet. Start the game once, then come back."; return r; }
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first. It can rewrite its config files when it exits, and settings take effect at the next start."; return r; }
-    if (!leave_old_folder(g, r.error)) { r.ok = false; return r; }
+    if (!settle_folder(g, r.error)) { r.ok = false; return r; }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
     // DeviceProfiles layer: console variables except scalability groups.
@@ -222,37 +335,45 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
             dp.push_back(d);
         }
     for (auto& d : dp) es.push_back(d);
-    make_backup(g);
     wstr gf = game_file(g, L".ini");
-    mkdirs(parent_of(gf));
+    std::vector<FileChange> changes;
+    struct Note { const wchar_t* sec; wstr file, v; };   // a Created or Locked line to change; empty: goes
+    std::vector<Note> notes;
+    auto note = [&](const wchar_t* sec, const wstr& f, const wstr& v) { notes.push_back({ sec, f, v }); };
     for (auto f : FILES) {
-        wstr path = config_file(g, f);
         std::vector<const Entry*> mine;
         for (auto& e : es) if (ieq(e.file, f)) mine.push_back(&e);
-        IniText t = load_ini(path);
-        std::vector<wstr> lines = t.lines;
-        bool had = strip(lines, BEGIN, END);
-        restore_off(lines);
-        if (mine.empty() && !had) { if (t.existed && is_readonly(path) && ini_read(gf, L"Locked", f) == L"1") set_readonly(path, false); continue; }
+        TextFile t; if (!load_config(t, g, f, !mine.empty(), r.error)) { if (r.error.empty()) continue; r.ok = false; return r; }
+        if (mine.empty() && !t.existed) continue;
+        bool proof = has(t, PBEGIN), had = without_surreal(t.lines);
         if (!mine.empty()) {
-            if (!ieq(f, L"DeviceProfiles")) disable_conflicts(lines, mine);
-            // Keep the proof test block last.
-            std::vector<wstr> proof;
-            for (size_t i = 0; i < lines.size(); ++i) if (starts_with_i(trim(lines[i]), PBEGIN)) { proof.assign(lines.begin() + i, lines.end()); lines.resize(i); break; }
-            insert_blocks(lines, mine);
-            if (!proof.empty()) { lines.push_back(L""); lines.insert(lines.end(), proof.begin(), proof.end()); }
+            if (!ieq(f, L"DeviceProfiles")) disable_conflicts(t.lines, mine);
+            insert_blocks(t, mine);
+            r.files.push_back(t.path);
         }
-        if (!t.existed && !mine.empty()) { wstr one = L"1"; ini_write(gf, L"Created", f, &one); }
-        bool lock = s.lock_file && g.config_confirmed && !mine.empty() && (ieq(f, L"Engine") || ieq(f, L"DeviceProfiles"));
-        if (mine.empty() && only_blank(lines) && ini_read(gf, L"Created", f) == L"1") {
-            delete_file(path); ini_write(gf, L"Created", f, nullptr); ini_write(gf, L"Locked", f, nullptr);
-            continue;
-        }
-        if (!write_ini(path, t, lines, lock, r.error)) { r.ok = false; return r; }
-        wstr lv = lock ? L"1" : L"0";
-        ini_write(gf, L"Locked", f, &lv);
-        if (!mine.empty()) r.files.push_back(path);
+        if (proof) add_proof(t, g, f);   // always the last block, so it beats Surreal's own render scale
+        FileChange c; c.path = t.path; c.now = t.bytes();
+        bool users = users_readonly(g, f, had), lock = s.lock_file && g.config_confirmed && !mine.empty() && (ieq(f, L"Engine") || ieq(f, L"DeviceProfiles"));
+        c.readonly = lock || users;
+        c.gone = had && t.blank() && ini_read(gf, L"Created", f) == L"1";
+        if (c.gone) { c.now.clear(); note(L"Created", f, L""); }
+        if (!t.existed) note(L"Created", f, L"1");
+        note(L"Locked", f, mine.empty() ? L"" : lock && !users ? L"1" : L"0");
+        changes.push_back(c);
     }
+    // The notes go first, so whatever happens Surreal knows which files it made and locked.
+    auto write_notes = [&] {
+        bool ok = true;
+        for (auto& [sec, f, v] : notes) {
+            wstr was = ini_read(gf, sec, f);
+            if (was != v) ok = ini_write(gf, sec, f, v.empty() ? nullptr : &v) && ok;
+            v = was;   // for writing the old ones back
+        }
+        return ok;
+    };
+    bool noted = make_backup(g, r.error);
+    if (noted && !write_notes()) { r.error = NO_RECORD; write_notes(); noted = false; }
+    if (!noted || !commit(changes, r.error)) { if (noted) write_notes(); r.ok = false; r.files.clear(); return r; }
     // Live mode list (installation itself is done by the app first, with progress).
     // A game update can add anti-cheat later: then the in-game check comes out, whatever the setting says.
     {
@@ -260,7 +381,7 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
         bool on = s.live && g.anticheat.empty();
         wstr le;
         if (on && ls.installed) live_write_list(g, s, es, le);
-        else if (!on && (ls.installed || ls.ours)) live_remove(g, le);
+        else if (!on && ls.present()) live_remove(g, le);
         r.error = le;
     }
     for (auto& e : es) if (!ieq(e.file, L"DeviceProfiles")) ++r.count;
@@ -272,62 +393,39 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     log_line(L"Apply " + g.name + L": " + r.summary + (r.error.empty() ? L"" : L" (" + r.error + L")"));
     return r;
 }
-ApplyResult restore_game(const Game& g, bool remove_live) {
+ApplyResult restore_game(const Game& g) {
     if (!g.unreal()) return restore_other(g);
     ApplyResult r;
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
-    if (!leave_old_folder(g, r.error)) { r.ok = false; return r; }
-    make_backup(g);
-    wstr gf = game_file(g, L".ini");
-    for (auto f : FILES) {
-        wstr path = config_file(g, f);
-        IniText t = load_ini(path);
-        if (!t.existed) continue;
-        std::vector<wstr> lines = t.lines;
-        bool a = strip(lines, BEGIN, END), b = strip(lines, PBEGIN, PEND);
-        size_t offs = 0; for (auto& l : lines) if (starts_with_i(l, OFF)) ++offs;
-        restore_off(lines);
-        bool locked = ini_read(gf, L"Locked", f) == L"1";
-        if (!a && !b && !offs) { if (locked) set_readonly(path, false); continue; }
-        if (only_blank(lines) && ini_read(gf, L"Created", f) == L"1") delete_file(path);
-        else if (!write_ini(path, t, lines, false, r.error)) { r.ok = false; return r; }
-        if (locked) set_readonly(path, false);
-        ini_write(gf, L"Created", f, nullptr); ini_write(gf, L"Locked", f, nullptr);
-        r.files.push_back(path);
-    }
-    if (LiveState ls = live_state(g); remove_live && (ls.installed || ls.ours)) { wstr e; if (!live_remove(g, e)) r.error = e; }
-    if (remove_live && mysetup_turn_on(g)) r.files.push_back(config_file(g, L"Engine"));   // My setup's switched-off lines back on
-    ini_write(gf, L"Applied", L"Signature", nullptr);
+    if (!leave_old_folder(g, r.error) || !take_out(g, r.files, r.error)) { r.ok = false; r.files.clear(); return r; }
+    if (LiveState ls = live_state(g); ls.present()) { wstr e; if (!live_remove(g, e)) r.error = e; }
+    ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);
     r.summary = L"The game's own settings are back";
     log_line(L"Restore " + g.name);
     return r;
 }
 
 // ---------------------------------------------------------------- proof test: 25% render scale for one start
-bool proof_test_on(const Game& g) { if (!g.unreal()) return other_proof_on(g); return !g.config_dir.empty() && has_marker(config_file(g, L"Engine"), PBEGIN); }
+bool proof_test_on(const Game& g) { return g.unreal() ? any_file_has(g, PBEGIN) : other_proof_on(g); }
 bool proof_test(const Game& g, bool on, wstr& err) {
     if (!g.unreal()) return other_proof_test(g, on, err);
     if (g.config_dir.empty()) { err = L"Start the game once first, so Surreal knows where its settings are."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
-    if (on) make_backup(g);
+    if (on && !settle_folder(g, err)) return false;   // so uninstall can turn the test off even if nothing was applied
+    wstr gf = game_file(g, L".ini"), one = L"1";
+    std::vector<FileChange> changes;
     for (const wchar_t* f : { L"Engine", L"DeviceProfiles" }) {
-        wstr path = config_file(g, f);
-        IniText t = load_ini(path);
+        TextFile t; if (!load_config(t, g, f, on, err)) { if (err.empty()) continue; return false; }
         if (!t.existed && (!on || ieq(f, L"DeviceProfiles"))) continue;
-        bool locked = is_readonly(path);
-        std::vector<wstr> lines = t.lines;
-        strip(lines, PBEGIN, PEND);
-        if (on) {
-            if (!lines.empty()) lines.push_back(L"");
-            lines.push_back(PBEGIN);
-            if (ieq(f, L"Engine")) { lines.push_back(L"[SystemSettings]"); lines.push_back(L"r.ScreenPercentage=25"); }
-            else { lines.push_back(L"[" + dp_section(g) + L"]"); lines.push_back(L"+CVars=r.ScreenPercentage=25"); }
-            lines.push_back(PEND);
-        }
-        if (!write_ini(path, t, lines, locked, err)) return false;
+        if (!t.existed && !ini_write(gf, L"Created", f, &one)) { err = NO_RECORD; return false; }
+        strip(t.lines, PBEGIN, PEND);
+        if (on) add_proof(t, g, f);
+        FileChange c; c.path = t.path; c.now = t.bytes(); c.readonly = is_readonly(t.path);
+        if (!on && t.blank() && ini_read(gf, L"Created", f) == L"1") { c.gone = true; c.now.clear(); }
+        changes.push_back(c);
     }
-    return true;
+    return (!on || make_backup(g, err)) && commit(changes, err);
 }
 
 // ---------------------------------------------------------------- verification
@@ -343,8 +441,8 @@ bool ini_block_intact(const Game& g) {
     if (!g.unreal()) return other_intact(g);
     wstr p = config_file(g, L"Engine");
     if (!is_file(p)) return !ini_read(game_file(g, L".ini"), L"Applied", L"Signature").empty() ? false : true;
-    bool b = has_marker(p, BEGIN), e = has_marker(p, END);
-    return b && e;
+    TextFile t = peek(p);
+    return has(t, BEGIN) && has(t, END);
 }
 wstr latest_game_log(const Game& g) {
     wstr d = g.saved_dir + L"Logs\\";
@@ -474,15 +572,11 @@ bool caps_from_log(const Game& g, Caps& c) {
 // Data\Games\<id>.mysetup.<File>.ini, with Surreal's blocks left out. Saving only reads the game's files.
 // "Game's own" switches those lines off with a comment prefix (kept in the file); "My setup" writes the copy back.
 // Mod files (DLLs, paks) are never touched: only the settings files Surreal already manages.
-static const wchar_t* MINEOFF = L";Surreal-mine-off: ";
 static wstr my_path(const Game& g, const wstr& f, bool prev = false) { return game_file(g, (prev ? L".mysetup-previous." : L".mysetup.") + f + L".ini"); }
-static std::vector<wstr> user_lines(const IniText& t) {
-    std::vector<wstr> lines = t.lines;
-    strip(lines, BEGIN, END);
-    strip(lines, PBEGIN, PEND);
-    restore_off(lines);
-    for (auto& l : lines) if (starts_with_i(l, MINEOFF)) l = l.substr(wcslen(MINEOFF));
-    return lines;
+static std::vector<wstr> user_lines(TextFile t) {
+    without_surreal(t.lines);
+    switch_on(t.lines, MINEOFF);
+    return t.lines;
 }
 // Active key=value lines, with their section. [Core.System] (paths the engine writes itself) is left out.
 static bool key_line(const wstr& l, const wstr& sec, wstr& k, wstr& v) {
@@ -508,7 +602,7 @@ static std::vector<MyLine> parse_my(const wstr& file, const std::vector<wstr>& l
 std::vector<MyLine> mysetup_lines_now(const Game& g) {
     std::vector<MyLine> all;
     if (!g.unreal() || g.config_dir.empty()) return all;
-    for (auto f : FILES) { auto v = parse_my(f, user_lines(load_ini(config_file(g, f)))); all.insert(all.end(), v.begin(), v.end()); }
+    for (auto f : FILES) { auto v = parse_my(f, user_lines(peek(config_file(g, f)))); all.insert(all.end(), v.begin(), v.end()); }
     return all;
 }
 MySetup mysetup_load(const Game& g) {
@@ -520,7 +614,7 @@ MySetup mysetup_load(const Game& g) {
         wstr p = my_path(g, f);
         if (!is_file(p)) continue;
         m.files.push_back(f);
-        auto v = parse_my(f, load_ini(p).lines);
+        auto v = parse_my(f, peek(p).lines);
         m.lines.insert(m.lines.end(), v.begin(), v.end());
     }
     m.have = true;
@@ -530,27 +624,27 @@ bool mysetup_save(const Game& g, int& count, wstr& err) {
     count = 0;
     if (!g.unreal()) { err = L"My setup works with Unreal Engine games."; return false; }
     if (g.config_dir.empty()) { err = L"Start the game once so it creates its settings files."; return false; }
-    wstr gf = game_file(g, L".ini");
-    mkdirs(parent_of(gf));
-    // Keep the copy being replaced as the previous one.
-    wstr old = ini_read(gf, L"MySetup", L"When");
-    if (!old.empty()) {
-        for (auto f : FILES) { delete_file(my_path(g, f, true)); if (is_file(my_path(g, f))) copy_file(my_path(g, f), my_path(g, f, true)); }
+    wstr gf = game_file(g, L".ini"), old = ini_read(gf, L"MySetup", L"When");
+    std::vector<FileChange> now, prev;   // everything is read before anything is written
+    bool same = !old.empty();
+    for (auto f : FILES) {
+        TextFile t; if (!load_config(t, g, f, false, err)) { if (!err.empty()) return false; t = TextFile(); }
+        t.lines = user_lines(t);
+        FileChange n, p; n.path = my_path(g, f); p.path = my_path(g, f, true);
+        n.gone = !t.existed || t.blank();
+        if (!n.gone) n.now = t.bytes();
+        p.gone = !is_file(n.path);
+        if (!p.gone && !read_file(n.path, p.now)) { err = couldnt_read(n.path); return false; }
+        if (p.gone != n.gone || p.now != n.now) same = false;
+        now.push_back(n); prev.push_back(p);
+        count += (int)parse_my(f, t.lines).size();
+    }
+    // The copy being replaced becomes the previous one, unless it's the same.
+    if (!old.empty() && !same) {
+        if (!commit(prev, err)) return false;
         ini_write(gf, L"MySetup", L"PreviousWhen", &old);
     }
-    for (auto f : FILES) {
-        IniText t = load_ini(config_file(g, f));
-        std::vector<wstr> lines = user_lines(t);
-        wstr p = my_path(g, f);
-        if (!t.existed || only_blank(lines)) { delete_file(p); continue; }
-        // Nothing of Surreal's in it: keep the file exactly as it is, line ends and blank lines too.
-        bool ours = false;
-        for (auto& l : t.lines) for (auto m : { BEGIN, PBEGIN, OFF, MINEOFF }) if (starts_with_i(trim(l), m)) ours = true;
-        str text = encode_text(ini_join(lines), t.enc);
-        if (!ours && !read_file(config_file(g, f), text)) { err = L"Couldn't read " + config_file(g, f); return false; }
-        if (!write_file(p, text)) { err = L"Couldn't write " + p; return false; }
-        count += (int)parse_my(f, lines).size();
-    }
+    if (!commit(now, err)) return false;
     wstr when = fmt(L"%llu", now_ft());
     ini_write(gf, L"MySetup", L"When", &when);
     log_line(L"My setup saved for " + g.name + fmt(L": %d lines", count));
@@ -578,83 +672,53 @@ static wstr line_sig(const MyLine& l) { return lower(l.file + L"|" + l.section +
 MyState mysetup_state(const Game& g, const MySetup& m) {
     MyState s;
     if (!g.unreal() || g.config_dir.empty()) return s;
+    std::multiset<wstr> saved, now;
     for (auto f : FILES) {
-        IniText t = load_ini(config_file(g, f));
+        TextFile t = peek(config_file(g, f));
         for (auto& l : t.lines) {
-            wstr tl = trim(l);
-            if (starts_with_i(tl, BEGIN)) s.surreal = true;
+            if (begins(l, BEGIN)) s.surreal = true;
             if (starts_with_i(l, MINEOFF)) s.mine_off = true;
         }
+        if (m.have) for (auto& l : parse_my(f, user_lines(t))) now.insert(line_sig(l));
     }
-    if (m.have) {
-        std::multiset<wstr> a, b;
-        for (auto& l : m.lines) a.insert(line_sig(l));
-        for (auto& l : mysetup_lines_now(g)) b.insert(line_sig(l));
-        s.matches = a == b;
-    }
+    for (auto& l : m.lines) saved.insert(line_sig(l));
+    s.matches = m.have && saved == now;
     return s;
-}
-bool mysetup_turn_on(const Game& g) {
-    if (!g.unreal() || g.config_dir.empty()) return false;
-    bool any = false;
-    for (auto f : FILES) {
-        wstr path = config_file(g, f);
-        IniText t = load_ini(path);
-        std::vector<wstr> lines = t.lines;
-        bool had = false;
-        for (auto& l : lines) if (starts_with_i(l, MINEOFF)) { l = l.substr(wcslen(MINEOFF)); had = true; }
-        if (!had) continue;
-        bool ro = is_readonly(path);
-        wstr e;
-        if (write_ini(path, t, lines, ro, e)) any = true;
-    }
-    return any;
 }
 bool mysetup_use(const Game& g, bool mine, wstr& err) {
     if (!g.unreal() || g.config_dir.empty()) { err = L"My setup works with Unreal Engine games."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
     MySetup m = mysetup_load(g);
     if (!m.have) { err = L"Save My setup first."; return false; }
-    make_backup(g);
-    if (mine) {
-        mysetup_turn_on(g);
-        for (auto f : FILES) {
-            wstr src = my_path(g, f), dst = config_file(g, f);
-            if (!is_file(src)) continue;
-            str raw;
-            if (!read_file(src, raw)) { err = L"Couldn't read " + src; return false; }
-            mkdirs(parent_of(dst));
-            set_readonly(dst, false);
-            if (!write_file(dst, raw)) { err = L"Couldn't write " + dst + L". Is it open in another program?"; return false; }
-        }
-        log_line(L"My setup put back for " + g.name);
-        return true;
-    }
-    // Game's own: switch off every saved line that's still in the files (the game's own later lines stay).
+    if (!settle_folder(g, err)) return false;
     std::multiset<wstr> saved;
     for (auto& l : m.lines) saved.insert(line_sig(l));
+    std::vector<FileChange> changes;
     for (auto f : FILES) {
-        wstr path = config_file(g, f);
-        IniText t = load_ini(path);
-        if (!t.existed) continue;
-        std::vector<wstr> lines = t.lines;
-        wstr sec; bool changed = false;
-        for (auto& l : lines) {
-            wstr n;
-            if (is_header(l, &n)) { sec = n; continue; }
-            wstr k, v;
-            if (!key_line(l, sec, k, v)) continue;
-            auto it = saved.find(line_sig({ f, sec, k, v }));
-            if (it == saved.end()) continue;
-            saved.erase(it);
-            l = MINEOFF + l; changed = true;
+        TextFile t; if (!load_config(t, g, f, false, err)) { if (err.empty()) continue; return false; }
+        FileChange c; c.path = t.path; c.readonly = is_readonly(t.path);
+        if (mine && is_file(my_path(g, f))) {
+            if (!read_file(my_path(g, f), c.now)) { err = couldnt_read(my_path(g, f)); return false; }
+            changes.push_back(c);
+            continue;
         }
-        if (!changed) continue;
-        bool ro = is_readonly(path);
-        if (!write_ini(path, t, lines, false, err)) return false;
-        if (ro) set_readonly(path, false);
+        if (mine) { if (!switch_on(t.lines, MINEOFF)) continue; }
+        else {   // Game's own: switch off every saved line that's still in the files (the game's own later lines stay)
+            wstr sec;
+            for (auto& l : t.lines) {
+                wstr n, k, v;
+                if (is_header(l, &n)) { sec = n; continue; }
+                if (!key_line(l, sec, k, v)) continue;
+                auto it = saved.find(line_sig({ f, sec, k, v }));
+                if (it != saved.end()) { saved.erase(it); l = MINEOFF + l; }
+            }
+            if (!t.existed) continue;
+        }
+        c.now = t.bytes();
+        changes.push_back(c);
     }
-    log_line(L"My setup switched off for " + g.name);
+    if (!make_backup(g, err) || !commit(changes, err)) return false;
+    log_line((mine ? L"My setup put back for " : L"My setup switched off for ") + g.name);
     return true;
 }
 // Compare: the saved lines against what Surreal's selected settings would write.
