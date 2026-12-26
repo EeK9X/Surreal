@@ -363,12 +363,23 @@ wstr safe_id(const wstr& id) {
     for (wchar_t ch : id) o += (iswalnum(ch) || ch == L'-' || ch == L'_') ? ch : L'_';
     return o;
 }
+bool game_named(const wstr& name) {
+    for (auto p : { L"steam_", L"epic_", L"gog_", L"xbox_", L"ea_", L"manual_" }) if (starts_with_i(name, p)) return true;
+    return false;
+}
+std::vector<wstr> game_files_in(const wstr& dir) {
+    std::vector<wstr> v;
+    for (auto& f : list_dir(join(dir, L"Games"), L"*")) if (game_named(f) && (ends_with_i(f, L".ini") || ends_with_i(f, L".txt"))) v.push_back(f);
+    return v;
+}
 wstr game_file(const Game& g, const wstr& ext) { return g_data_dir + L"Games\\" + safe_id(g.id) + ext; }
 
 void load_selection(const Game& g, Selection& s) {
     s = Selection();
     wstr f = game_file(g, L".ini");
     if (!is_file(f)) return;
+    str raw;
+    s.unread = !read_file(f, raw);
     s.profile = _wtoi(ini_read(f, L"Selection", L"Profile", L"2").c_str());
     if (s.profile < P_GAME || s.profile > P_CUSTOM) s.profile = P_RECOMMENDED;
     s.live = ini_read(f, L"Selection", L"Live", L"0") == L"1";
@@ -377,10 +388,11 @@ void load_selection(const Game& g, Selection& s) {
     s.console = ini_read(f, L"Selection", L"Console", L"0") == L"1";
     s.launch_args = ini_read(f, L"Selection", L"LaunchArgs");
     for (auto& k : ini_keys(f, L"Picks")) s.pick[narrow(k)] = _wtoi(ini_read(f, L"Picks", k).c_str());
-    str raw;
-    if (read_file(game_file(g, L".custom.txt"), raw)) { int enc; s.custom = decode_text(raw, &enc); }
+    if (wstr c = game_file(g, L".custom.txt"); read_file(c, raw)) { int enc; s.custom = decode_text(raw, &enc); }
+    else if (is_file(c)) s.unread = true;
 }
 void save_selection(const Game& g, const Selection& s) {
+    if (s.unread) return;
     wstr f = game_file(g, L".ini");
     ini_write_section(f, L"Selection", {
         { L"Profile", fmt(L"%d", s.profile) }, { L"Live", s.live ? L"1" : L"0" }, { L"LockFile", s.lock_file ? L"1" : L"0" }, { L"DeviceProfile", s.device_profile ? L"1" : L"0" },
@@ -392,6 +404,30 @@ void save_selection(const Game& g, const Selection& s) {
     if (s.custom.empty()) delete_file(game_file(g, L".custom.txt"));
     else write_file(game_file(g, L".custom.txt"), encode_text(s.custom, ENC_UTF8BOM));
     settings_changed();
+}
+bool is_custom_header(const wstr& l) { wstr t = trim(l); return t.size() > 2 && t[0] == L'[' && t.find(L']') == t.size() - 1; }
+wstr add_lines(const wstr& custom, const wstr& more) {
+    // A [Section] line counts for all the lines after it.
+    std::vector<wstr> all;
+    auto place = [&](const wstr& sec, const wstr& l) {
+        size_t at = 0, end = all.size() + 1;   // end: where the lines of the last part with this header stop
+        wstr cur;
+        for (; at <= all.size(); ++at) {
+            bool h = at < all.size() && is_custom_header(all[at]);
+            if ((h || at == all.size()) && ieq(cur, sec)) end = at;
+            if (h) cur = trim(all[at]);
+            else if (at < all.size() && ieq(cur, sec) && trim(all[at]) == trim(l)) return;
+        }
+        if (end > all.size()) { all.push_back(sec); end = all.size(); }
+        while (end > 0 && trim(all[end - 1]).empty()) --end;
+        all.insert(all.begin() + end, l);
+    };
+    if (!custom.empty()) all = split(replace_all(custom, L"\r", L""), L'\n');
+    wstr sec;
+    for (auto& l : split(replace_all(more, L"\r", L""), L'\n')) if (is_custom_header(l)) sec = trim(l); else if (!trim(l).empty()) place(sec, l);
+    wstr o;
+    for (auto& l : all) o += (o.empty() ? L"" : L"\r\n") + l;
+    return o;
 }
 static int tri_of(const wstr& v) { return v == L"1" ? T_YES : v == L"0" ? T_NO : T_UNKNOWN; }
 static wstr tri_text(int t) { return t == T_YES ? L"1" : t == T_NO ? L"0" : L""; }

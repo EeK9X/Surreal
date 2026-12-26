@@ -230,6 +230,11 @@ static bool ensure_ue4ss(wstr& extracted, const std::function<void(const wstr&, 
     write_file(done, UE4SS_SHA);
     return true;
 }
+void delete_ue4ss_cache() {
+    wstr d = ue4ss_cache_dir(), zip = d + L"UE4SS_" + UE4SS_VER + L".zip";
+    for (auto& f : { zip, zip + L".part", d + UE4SS_VER + L".ok", d + UE4SS_VER }) delete_tree(f);
+    RemoveDirectoryW(no_slash(d).c_str());
+}
 // The files of a UE4SS package Surreal puts into a game: without the mods it doesn't need. Nothing else is ever copied or deleted.
 static bool needed(const wstr& rel) {
     wstr r = lower(rel);

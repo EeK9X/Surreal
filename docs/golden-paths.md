@@ -52,7 +52,8 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | It works when | Checked by |
 |---|---|
 | The settings backup goes into its own folder, next to your files and never over them | `test_safety.py` |
-| Uninstall puts every game back and deletes only Surreal's files | `run_tests.py`, `test_safety.py`, `test_files.py` |
+| Uninstall puts every game back and deletes only Surreal's files, also when another program uses the same `Data` folder | `run_tests.py`, `test_safety.py`, `test_files.py` |
+| Saved choices, stutter results and records that can't be read for a moment are never saved over or deleted | `test_files.py`, `test_ui.py` |
 | Uninstall keeps its records when a game couldn't be put back, and finishes the next time | `test_safety.py` |
 
 ## The window

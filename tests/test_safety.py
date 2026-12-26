@@ -176,16 +176,18 @@ check(changed and rb(os.path.join(dsd, "ishimurapatch.ini")) == rb(os.path.join(
 
 # PresentMon runs as administrator: only the official file, with nothing else in its folder
 fresh(); run("--add", r"C:\Games\High On Life")
-pmd = os.path.join(DATA, "Cache", "PresentMon"); pm = os.path.join(pmd, "PresentMon-2.6.0-x64.exe")
+pmd = os.path.join(DATA, "Cache", "Surreal-PresentMon"); pm = os.path.join(pmd, "PresentMon-2.6.0-x64.exe")
 csv = os.path.join(DATA, "Measure", "run.csv")
 def measure(): return run("--measure", HOL, "--csv", "C:\\" + NAME + "\\Data\\Measure\\run.csv")
 os.makedirs(pmd); shutil.copy(sys.argv[5], pm)
 o = measure()
 check(o.startswith("error PresentMon in Surreal's Data folder isn't the official file") and not os.path.exists(csv) and not os.path.exists(pm), "a file that isn't the official PresentMon is never run")
 shutil.copy(sys.argv[4], os.path.join(APP, "Surreal.exe")); shutil.copy(sys.argv[5], pm)
+theirs = os.path.join(DATA, "Cache", "PresentMon", "theirs.dll"); put(theirs)
 put(os.path.join(pmd, "version.dll")); put(os.path.join(pmd, "PresentMon-2.6.0-x64.exe.local", "version.dll"))
 o = measure()
 check(o.startswith("measured") and (rb(csv) or b"").split() == [b"beside", b"PresentMon-2.6.0-x64.exe", b"done"], "PresentMon runs with nothing else in its folder")
+check(rb(theirs) == b"mine", "and that folder is Surreal's own, so nothing of another program is deleted for it")
 
 shutil.rmtree(DOCS, ignore_errors=True); shutil.rmtree(os.path.join(C, "Chosen"), ignore_errors=True)
 done()

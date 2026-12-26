@@ -53,7 +53,7 @@ bool TextFile::blank() const {
     for (auto& l : lines) if (!trim(l).empty()) return false;
     return true;
 }
-bool is_header(const wstr& l, wstr* name) {
+static bool is_header(const wstr& l, wstr* name = nullptr) {
     wstr t = trim(l);
     if (t.size() < 3 || t[0] != L'[' || t.back() != L']') return false;
     if (name) *name = t.substr(1, t.size() - 2);

@@ -68,6 +68,7 @@ static void load_applied(const Game& g) {
     A.applied_when = wcstoull(ini_read(f, L"Applied", L"When", L"0").c_str(), nullptr, 10);
     str raw; A.applied_custom.clear();
     if (read_file(game_file(g, L".applied-custom.txt"), raw)) { int e; A.applied_custom = decode_text(raw, &e); }
+    else if (is_file(game_file(g, L".applied-custom.txt"))) A.s.unread = true;
 }
 static void save_applied(const Game& g) {
     wstr f = game_file(g, L".ini");
@@ -158,7 +159,30 @@ static void learn_caps(Game& g) {
     if (live || log) save_caps(g, c);
     A.caps = load_caps(g);
 }
-void save_sel() { if (G()) save_selection(*G(), A.s); refresh_derived(); }
+static const wchar_t* UNREAD = L"Surreal couldn't read this game's saved choices, so it changed nothing. Another program may be using the file.";
+// False when the saved choices couldn't be read when the game was selected: nothing may be saved or applied over them. Tries again, and keeps what was typed since.
+static bool choices_ready() {
+    if (!A.s.unread) return true;
+    Game& g = *G();
+    Selection was = A.s;
+    load_selection(g, A.s);
+    load_applied(g);
+    if (A.s.unread) { A.s = was; show_toast(UNREAD, 2); return false; }
+    A.s.custom = add_lines(A.s.custom, was.custom);
+    if (!was.launch_args.empty()) A.s.launch_args = was.launch_args;
+    learn_caps(g);
+    save_selection(g, A.s);
+    sync_edits();
+    show_toast(L"Surreal couldn't read this game's saved choices at first. They're here now, so make your last change again.", 2);
+    return false;
+}
+bool save_sel() {
+    if (!G()) return false;
+    bool ok = choices_ready();
+    if (ok) save_selection(*G(), A.s);
+    refresh_derived();
+    return ok;
+}
 // Typing in Advanced is saved after a short pause, and at once when the box loses the focus, another game is selected or the window closes.
 static void save_typed() {
     if (!g_typed) return;
@@ -211,8 +235,7 @@ void discard_changes() {
     A.s.profile = detect_profile(A.s, *g, A.caps);
     if (A.s.profile != P_CUSTOM) A.s.pick.clear();
     sync_edits();
-    save_sel();
-    show_toast(L"Back to what's in the game now.");
+    if (save_sel()) show_toast(L"Back to what's in the game now.");
 }
 void show_toast(const wstr& text, int kind) { A.toast = text; A.toast_kind = kind; A.toast_until = GetTickCount64() + (kind ? 6000 : 4000); if (A.hwnd) SetTimer(A.hwnd, TM_TOAST, kind ? 6100 : 4100, nullptr); invalidate(); }
 void show_dialog(const wstr& title, const wstr& body, std::vector<wstr> buttons, int primary, std::function<void(int)> done, int danger) {
@@ -232,7 +255,8 @@ static void end_progress() { A.dlg.reset(); A.busy = false; invalidate(); }
 // ---------------------------------------------------------------- apply, play
 // live_added: the in-game check went in just before, for this Apply. When that fails, it comes out again.
 static ApplyResult apply_now(const Game& g, bool live_added) {
-    ApplyResult r = apply_game(g, A.s, A.caps);
+    ApplyResult r;
+    if (A.s.unread) { r.ok = false; r.error = UNREAD; } else r = apply_game(g, A.s, A.caps);
     if (r.ok) save_applied(g);
     else if (wstr e; live_added && !live_remove(g, e)) r.error += L"\n\n" + e;
     return r;
@@ -252,6 +276,7 @@ static void finish_apply(bool play_after, bool live_added = false) {
 void do_apply(bool play_after) {
     Game* g = G(); if (!g || A.busy) return;
     if (game_running(*g)) { A.running = true; show_toast(L"Close the game first. Settings take effect at the next start.", 2); return; }
+    if (!choices_ready()) { refresh_derived(); return; }
     auto go = [play_after]() {
         Game* g = G();
         LiveState ls = live_state(*g);
@@ -481,8 +506,8 @@ void copy_uuu_commands() {
 // ---------------------------------------------------------------- Live mode, proof test, restore
 void toggle_live(bool on) {
     Game* g = G(); if (!g || !g->anticheat.empty()) return;
-    A.s.live = on; save_sel();
-    show_toast(on ? L"The in-game check turns on when you apply." : L"The in-game check is removed when you apply.");
+    A.s.live = on;
+    if (save_sel()) show_toast(on ? L"The in-game check turns on when you apply." : L"The in-game check is removed when you apply.");
 }
 void proof_start() {
     Game* g = G(); if (!g) return;
@@ -532,6 +557,7 @@ void restore_game_flow() {
             ApplyResult r = restore_game(*g);
             if (!r.ok) { refresh_derived(); show_dialog(L"Couldn't restore", r.error, { L"OK" }, 0, nullptr); return; }
             wstr note = r.error;   // the in-game check couldn't be taken out
+            if (A.s.unread) load_selection(*g, A.s);   // the start-up options and switches stay
             A.s.live = false; A.s.custom.clear(); A.s.profile = P_GAME; A.s.pick.clear();
             save_selection(*g, A.s);
             forget_applied(*g);
@@ -558,26 +584,7 @@ static Selection unstash_surreal(const Game& g) {
 static void stash_typed(const Game& g) {
     if (A.s.custom.empty() && A.s.launch_args.empty()) return;
     Selection s = unstash_surreal(g);
-    // Each line goes under the section it was typed under: a [Section] line counts for all the lines after it.
-    std::vector<wstr> all;
-    auto place = [&](const wstr& sec, const wstr& l) {
-        size_t at = 0, end = all.size() + 1;   // end: where the lines of the last part with this header stop
-        wstr cur;
-        for (; at <= all.size(); ++at) {
-            bool h = at < all.size() && is_header(all[at]);
-            if ((h || at == all.size()) && ieq(cur, sec)) end = at;
-            if (h) cur = trim(all[at]);
-            else if (at < all.size() && ieq(cur, sec) && trim(all[at]) == trim(l)) return;
-        }
-        if (end > all.size()) { all.push_back(sec); end = all.size(); }
-        while (end > 0 && trim(all[end - 1]).empty()) --end;
-        all.insert(all.begin() + end, l);
-    };
-    if (!s.custom.empty()) all = split(replace_all(s.custom, L"\r", L""), L'\n');
-    wstr sec;
-    for (auto& l : split(replace_all(A.s.custom, L"\r", L""), L'\n')) if (is_header(l)) sec = trim(l); else if (!trim(l).empty()) place(sec, l);
-    s.custom.clear();
-    for (auto& l : all) s.custom += (s.custom.empty() ? L"" : L"\r\n") + l;
+    s.custom = add_lines(s.custom, A.s.custom);
     if (!A.s.launch_args.empty()) s.launch_args = A.s.launch_args;
     save_selection(stash_game(g), s);
 }
@@ -615,8 +622,10 @@ static bool mysetup_switch_now(int target, bool cli = false) {
     Game* g = G(); if (!g) return false;
     g_my_err.clear();
     if (game_running(*g)) { A.running = true; g_my_err = L"Close the game first."; if (!cli) show_toast(g_my_err, 2); return false; }
+    if (!choices_ready()) { g_my_err = UNREAD; refresh_derived(); return false; }
     if (A.mys.surreal || A.s.profile != P_GAME) stash_surreal(*g); else stash_typed(*g);
     Selection back = unstash_surreal(*g);
+    if (back.unread) { g_my_err = UNREAD; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", UNREAD, { L"OK" }, 0, nullptr); return false; }
     ApplyResult r = restore_game(*g);   // Surreal's lines and the in-game check out, switched-off lines back on
     if (!r.ok) { g_my_err = r.error; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", r.error, { L"OK" }, 0, nullptr); return false; }
     wstr e;
@@ -673,10 +682,27 @@ void mysetup_switch_flow(int target) {
     }
     confirm();
 }
-static std::vector<wstr> custom_lines(const wstr& c) { std::vector<wstr> v; for (auto& l : split(replace_all(c, L"\r", L""), L'\n')) v.push_back(trim(l)); return v; }
+// Advanced lines with what each one sets: nothing for a header, a comment or a line Surreal can't use.
+struct Typed { wstr line; std::vector<Entry> sets; };
+static std::vector<Typed> typed_lines(const Game& g, const wstr& custom) {
+    std::vector<Typed> v; wstr sec;
+    for (auto& l : split(replace_all(custom, L"\r", L""), L'\n')) {
+        v.push_back({ l, {} });
+        if (is_custom_header(l)) sec = l; else parse_lines(sec + L"\n" + l, g, "custom", v.back().sets, nullptr);
+    }
+    return v;
+}
+// Whether the line does what this row does, however it's written: under a [Section] line or with the section in front.
+static bool sets_row(const Typed& t, const CmpRow& r) {
+    if (t.sets.empty()) return ieq(trim(t.line), mysetup_custom_line(r));
+    const Entry& e = t.sets[0];
+    return ieq(e.file, r.cvar ? L"Engine" : r.file.c_str()) && ieq(e.section, r.cvar ? L"SystemSettings" : r.section.c_str()) && ieq(e.key, r.key) && ieq(e.value, trim(r.mine));
+}
 bool mysetup_added(const CmpRow& r) {
-    wstr want = mysetup_custom_line(r);
-    for (auto& l : custom_lines(A.my_target.custom)) if (ieq(l, want)) return true;
+    static wstr of; static std::vector<Typed> have;   // called while drawing: parsed again only when the lines changed
+    Game* g = G(); if (!g) return false;
+    if (wstr now = g->id + L"\n" + A.my_target.custom; of != now) { of = now; have = typed_lines(*g, A.my_target.custom); }
+    for (auto& t : have) if (sets_row(t, r)) return true;
     return false;
 }
 // Saves Surreal's settings after "Add to Surreal": the kept-aside copy, or the current selection (then Apply writes it).
@@ -686,14 +712,18 @@ static void save_target(const Game& g) {
     else { A.s = A.my_target; save_selection(g, A.s); sync_edits(); }
     refresh_derived();
 }
+static bool target_ready() {
+    if (!A.my_target.unread) return true;
+    if (choices_ready()) show_toast(UNREAD, 2);   // it's the kept-aside copy
+    refresh_derived();   // reads it again
+    return false;
+}
 void mysetup_add(const std::vector<CmpRow>& rows) {
-    Game* g = G(); if (!g) return;
+    Game* g = G(); if (!g || !target_ready()) return;
     int n = 0;
     for (auto& r : rows) {
         if ((r.kind != CMP_DIFF && r.kind != CMP_MINE) || mysetup_added(r)) continue;
-        wstr c = A.my_target.custom;
-        while (!c.empty() && (c.back() == L'\n' || c.back() == L'\r' || c.back() == L' ')) c.pop_back();
-        A.my_target.custom = (c.empty() ? L"" : c + L"\r\n") + mysetup_custom_line(r);
+        A.my_target.custom = add_lines(A.my_target.custom, mysetup_custom_line(r));
         ++n;
     }
     if (!n) return;
@@ -703,9 +733,9 @@ void mysetup_add(const std::vector<CmpRow>& rows) {
     show_toast(what + (stash ? L" They're used when you switch to Surreal's settings." : L" Apply to write them into the game."));
 }
 void mysetup_remove(const CmpRow& r) {
-    Game* g = G(); if (!g) return;
-    wstr want = mysetup_custom_line(r), out;
-    for (auto& l : split(replace_all(A.my_target.custom, L"\r", L""), L'\n')) { if (ieq(trim(l), want)) continue; out += (out.empty() ? L"" : L"\r\n") + l; }
+    Game* g = G(); if (!g || !target_ready()) return;
+    wstr out;
+    for (auto& t : typed_lines(*g, A.my_target.custom)) if (!sets_row(t, r)) out += (out.empty() ? L"" : L"\r\n") + t.line;
     A.my_target.custom = trim(out).empty() ? L"" : out;
     save_target(*g);
     show_toast(L"Taken out of Surreal's settings.");
@@ -804,7 +834,7 @@ static void measure_go() {
     int gen = ++g_measure_gen;
     // A file per run: a stopped run's PresentMon may still be writing its own.
     wstr mdir = g_data_dir + L"Measure\\";
-    for (auto& f : list_dir(mdir, L"*.csv")) delete_file(mdir + f);   // leftovers; one still open just stays
+    for (auto& f : list_dir(mdir, L"run-*.csv")) delete_file(mdir + f);   // leftovers; one still open just stays
     wstr csv = mdir + fmt(L"run-%llu-%d.csv", (unsigned long long)GetTickCount64(), gen);
     A.measuring = true; A.measuring_id = g->id;
     A.measure_t0 = 0;   // set when Windows has given permission and PresentMon runs
@@ -820,7 +850,7 @@ static void measure_go() {
         if (captured && !ok && !game_running(copy)) err = L"The game closed before the minute was up. Nothing was saved.";
         post_ui([ok, err, r, copy, gen, label]() mutable {
             if (gen != g_measure_gen) return;
-            if (ok) { r.when = now_ft(); r.label = label; save_run(copy, r); }
+            if (ok) { r.when = now_ft(); r.label = label; if (!save_run(copy, r)) { ok = false; err = L"Measured, but Surreal couldn't save the result. Another program may be using its file of earlier results."; } }
             A.measuring = false; A.measuring_id.clear();
             MessageBeep(ok ? MB_ICONASTERISK : MB_ICONEXCLAMATION);
             FLASHWINFO fw = { sizeof(fw), A.hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG, 3, 0 };
@@ -910,22 +940,13 @@ static wstr backup_dir_in(const wstr& picked) {
     wstr d = no_slash(picked);
     return ieq(file_part(d), BK_NAME) || ieq(d, backup_in_use()) ? d : join(d, BK_NAME);
 }
-// Files in the copy's Games folder that Surreal wrote: named after a game's id, as in Data\Games.
-static std::vector<wstr> backup_files_in(const wstr& dir) {
-    std::vector<wstr> v;
-    for (auto& f : list_dir(join(dir, L"Games"), L"*")) {
-        if (!ends_with_i(f, L".ini") && !ends_with_i(f, L".txt")) continue;
-        for (auto p : { L"steam_", L"epic_", L"gog_", L"xbox_", L"ea_", L"manual_" }) if (starts_with_i(f, p)) { v.push_back(f); break; }
-    }
-    return v;
-}
 static bool mirror_to(const wstr& dir) {
     wstr from = g_data_dir + L"Games\\", to = join(dir, L"Games\\");
     bool ok = mkdirs(to) && write_file(join(dir, BK_NOTE), BK_MARK);
     ok = (!is_file(app_ini()) || copy_file(app_ini(), join(dir, L"Surreal.ini"))) && ok;
-    for (auto& f : list_dir(from, L"*")) ok = copy_file(from + f, to + f) && ok;
+    for (auto& f : game_files_in(g_data_dir)) ok = copy_file(from + f, to + f) && ok;
     // Surreal's files deleted here are deleted there too.
-    for (auto& f : backup_files_in(dir)) if (!is_file(from + f)) delete_file(to + f);
+    for (auto& f : game_files_in(dir)) if (!is_file(from + f)) delete_file(to + f);
     return ok;
 }
 void settings_changed() {
@@ -935,7 +956,7 @@ void settings_changed() {
 // Deletes a copy Surreal made. A folder goes only when it's Surreal's own and nothing else is left in it.
 static void delete_backup(const wstr& dir) {
     if (!is_file(join(dir, BK_NOTE))) return;
-    for (auto& f : backup_files_in(dir)) delete_file(join(dir, L"Games\\" + f));
+    for (auto& f : game_files_in(dir)) delete_file(join(dir, L"Games\\" + f));
     delete_file(join(dir, L"Surreal.ini")); delete_file(join(dir, BK_NOTE));
     for (auto& d : list_dir(dir, wstr(BK_OLD) + L"*", true, false)) delete_backup(join(dir, d));
     RemoveDirectoryW(join(dir, L"Games").c_str());
@@ -948,7 +969,7 @@ static bool restore_from(const wstr& picked, wstr& err) {
     wstr keep = backup_in_use();
     copy_file(join(dir, L"Surreal.ini"), app_ini());
     mkdirs(g_data_dir + L"Games");
-    for (auto& f : backup_files_in(dir)) copy_file(join(dir, L"Games\\" + f), g_data_dir + L"Games\\" + f);
+    for (auto& f : game_files_in(dir)) copy_file(join(dir, L"Games\\" + f), g_data_dir + L"Games\\" + f);
     if (!keep.empty()) ini_write(app_ini(), L"Backup", L"Folder", &keep);
     return true;
 }
@@ -1052,6 +1073,24 @@ static std::vector<Touched> touched_games() {
     }
     return out;
 }
+// Deletes what Surreal keeps in Data, by name, and each folder once it's empty: another program in the same folder can use Data too.
+static void delete_data() {
+    auto each = [](const wchar_t* dir, bool dirs, const std::function<bool(const wstr&)>& ours) {
+        wstr d = g_data_dir + dir + L"\\";
+        for (auto& f : list_dir(d, L"*", dirs, !dirs)) if (ours(f)) delete_tree(d + f);   // a file here, or a folder of ours
+        RemoveDirectoryW(no_slash(d).c_str());
+    };
+    delete_file(app_ini());
+    each(L"Games", false, [](const wstr& f) { return game_named(f) && (wild(L"*.ini", f.c_str()) || wild(L"*.txt", f.c_str()) || wild(L"*.was", f.c_str()) || wild(L"*.surreal-tmp", f.c_str())); });
+    each(L"Backups", true, game_named);
+    each(L"Reports", false, game_named);
+    each(L"Measure", false, [](const wstr& f) { return wild(L"run-*.csv", f.c_str()); });
+    delete_ue4ss_cache(); delete_presentmon();
+    each(L"Cache", false, [](const wstr& f) { return ieq(f, L"engines.ini"); });
+    update_delete_files();
+    each(L"Logs", false, [](const wstr& f) { return starts_with_i(f, L"surreal.log"); });
+    RemoveDirectoryW(no_slash(g_data_dir).c_str());
+}
 // mode: 0 ask, 1 keep settings, 2 delete everything. revert: -1 ask (checkbox), 0/1 forced.
 static int run_uninstall(HWND owner, int mode, int revert) {
     const bool interactive = mode == 0;
@@ -1106,6 +1145,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
         if (t.g.unreal() && live_state(t.g).present()) { wstr e; if (live_remove(t.g, e)) ++lived; else report += L"\n" + t.g.name + L": " + e; }
         else if (t.live) ++lived;
     }
+    for (auto& f : game_files_in(g_data_dir)) if (str raw; !read_file(g_data_dir + L"Games\\" + f, raw)) report += L"\nCouldn't read Data\\Games\\" + f + L".";
     // Data holds the only record of what Surreal changed, so it stays when something couldn't be undone.
     bool keep_data = !report.empty();
     wstr kept, note, e;
@@ -1115,7 +1155,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     } else for (wstr d : { backup_in_use(), default_backup() }) if (!d.empty()) delete_backup(d);
     log_line(L"Uninstall: reverted " + fmt(L"%d, live removed %d", reverted, lived) + report);
     // Surreal's own files. Never the whole folder: the user may have unzipped into Downloads.
-    if (!keep_data) delete_tree(no_slash(g_data_dir));
+    if (!keep_data) delete_data();
     for (auto& f : surreal_docs()) delete_file(f);
     for (auto& f : update_leftovers()) if (is_file(f)) delete_file(f);   // the previous version's files after an update
     wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH);
@@ -1590,12 +1630,12 @@ static int cli(int argc, wchar_t** argv) {
         out(fmt(L"state have=%d surreal=%d off=%d matches=%d lines=%d now=%d profile=%d", A.my.have, A.mys.surreal, A.mys.mine_off, A.mys.matches, (int)A.my.lines.size(), A.my_now, A.s.profile));
         return 0;
     }
-    if (!arg(L"--my-add").empty()) {   // --my-add <game> --key <key>: that row's value into Advanced lines
+    if (!arg(L"--my-add").empty()) {   // --my-add <game> --key <key> [--remove]: that row's value into Advanced lines, or out of them
         int i = game_arg(L"--my-add"); if (i < 0) return 1;
         select_game(i);
         wstr k = arg(L"--key"); std::vector<CmpRow> v;
         for (auto& r : A.cmp) if (ieq(r.key, k) || k == L"*") v.push_back(r);
-        mysetup_add(v);
+        if (flag(L"--remove")) for (auto& r : v) mysetup_remove(r); else mysetup_add(v);
         out(L"custom " + replace_all(A.my_target.custom, L"\r\n", L"\\n"));
         return 0;
     }

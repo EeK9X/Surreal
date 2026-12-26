@@ -1,10 +1,4 @@
-Restore and uninstall now put your settings files back exactly as they were, blank lines and old text formats included.
-Apply stops before it changes anything when a file can't be read or backed up, and undoes its own changes when it can't finish.
-Lines you add below Surreal's in a settings file keep their section after Restore.
-Turning the in-game check on or off never replaces or deletes files that were already in the game's folder.
-Advanced lines you type while Game's own or My setup is in use are kept.
-Files you made read-only stay read-only.
-Restore tells you when the in-game check couldn't be removed.
-Updates and uninstall leave another program's README and license files alone when they share Surreal's folder.
-The stutter check clears anything that doesn't belong out of PresentMon's folder before running it.
-Start-up options with accented or non-Latin letters now reach Steam and Epic correctly.
+Uninstall and updates delete only Surreal's own files in the Data folder, so files another program keeps there stay.
+A game's saved choices are kept when another program is using their file for a moment. The same goes for stutter results and the record Surreal uses to put a game's files back.
+Add to Surreal's settings puts a line in the right section when your Advanced lines end in a different one.
+PresentMon has its own folder now, so the first stutter check downloads it again (about 1 MB).

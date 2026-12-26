@@ -113,7 +113,7 @@ int pending_count();
 bool tweak_changed(const Tweak& t);
 void set_pick(const Tweak& t, int choice);
 void set_profile(int p);
-void save_sel();                   // the selected game's choices, then refresh_derived
+bool save_sel();                   // the selected game's choices, then refresh_derived. False: they couldn't be read before, so the change wasn't kept
 void discard_changes();
 void do_apply(bool play_after);
 void do_play();

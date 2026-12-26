@@ -349,9 +349,9 @@ static wstr unesc(const wstr& s) {
     }
     return o;
 }
-static std::vector<Orig> load_orig(const wstr& p) {
+static std::vector<Orig> load_orig(const wstr& p, wstr* err = nullptr) {   // err: set when the record is there but can't be read
     std::vector<Orig> v; str raw;
-    if (!read_file(p, raw)) return v;
+    if (!read_file(p, raw)) { if (err && is_file(p)) *err = couldnt_read(p); return v; }
     int enc; wstr w = decode_text(raw, &enc);
     for (auto& l : split(replace_all(w, L"\r", L""), L'\n')) {
         auto f = split(l, L'\t');
@@ -437,7 +437,9 @@ static bool write_entries(const Game& g, const std::vector<const Entry*>& es, co
 }
 // Undoes what the record says, then drops the record.
 static bool put_back(const Game& g, const wstr& record, std::vector<wstr>* touched, wstr& err) {
-    if (!revert(g, load_orig(record), touched, err)) return false;
+    wstr bad; auto rec = load_orig(record, &bad);
+    if (!bad.empty()) { err = bad; return false; }
+    if (!revert(g, rec, touched, err)) return false;
     if (save_orig(record, {})) return true;
     err = NO_RECORD;
     return false;
@@ -461,7 +463,9 @@ ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c) {
         before.push_back({ p, raw });
     }
     // The backup is made of the game's own files, without Surreal's lines, so restoring one never leaves lines without records.
-    bool out = revert(g, load_orig(op), &touched, r.error);
+    wstr bad; auto rec = load_orig(op, &bad);
+    if (!bad.empty()) { r.error = bad; r.ok = false; return r; }
+    bool out = revert(g, rec, &touched, r.error);
     if (out && is_file(op) && !MoveFileExW(op.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING)) { r.error = NO_RECORD; out = false; }
     if (!out || !make_backup(g, r.error) || !write_entries(g, mine, op, touched, r.error)) {
         // The record goes back first; without it the files stay without Surreal's lines.
@@ -500,7 +504,7 @@ ApplyResult restore_other(const Game& g) {
     log_line(L"Restore " + g.name);
     return r;
 }
-bool other_has_changes(const Game& g) { return !load_orig(game_file(g, L".orig.txt")).empty() || other_proof_on(g); }
+bool other_has_changes(const Game& g) { wstr bad; return !load_orig(game_file(g, L".orig.txt"), &bad).empty() || !bad.empty() || other_proof_on(g); }
 bool other_intact(const Game& g) {
     // Every line Surreal wrote is still in its file (a game update can replace boot.config or user.cfg).
     for (auto& o : load_orig(game_file(g, L".orig.txt"))) {
@@ -515,7 +519,7 @@ bool other_intact(const Game& g) {
 }
 
 // ---------------------------------------------------------------- proof test (Frostbite: the engine's own frame-rate counter)
-bool other_proof_on(const Game& g) { return g.engine == E_FROSTBITE && !load_orig(game_file(g, L".proof.txt")).empty(); }
+bool other_proof_on(const Game& g) { wstr bad; return g.engine == E_FROSTBITE && (!load_orig(game_file(g, L".proof.txt"), &bad).empty() || !bad.empty()); }
 bool other_proof_test(const Game& g, bool on, wstr& err) {
     if (g.engine != E_FROSTBITE) { err = L"The proof test is for Unreal and Frostbite games."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
