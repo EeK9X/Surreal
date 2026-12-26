@@ -68,8 +68,8 @@ pub(crate) fn ansi_bytes(text: &str) -> Vec<u8> {
     let byte = |c: char| (0x80..=0xFFu8).find(|&b| decode_text(&[b]).0.chars().eq([c]));
     let mut out = Vec::new();
     for c in text.chars() {
-        match byte(c) {
-            Some(b) if !c.is_ascii() => out.push(b),
+        match if c.is_ascii() { None } else { byte(c) } {
+            Some(b) => out.push(b),
             _ => out.extend(c.to_string().bytes()),
         }
     }
@@ -250,7 +250,7 @@ impl Doc {
         had
     }
     /// Comments out the user's keys that Surreal now sets. A console variable counts in both of its sections.
-    fn disable_conflicts(&mut self, entries: &[&Entry]) {
+    pub(crate) fn disable_conflicts(&mut self, entries: &[&Entry]) {
         let mut by_key: HashMap<String, Vec<&Entry>> = HashMap::new();
         for e in entries {
             by_key.entry(lower(&e.key)).or_default().push(e);
@@ -266,7 +266,7 @@ impl Doc {
             by_key.get(&lower(trim(k))).is_some_and(|v| v.iter().any(same))
         });
     }
-    fn insert_blocks(&mut self, entries: &[&Entry]) {
+    pub(crate) fn insert_blocks(&mut self, entries: &[&Entry]) {
         let mut sections: Vec<(&str, Vec<String>)> = Vec::new();
         for e in entries {
             let line = format!("{}={}", e.key, e.value);
@@ -294,7 +294,7 @@ impl Doc {
         }
     }
     /// Always the last block, so it beats Surreal's own render scale.
-    fn add_proof(&mut self, g: &Game, file: &str) {
+    pub(crate) fn add_proof(&mut self, g: &Game, file: &str) {
         let (sec, line) = if file == "Engine" {
             ("SystemSettings".into(), "r.ScreenPercentage=25")
         } else {

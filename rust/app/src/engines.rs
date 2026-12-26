@@ -70,7 +70,7 @@ fn read_part(p: &str, max: u64, from_end: bool) -> Vec<u8> {
     read().unwrap_or_default()
 }
 /// "2022.3.20f1", "5.6.7p4" or "6000.0.23f1" inside the first bytes of a Unity data file.
-fn find_unity_version(b: &[u8]) -> Option<String> {
+pub(crate) fn find_unity_version(b: &[u8]) -> Option<String> {
     let digits = |from: usize| b[from..].iter().take_while(|c| c.is_ascii_digit()).count();
     let version_at = |start: usize| -> Option<String> {
         let mut at = start;
@@ -423,14 +423,14 @@ impl TextFile {
         let raw = apply::read_existing(path)?;
         let existed = raw.is_some();
         let raw = raw.unwrap_or_default();
-        if raw.starts_with(&[0xFE, 0xFF]) {
+        let (decoded, enc) = decode_text(&raw);
+        // Cut-off or broken UTF-16 would not be written back as it was.
+        if raw.starts_with(&[0xFE, 0xFF]) || enc == Enc::Utf16 && encode_text(&decoded, enc) != raw {
             return Err(format!("{path} is in a text format Surreal can't write, so it leaves the file alone."));
         }
-        let (text, enc) = match decode_text(&raw) {
-            (text, Enc::Utf16) => (text, Enc::Utf16),
-            (_, enc) => (as_chars(raw.strip_prefix(BOM).unwrap_or(&raw)), enc),
-        };
-        let crlf = text.contains("\r\n") || !text.contains('\n');
+        let text = if enc == Enc::Utf16 { decoded } else { as_chars(raw.strip_prefix(BOM).unwrap_or(&raw)) };
+        // A lone \r at the very end counts too: a line added after it would make the two one line end.
+        let crlf = text.contains("\r\n") || !text.contains('\n') || text.ends_with('\r');
         let final_nl = text.is_empty() || text.ends_with('\n');
         let mut lines: Vec<String> = text.split('\n').map(Into::into).collect();
         if final_nl {
@@ -571,7 +571,7 @@ enum Kind {
 /// One change, a line in Data\Games\<id>.orig.txt (or .proof.txt):
 /// file, section, key, kind (A, L, C or S), original line, line Surreal wrote; tabs between them.
 #[derive(Clone, Debug, PartialEq)]
-struct Orig {
+pub(crate) struct Orig {
     file: String,
     section: String,
     key: String,
@@ -600,14 +600,14 @@ fn unesc(s: &str) -> String {
     }
     o
 }
-fn parse_orig(l: &str) -> Option<Orig> {
+pub(crate) fn parse_orig(l: &str) -> Option<Orig> {
     let f: Vec<&str> = l.split('\t').collect();
     let [file, section, key, kind, line, written] = f[..] else { return None };
     let kind = KINDS.iter().find(|k| k.0 == kind)?.1;
     let [file, section, key, line, written] = [file, section, key, line, written].map(unesc);
     Some(Orig { file, section, key, kind, line, written })
 }
-fn load_orig(p: &str) -> Vec<Orig> {
+pub(crate) fn load_orig(p: &str) -> Vec<Orig> {
     split_lines(&read_text(p)).iter().filter_map(|l| parse_orig(l)).collect()
 }
 fn save_orig(p: &str, v: &[Orig]) -> bool {
@@ -644,7 +644,7 @@ fn files_of<'a>(all: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 }
 
 /// Undoes the recorded changes in every file. The files it touched.
-fn revert(g: &Game, rec: &[Orig]) -> Result<Vec<String>, String> {
+pub(crate) fn revert(g: &Game, rec: &[Orig]) -> Result<Vec<String>, String> {
     let mut touched = Vec::new();
     for f in files_of(rec.iter().map(|o| o.file.as_str())) {
         // Ishimura Patch's settings can still be there after the patch itself is gone.
@@ -688,7 +688,7 @@ fn revert(g: &Game, rec: &[Orig]) -> Result<Vec<String>, String> {
     Ok(touched)
 }
 /// Writes the entries (Boot, UserCfg, Ishimura) and records what each line was before. The files it wrote.
-fn write_entries(g: &Game, es: &[&Entry], record: &str) -> Result<Vec<String>, String> {
+pub(crate) fn write_entries(g: &Game, es: &[&Entry], record: &str) -> Result<Vec<String>, String> {
     let (mut rec, mut files) = (Vec::new(), Vec::new());
     for f in files_of(es.iter().map(|e| e.file.as_str())) {
         let path = other_file_path(g, f);
@@ -915,7 +915,7 @@ pub fn unity_log(g: &Game) -> UnityLog {
         }
     }
 }
-fn parse_unity_log(raw: &[u8], when: u64) -> UnityLog {
+pub(crate) fn parse_unity_log(raw: &[u8], when: u64) -> UnityLog {
     const VERSION: &str = "Initialize engine version:";
     let mut u = UnityLog::default();
     for l in String::from_utf8_lossy(raw).lines().map(trim) {

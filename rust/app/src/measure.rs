@@ -156,7 +156,7 @@ fn number(field: &[u8]) -> Option<f64> {
 pub fn analyze_frames(csv: &str, exe_name: &str, skip_seconds: f64) -> Result<Run, String> {
     analyze(&read_file(csv).ok_or("Couldn't read the measurement.")?, exe_name, skip_seconds)
 }
-fn analyze(raw: &[u8], exe_name: &str, skip_seconds: f64) -> Result<Run, String> {
+pub(crate) fn analyze(raw: &[u8], exe_name: &str, skip_seconds: f64) -> Result<Run, String> {
     let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw);
     let mut lines = raw.split(|&c| c == b'\n');
     let head = csv_fields(lines.next().unwrap_or_default());
@@ -239,7 +239,7 @@ fn analyze(raw: &[u8], exe_name: &str, skip_seconds: f64) -> Result<Run, String>
 fn runs_file(g: &Game) -> String {
     game_file(g, ".runs.txt")
 }
-fn parse_run(line: &str) -> Option<Run> {
+pub(crate) fn parse_run(line: &str) -> Option<Run> {
     let f: Vec<&str> = line.split('\t').collect();
     let num = |i: usize| f.get(i).and_then(|s| to_num(s));
     let int = |i: usize| f.get(i).and_then(|s| s.parse().ok());

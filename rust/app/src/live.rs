@@ -102,7 +102,7 @@ pub fn read_live_caps(g: &Game, c: &mut Caps) -> bool {
     c.when = file_time(&p);
     true
 }
-fn caps_from_report(text: &str, c: &mut Caps) -> bool {
+pub(crate) fn caps_from_report(text: &str, c: &mut Caps) -> bool {
     let mut any = false;
     for l in text.lines() {
         let f: Vec<&str> = l.split('\t').collect();
@@ -304,7 +304,7 @@ fn remove_ue4ss(g: &Game) -> bool {
 
 /// Switches Surreal's mod on in UE4SS's list of mods, or takes it out (`console`: None). Other lines stay.
 /// `ours`: Surreal's own UE4SS copy, which also gets the in-game console.
-fn write_mods_txt(mods: &str, ours: bool, console: Option<bool>) -> bool {
+pub(crate) fn write_mods_txt(mods: &str, ours: bool, console: Option<bool>) -> bool {
     let p = mods.to_string() + "mods.txt";
     let raw = read_file(&p).unwrap_or_default();
     let (text, enc) = decode_text(&raw);
@@ -326,7 +326,7 @@ fn write_mods_txt(mods: &str, ours: bool, console: Option<bool>) -> bool {
 }
 const CONSOLE_MOD: &str = "ConsoleEnablerMod";
 /// The lines that stay, and where Surreal's go: before the built-in Keybinds line, which UE4SS wants last.
-fn other_mods(text: &str, stays: impl Fn(&str) -> bool) -> (Vec<String>, usize) {
+pub(crate) fn other_mods(text: &str, stays: impl Fn(&str) -> bool) -> (Vec<String>, usize) {
     let name = |l: &str| trim(l.split(':').next().unwrap_or("")).to_string();
     let mut lines = split_lines(text);
     lines.retain(|l| {
@@ -346,7 +346,7 @@ fn without_blank_end(mut lines: Vec<String>) -> Vec<String> {
 }
 
 /// What the mod reads: S is set and verified, V only verified.
-fn list_text(entries: &[Entry]) -> String {
+pub(crate) fn list_text(entries: &[Entry]) -> String {
     let mut o = "# Surreal Live mode list. S = set and verify, V = verify only (read at startup).\n".to_string();
     for e in entries {
         let engine = ieq(&e.file, "Engine")

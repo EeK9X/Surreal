@@ -143,7 +143,7 @@ fn looks_unreal(root: &str) -> bool {
 /// Bytes a build string can take: 60 UTF-16 letters.
 const BUILD_LEN: usize = 120;
 /// "++UE5+Release-5.3" (UTF-16) is compiled into nearly every Unreal program.
-fn build_version(mut file: impl Read, buf: &mut [u8]) -> Option<(i32, i32)> {
+pub(crate) fn build_version(mut file: impl Read, buf: &mut [u8]) -> Option<(i32, i32)> {
     let mut len = 0;
     loop {
         let mut eof = false;
@@ -204,7 +204,7 @@ fn utoc_version(paks: &str) -> i32 {
     list_files(paks, "*.utoc").iter().filter_map(one).max().unwrap_or(0)
 }
 /// The version in the footer: right after the last magic number in the last 1 KB.
-fn pak_footer(tail: &[u8]) -> Option<i32> {
+pub(crate) fn pak_footer(tail: &[u8]) -> Option<i32> {
     let at = tail.windows(4).rposition(|w| w == [0xE1, 0x12, 0x6F, 0x5A])?;
     let v = u32::from_le_bytes(tail.get(at + 4..at + 8)?.try_into().ok()?);
     (1..20).contains(&v).then_some(v as i32)
@@ -524,7 +524,7 @@ fn store_file(p: &str) -> String {
     if file_size(p) > 16 << 20 { String::new() } else { read_text(p) }
 }
 /// Every value of a key in Valve's format: "key" "value" pairs, { } around groups.
-fn vdf_values(text: &str, key: &str) -> Vec<String> {
+pub(crate) fn vdf_values(text: &str, key: &str) -> Vec<String> {
     let (mut out, mut last) = (Vec::new(), None::<String>);
     let mut it = text.chars();
     while let Some(c) = it.next() {
@@ -552,7 +552,7 @@ fn vdf_values(text: &str, key: &str) -> Vec<String> {
     out
 }
 /// An attribute of the first tag with that name, empty if it has none.
-fn xml_attr(xml: &str, tag: &str, attr: &str) -> String {
+pub(crate) fn xml_attr(xml: &str, tag: &str, attr: &str) -> String {
     let space = [' ', '\t', '\r', '\n'];
     let start = format!("<{tag}");
     let Some(mut rest) = xml.split(&start).skip(1).find(|r| r.starts_with(space)) else { return String::new() };
@@ -573,7 +573,7 @@ fn xml_attr(xml: &str, tag: &str, attr: &str) -> String {
     String::new()
 }
 /// Folders in an Xbox drive's .GamingRoot: "RGBX", a count, then zero-ended UTF-16 names.
-fn gaming_root(raw: &[u8]) -> Vec<String> {
+pub(crate) fn gaming_root(raw: &[u8]) -> Vec<String> {
     let w: Vec<u16> =
         raw.get(8..).unwrap_or_default().as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
     String::from_utf16_lossy(&w).split('\0').map(|s| trim(s).to_string()).filter(|s| !s.is_empty()).collect()
@@ -716,7 +716,7 @@ impl Scan<'_> {
     }
 }
 /// The game and its folder's name. None: not a game, or a file that was cut off.
-fn steam_manifest(acf: &str) -> Option<(Game, String)> {
+pub(crate) fn steam_manifest(acf: &str) -> Option<(Game, String)> {
     let get = |key| vdf_values(acf, key).into_iter().next().filter(|v| !v.is_empty());
     let id = get("appid").filter(|i| i.bytes().all(|b| b.is_ascii_digit()))?;
     let name = get("name").unwrap_or_default();
@@ -745,7 +745,7 @@ fn steam_art(g: &mut Game, root: &str) {
     g.art_hero = art("_library_hero.jpg", "library_hero.jpg");
     g.art_capsule = art("_header.jpg", "header.jpg");
 }
-fn epic_manifest(text: &str) -> Option<(Game, String)> {
+pub(crate) fn epic_manifest(text: &str) -> Option<(Game, String)> {
     let j = Json::parse(text).ok()?;
     let get = |key| j.get(key).str().unwrap_or("").to_string();
     let (app, main) = (get("AppName"), get("MainGameAppName"));
@@ -764,7 +764,7 @@ fn epic_manifest(text: &str) -> Option<(Game, String)> {
     };
     Some((g, get("InstallLocation").replace('/', "\\")))
 }
-fn xbox_config(config: &str, folder: &str) -> Game {
+pub(crate) fn xbox_config(config: &str, folder: &str) -> Game {
     let mut name = xml_attr(config, "ShellVisuals", "DefaultDisplayName");
     if name.is_empty() || starts_with_i(&name, "ms-resource") {
         name = folder.into();
