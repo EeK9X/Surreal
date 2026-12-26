@@ -1,0 +1,6 @@
+{
+  "version": "1.8.6-rust.1",
+  "notes": "First preview of Surreal rebuilt in Rust. Tested on a simulated Windows only, not on a real PC yet.",
+  "zip": "Surreal-Rust-1.8.6-rust.1-portable.zip",
+  "sha256": "85c466450fe78080b881dd5be68fbb89932909d353cf62853339d2429aacd5f3"
+}
