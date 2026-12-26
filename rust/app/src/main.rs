@@ -7,6 +7,8 @@ mod base;
 mod catalog;
 mod cli;
 mod engines;
+#[cfg(test)]
+mod fuzz_tests;
 mod games;
 mod live;
 mod look;

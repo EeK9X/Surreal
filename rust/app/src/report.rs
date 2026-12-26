@@ -68,7 +68,7 @@ fn rows(wanted: &[Entry]) -> Vec<VRow> {
     };
     wanted.iter().filter(|e| !ieq(&e.file, "DeviceProfiles")).map(row).collect()
 }
-fn from_live(text: &str, wanted: &[Entry]) -> Option<Report> {
+pub(crate) fn from_live(text: &str, wanted: &[Entry]) -> Option<Report> {
     let mut r = Report::default();
     let mut got = HashMap::new();
     for l in split_lines(text) {
@@ -119,7 +119,7 @@ fn cvar_ignored(line: &str) -> Option<(&str, &str)> {
     let ours = |s: &str| contains_i(s, "SystemSettings") || contains_i(s, "DeviceProfile");
     (ours(by) && !ours(previous) && !contains_i(previous, "Console")).then_some((name, previous))
 }
-fn from_log(text: &str, wanted: &[Entry]) -> Option<Report> {
+pub(crate) fn from_log(text: &str, wanted: &[Entry]) -> Option<Report> {
     let (mut set, mut ignored) = (HashMap::new(), HashMap::new());
     for l in text.lines() {
         if let Some((k, v)) = cvar_set(l) {
@@ -184,7 +184,7 @@ pub fn load_report(g: &Game, wanted: &[Entry]) -> Report {
     best.ini_intact = applied == 0 || ini_block_intact(g);
     best
 }
-fn ray_tracing(log: &str) -> Option<bool> {
+pub(crate) fn ray_tracing(log: &str) -> Option<bool> {
     let any = |of: [&str; 2]| of.iter().any(|t| log.contains(t));
     if any(["Ray tracing is enabled", "RayTracing is enabled"]) {
         return Some(true);

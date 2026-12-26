@@ -168,7 +168,7 @@ const ENGINE_PARTS: &[&str] = &[
 ];
 /// Lines of the dump whose names don't start like Unreal Engine's own, by name: the ones the game's developers added
 /// (Digital Foundry found Jedi: Survivor's hidden respawn.InterpolatedRendering this way).
-fn own_settings(dump: &str) -> BTreeMap<String, String> {
+pub(crate) fn own_settings(dump: &str) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
     for (name, line) in dump.lines().filter_map(dump_line) {
         let name = lower(&name);
@@ -212,7 +212,7 @@ pub fn uuu_game_settings(g: &Game) -> Result<(String, usize), String> {
     Ok((out, found.len()))
 }
 /// Lower-case name -> value.
-fn dump_values(dump: &str) -> BTreeMap<String, String> {
+pub(crate) fn dump_values(dump: &str) -> BTreeMap<String, String> {
     let one = |l: &str| {
         let (name, line) = dump_line(l)?;
         // Only a name: not a setting.
@@ -222,7 +222,7 @@ fn dump_values(dump: &str) -> BTreeMap<String, String> {
     };
     dump.lines().filter_map(one).collect()
 }
-fn compare(vals: &BTreeMap<String, String>, wanted: &[Entry]) -> Report {
+pub(crate) fn compare(vals: &BTreeMap<String, String>, wanted: &[Entry]) -> Report {
     let mut r = Report { have: true, source: "UUU dump".into(), ..Report::default() };
     for e in wanted.iter().filter(|e| !ieq(&e.file, "DeviceProfiles")) {
         let mut row = VRow { name: e.key.clone(), wanted: e.value.clone(), tweak: e.tweak.clone(), ..VRow::default() };
