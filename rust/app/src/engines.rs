@@ -828,15 +828,17 @@ pub fn restore_other(g: &Game) -> Result<Applied, String> {
         other_proof_test(g, false)?;
     }
     // Without a backup it still goes on: only recorded lines change, and each gets its original back.
+    let mut note = String::new();
     if let Err(e) = apply::make_backup(g) {
         log_line(&format!("Restore {}: no backup: {e}", g.name));
+        note = "The backup before it couldn't be made.".into();
     }
     let record = orig_path(g);
     let files = revert(g, &load_orig(&record)?)?;
     save_orig(&record, &[]);
     ini_write(&game_file(g, ".ini"), "Applied", "Signature", None);
     log_line(&format!("Restore {}", g.name));
-    Ok(Applied { summary: "The game's own settings are back".into(), files, ..Applied::default() })
+    Ok(Applied { summary: "The game's own settings are back".into(), note, files, ..Applied::default() })
 }
 pub fn other_has_changes(g: &Game) -> bool {
     has_record(&orig_path(g)) || other_proof_on(g)
