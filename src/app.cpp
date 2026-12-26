@@ -98,7 +98,7 @@ void refresh_derived() {
     if (!g->anticheat.empty()) A.s.live = false;
     A.ls = live_state(*g);
     A.live_err = live_problem(A.ls);
-    A.live_left = !g->anticheat.empty() && (A.ls.installed || A.ls.ours);
+    A.live_left = !g->anticheat.empty() && A.ls.present();
     A.surreal_lines = has_surreal_blocks(*g);
     A.proof_on = proof_test_on(*g);
     A.backups = list_backups(*g);
@@ -560,12 +560,11 @@ static void stash_typed(const Game& g) {
     Selection s = unstash_surreal(g);
     // Each line goes under the section it was typed under: a [Section] line counts for all the lines after it.
     std::vector<wstr> all;
-    auto header = [](const wstr& l) { wstr t = trim(l); return !t.empty() && t[0] == L'[' && t.back() == L']'; };
     auto place = [&](const wstr& sec, const wstr& l) {
         size_t at = 0, end = all.size() + 1;   // end: where the lines of the last part with this header stop
         wstr cur;
         for (; at <= all.size(); ++at) {
-            bool h = at < all.size() && header(all[at]);
+            bool h = at < all.size() && is_header(all[at]);
             if ((h || at == all.size()) && ieq(cur, sec)) end = at;
             if (h) cur = trim(all[at]);
             else if (at < all.size() && ieq(cur, sec) && trim(all[at]) == trim(l)) return;
@@ -576,7 +575,7 @@ static void stash_typed(const Game& g) {
     };
     if (!s.custom.empty()) all = split(replace_all(s.custom, L"\r", L""), L'\n');
     wstr sec;
-    for (auto& l : split(replace_all(A.s.custom, L"\r", L""), L'\n')) if (header(l)) sec = trim(l); else if (!trim(l).empty()) place(sec, l);
+    for (auto& l : split(replace_all(A.s.custom, L"\r", L""), L'\n')) if (is_header(l)) sec = trim(l); else if (!trim(l).empty()) place(sec, l);
     s.custom.clear();
     for (auto& l : all) s.custom += (s.custom.empty() ? L"" : L"\r\n") + l;
     if (!A.s.launch_args.empty()) s.launch_args = A.s.launch_args;
@@ -630,7 +629,7 @@ static bool mysetup_switch_now(int target, bool cli = false) {
         A.s = back;
         save_selection(*g, A.s);
         sync_edits(); refresh_derived();
-        if (cli) { ApplyResult a = apply_game(*g, A.s, A.caps); if (!a.ok) { g_my_err = a.error; return false; } save_applied(*g); refresh_derived(); return true; }
+        if (cli) { ApplyResult a = apply_now(*g, false); if (!a.ok) { g_my_err = a.error; return false; } refresh_derived(); return true; }
         do_apply(false);   // asks what Apply always asks (in-game check, settings folder) and shows the result
         return true;
     }
@@ -1047,7 +1046,7 @@ static std::vector<Touched> touched_games() {
         g.project = ini_read(p, L"Game", L"Project"); g.install_dir = ini_read(p, L"Game", L"InstallDir");
         g.engine = _wtoi(ini_read(p, L"Game", L"Engine", L"0").c_str()); g.data_dir = ini_read(p, L"Game", L"DataDir");
         Touched t; t.g = g; t.blocks = has_surreal_blocks(g) || proof_test_on(g) || (g.unreal() && mysetup_state(g, MySetup()).mine_off);
-        t.live = g.unreal() && (live_state(g).installed || live_state(g).ours);
+        t.live = g.unreal() && live_state(g).present();
         t.switched = ini_read(p, L"Ishimura", L"Switched") == L"1" && ishimura_state(g).loader == L"dinput8.dll";   // not when the user renamed it back
         if (t.blocks || t.live || t.switched) out.push_back(t);
     }
@@ -1104,7 +1103,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     for (auto& t : games) {
         if (revert_b && t.blocks) { ApplyResult r = restore_game(t.g); if (r.ok) ++reverted; else report += L"\n" + t.g.name + L": " + r.error; }
         if (revert_b && t.switched) { wstr e; if (!ishimura_switch_loader(t.g, e)) report += L"\n" + t.g.name + L": " + e; else if (!t.blocks) ++reverted; }
-        if (t.g.unreal() && (live_state(t.g).installed || live_state(t.g).ours)) { wstr e; if (live_remove(t.g, e)) ++lived; else report += L"\n" + t.g.name + L": " + e; }
+        if (t.g.unreal() && live_state(t.g).present()) { wstr e; if (live_remove(t.g, e)) ++lived; else report += L"\n" + t.g.name + L": " + e; }
         else if (t.live) ++lived;
     }
     // Data holds the only record of what Surreal changed, so it stays when something couldn't be undone.
@@ -1126,9 +1125,8 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
     si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(0);
-    wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH);
     // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it and Windows then shows a console for ping.
-    if (CreateProcessW(exe.c_str(), cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    if (CreateProcessW(exe.c_str(), cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, parent_of(exe).c_str(), &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
     wstr done = L"Surreal is removed.";
     if (reverted) done += fmt(L" Its settings were taken out of %d %s.", reverted, reverted == 1 ? L"game" : L"games");
     if (lived) done += fmt(L" The in-game check was removed from %d %s.", lived, lived == 1 ? L"game" : L"games");

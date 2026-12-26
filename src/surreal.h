@@ -180,6 +180,8 @@ bool mysetup_save(const Game& g, int& count, wstr& err);        // reads only; t
 struct MyState { bool surreal = false, mine_off = false, matches = false; };
 MyState mysetup_state(const Game& g, const MySetup& m);         // mine_off: "Game defaults" switched the saved lines off
 bool mysetup_use(const Game& g, bool mine, wstr& err);          // mine: the saved copy back; else the saved lines switched off. Run after restore_game.
+wstr couldnt_read(const wstr& path);                           // the message for a file that can't be read
+bool is_header(const wstr& line, wstr* name = nullptr);        // a [Section] line
 bool mysetup_put_back_previous(const Game& g, wstr& err);       // swaps the saved copy with the previous one
 enum CmpKind { CMP_DIFF, CMP_MINE, CMP_REC, CMP_SAME };
 struct CmpRow { int kind = CMP_SAME; wstr file, section, key, mine, rec, def, title; str tweak; bool cvar = false; };
@@ -209,6 +211,7 @@ struct LiveState {
     bool ue4ss = false;          // a UE4SS install present in the game
     bool ours = false;           // Surreal installed UE4SS here (and may remove it), also when UE4SS.dll itself is gone
     wstr ue4ss_dir;              // the folder with UE4SS.dll (bin_dir\ue4ss\ or bin_dir)
+    bool present() const { return installed || ours; }   // something of Surreal's to take out
 };
 LiveState live_state(const Game& g);
 wstr live_problem(const LiveState& s);           // from UE4SS.log: why it didn't start, empty if it did

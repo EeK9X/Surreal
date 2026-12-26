@@ -21,7 +21,7 @@ static const wchar_t* MINEOFF = L";Surreal-mine-off: ";   // a line My setup swi
 
 wstr config_file(const Game& g, const wstr& name) { return g.config_dir + name + L".ini"; }
 
-static wstr couldnt_read(const wstr& p) { return L"Couldn't read " + p + L". Is it open in another program?"; }
+wstr couldnt_read(const wstr& p) { return L"Couldn't read " + p + L". Is it open in another program?"; }
 bool TextFile::load(const wstr& p, wstr& err) {
     *this = TextFile(); path = p;
     str raw;
@@ -53,7 +53,7 @@ bool TextFile::blank() const {
     for (auto& l : lines) if (!trim(l).empty()) return false;
     return true;
 }
-static bool is_header(const wstr& l, wstr* name = nullptr) {
+bool is_header(const wstr& l, wstr* name) {
     wstr t = trim(l);
     if (t.size() < 3 || t[0] != L'[' || t.back() != L']') return false;
     if (name) *name = t.substr(1, t.size() - 2);
@@ -335,10 +335,11 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
             dp.push_back(d);
         }
     for (auto& d : dp) es.push_back(d);
-    wstr gf = game_file(g, L".ini"), one = L"1";
+    wstr gf = game_file(g, L".ini");
     std::vector<FileChange> changes;
-    std::vector<std::pair<wstr, wstr>> notes;   // the Created and Locked lines that change, by section and file
-    auto note = [&](const wchar_t* sec, const wstr& f, const wstr& v) { notes.push_back({ wstr(sec) + L"|" + f, v }); };
+    struct Note { const wchar_t* sec; wstr file, v; };   // a Created or Locked line to change; empty: goes
+    std::vector<Note> notes;
+    auto note = [&](const wchar_t* sec, const wstr& f, const wstr& v) { notes.push_back({ sec, f, v }); };
     for (auto f : FILES) {
         std::vector<const Entry*> mine;
         for (auto& e : es) if (ieq(e.file, f)) mine.push_back(&e);
@@ -363,9 +364,9 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     // The notes go first, so whatever happens Surreal knows which files it made and locked.
     auto write_notes = [&] {
         bool ok = true;
-        for (auto& [k, v] : notes) {
-            size_t bar = k.find(L'|'); wstr sec = k.substr(0, bar), key = k.substr(bar + 1), was = ini_read(gf, sec, key);
-            if (was != v) ok = ini_write(gf, sec, key, v.empty() ? nullptr : &v) && ok;
+        for (auto& [sec, f, v] : notes) {
+            wstr was = ini_read(gf, sec, f);
+            if (was != v) ok = ini_write(gf, sec, f, v.empty() ? nullptr : &v) && ok;
             v = was;   // for writing the old ones back
         }
         return ok;
@@ -380,7 +381,7 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
         bool on = s.live && g.anticheat.empty();
         wstr le;
         if (on && ls.installed) live_write_list(g, s, es, le);
-        else if (!on && (ls.installed || ls.ours)) live_remove(g, le);
+        else if (!on && ls.present()) live_remove(g, le);
         r.error = le;
     }
     for (auto& e : es) if (!ieq(e.file, L"DeviceProfiles")) ++r.count;
@@ -398,7 +399,7 @@ ApplyResult restore_game(const Game& g) {
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
     if (!leave_old_folder(g, r.error) || !take_out(g, r.files, r.error)) { r.ok = false; r.files.clear(); return r; }
-    if (LiveState ls = live_state(g); ls.installed || ls.ours) { wstr e; if (!live_remove(g, e)) r.error = e; }
+    if (LiveState ls = live_state(g); ls.present()) { wstr e; if (!live_remove(g, e)) r.error = e; }
     ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);
     r.summary = L"The game's own settings are back";
     log_line(L"Restore " + g.name);
@@ -671,18 +672,17 @@ static wstr line_sig(const MyLine& l) { return lower(l.file + L"|" + l.section +
 MyState mysetup_state(const Game& g, const MySetup& m) {
     MyState s;
     if (!g.unreal() || g.config_dir.empty()) return s;
+    std::multiset<wstr> saved, now;
     for (auto f : FILES) {
-        for (auto& l : peek(config_file(g, f)).lines) {
+        TextFile t = peek(config_file(g, f));
+        for (auto& l : t.lines) {
             if (begins(l, BEGIN)) s.surreal = true;
             if (starts_with_i(l, MINEOFF)) s.mine_off = true;
         }
+        if (m.have) for (auto& l : parse_my(f, user_lines(t))) now.insert(line_sig(l));
     }
-    if (m.have) {
-        std::multiset<wstr> a, b;
-        for (auto& l : m.lines) a.insert(line_sig(l));
-        for (auto& l : mysetup_lines_now(g)) b.insert(line_sig(l));
-        s.matches = a == b;
-    }
+    for (auto& l : m.lines) saved.insert(line_sig(l));
+    s.matches = m.have && saved == now;
     return s;
 }
 bool mysetup_use(const Game& g, bool mine, wstr& err) {

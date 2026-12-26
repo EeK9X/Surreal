@@ -308,12 +308,12 @@ static int find_key(const std::vector<wstr>& lines, const wstr& file, const wstr
     }
     return found;
 }
-static bool is_header(const wstr& l) { return trim(l)[0] == L'['; }
+static bool starts_section(const wstr& l) { return trim(l)[0] == L'['; }
 // The last section with this name: its header and the line after its end. False: there is none.
 static bool find_section(const TextFile& t, const wstr& section, size_t& from, size_t& to) {
     bool found = false;
     for (size_t i = 0; i < t.lines.size(); ++i) if (ieq(trim(t.lines[i]), L"[" + section + L"]")) { from = i; found = true; }
-    if (found) for (to = from + 1; to < t.lines.size() && !is_header(t.lines[to]); ) ++to;
+    if (found) for (to = from + 1; to < t.lines.size() && !starts_section(t.lines[to]); ) ++to;
     return found;
 }
 // After the last line with text of the section. True: the section wasn't there, and its header is new too.
@@ -457,7 +457,7 @@ ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c) {
     delete_file(aside);
     std::vector<std::pair<wstr, str>> before;   // the files as they are now, for when this fails
     for (auto& [name, p] : backup_files(g)) if (str raw; is_file(p)) {
-        if (!read_file(p, raw)) { r.error = L"Couldn't read " + p + L". Is it open in another program?"; r.ok = false; return r; }
+        if (!read_file(p, raw)) { r.error = couldnt_read(p); r.ok = false; return r; }
         before.push_back({ p, raw });
     }
     // The backup is made of the game's own files, without Surreal's lines, so restoring one never leaves lines without records.

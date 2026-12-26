@@ -144,8 +144,7 @@ static wstr failed_name(const wstr& file) { return renamed(file, L".failed"); }
 static const wchar_t* DOCS[] = { L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" };
 static bool someone_elses(const wstr& path) {
     str raw;
-    if (!is_file(path) || ieq(file_part(path), L"Surreal.exe") || ieq(file_part(path), old_name(L"Surreal.exe")) || ieq(file_part(path), failed_name(L"Surreal.exe"))) return false;
-    return !read_file(path, raw) || (raw.find("Surreal") > 200 && raw.find("GNU GENERAL PUBLIC LICENSE") > 200);   // how each of them starts
+    return is_file(path) && (!read_file(path, raw) || (raw.find("Surreal") > 200 && raw.find("GNU GENERAL PUBLIC LICENSE") > 200));   // how each of them starts
 }
 static bool move_file(const wstr& from, const wstr& to) { return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH) != 0; }
 
