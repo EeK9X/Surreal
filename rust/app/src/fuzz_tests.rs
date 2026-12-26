@@ -103,7 +103,7 @@ fn there_and_back(g: &Game, path: &str, raw: &[u8], es: &[&Entry]) -> bool {
     let record = game_file(g, ".orig.txt");
     let wrote = engines::write_entries(g, es, &record);
     if wrote.is_ok() {
-        engines::revert(g, &engines::load_orig(&record)).unwrap();
+        engines::revert(g, &engines::load_orig(&record).unwrap()).unwrap();
     }
     assert_eq!(read_file(path).as_deref(), Some(raw), "{raw:?}");
     wrote.is_ok()
@@ -267,7 +267,11 @@ fn reports_and_lists_take_anything() {
     let mods = data_dir().to_string();
     for raw in inputs(71, 30, &[b"A : 1\r\nSurrealRustLive : 1\r\n\r\n; Built-in keybinds\r\nKeybinds : 1\r\n"]) {
         assert!(write_file(&(mods.clone() + "mods.txt"), &raw));
-        assert!(live::write_mods_txt(&mods, raw.len() % 2 == 0, (raw.len() % 3 > 0).then_some(true)));
+        assert!(live::write_mods_txt(&mods, true, (raw.len() % 3 > 0).then_some(true)));
+        if let Some(on) = live::with_mod(&raw, true) {
+            let clean = live::with_mod(&raw, false).unwrap();
+            assert_eq!(live::with_mod(&on, false).unwrap(), clean);
+        }
     }
 }
 

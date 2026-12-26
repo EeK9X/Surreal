@@ -101,7 +101,7 @@ if "copy" in PARTS:
     install(APP)   # a new, empty folder: the first start offers the copy
     out = drive("a new copy restores the settings", "start", "dlg:100", *READY, "own:%d" % MARKED, "press:%d" % (GAMES + 1), "own:%d" % PENDING, "close", "ended")
     check(value(out, "own:%d" % MARKED) == [0] and value(out, "own:%d" % PENDING)[0] > 20, "restored settings don't count as applied")
-    print("   ", value(out, "own:%d" % MARKED), value(out, "own:%d" % PENDING))
+    print("   ", out, sorted(os.listdir(os.path.join(DATA, "Games"))), read(DATA, "Games", "manual_c383ce3ae00f.ini")[:3000], read(DATA, "Surreal.ini"))
     drive("uninstall and delete everything", "start", *READY, "press:%d" % SETTINGS, "press:%d" % UNINSTALL, "dlg:101", "dlg:1", "ended")
     time.sleep(4)
     check(os.path.exists(stray) and not os.path.exists(os.path.join(COPY, "Surreal.ini")), "the copy is gone, the user's own file next to it stays")

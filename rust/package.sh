@@ -18,7 +18,7 @@ version = re.search(r'^version = "(.+)"', open("app/Cargo.toml").read(), re.M)[1
 os.makedirs("target/dist")
 name = "Surreal-Rust-%s-portable.zip" % version
 crlf = lambda p: open(p, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-files = {"Surreal-Rust.exe": open(exe, "rb").read(), "README.txt": crlf("README.txt"), "LICENSE.txt": crlf("../LICENSE.txt"),
+files = {"Surreal-Rust.exe": open(exe, "rb").read(), "README.txt": crlf("README.txt"), "LICENSE.txt": b"The license of Surreal (Rust preview)\r\n\r\n" + crlf("../LICENSE.txt"),
          "THIRD-PARTY.txt": crlf("appkit/THIRD-PARTY.txt"), "THIRD-PARTY-NOTICES.txt": crlf("../THIRD-PARTY-NOTICES.txt")}
 with zipfile.ZipFile("target/dist/" + name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f, data in sorted(files.items()):

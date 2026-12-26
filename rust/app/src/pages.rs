@@ -100,6 +100,16 @@ fn status(v: &mut View, c: &Current, at: &mut At) {
         }
         return;
     }
+    if !c.applied.ever && pending == 0 {
+        at.banner(
+            v,
+            Tone::Plain,
+            "Nothing of Surreal's in this game",
+            &format!("The game runs with its own settings.{ac}"),
+            None,
+        );
+        return;
+    }
     if !c.applied.ever {
         let to = match g.engine {
             Engine::Unreal => "into the game's settings",

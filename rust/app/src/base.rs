@@ -180,6 +180,22 @@ pub fn read_file(p: &str) -> Option<Vec<u8>> {
     }
     fs::read(p).ok()
 }
+/// None: it isn't there. An error when it is there but can't be read, also after a short wait: programs that sync or
+/// scan files hold them for a moment.
+pub fn read_or_missing(p: &str) -> Result<Option<Vec<u8>>, ()> {
+    for wait in [0, 20, 80, 200] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        match (read_file(p), fs::symlink_metadata(p)) {
+            (Some(b), _) => return Ok(Some(b)),
+            (None, Err(e)) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
+                return Ok(None);
+            }
+            _ if is_dir(p) => return Err(()),
+            _ => {}
+        }
+    }
+    Err(())
+}
 /// Writes a new file next to it, then swaps: the old one stays whole if anything fails. Takes a read-only mark off.
 pub fn write_file(p: &str, data: &[u8]) -> bool {
     mkdirs(&parent_of(p));
@@ -422,6 +438,8 @@ pub struct Ini {
     lines: Vec<String>,
     enc: Enc,
     changed: bool,
+    /// It is there but can't be read: never saved, so nothing in it is lost.
+    unreadable: bool,
 }
 
 fn header(line: &str) -> Option<&str> {
@@ -440,8 +458,10 @@ fn pair(line: &str) -> Option<(&str, &str)> {
 impl Ini {
     /// An empty one when the file isn't there.
     pub fn load(path: &str) -> Ini {
-        let (text, enc) = read_file(path).map(|b| decode_text(&b)).unwrap_or_default();
-        Ini { path: path.into(), enc, ..Ini::parse(&text) }
+        let raw = if path.is_empty() { Ok(None) } else { read_or_missing(path) };
+        let unreadable = raw.is_err();
+        let (text, enc) = raw.ok().flatten().map(|b| decode_text(&b)).unwrap_or_default();
+        Ini { path: path.into(), enc, unreadable, ..Ini::parse(&text) }
     }
     pub fn parse(text: &str) -> Ini {
         let mut lines = split_lines(text);
@@ -457,6 +477,10 @@ impl Ini {
     pub fn save(&mut self) -> bool {
         if !self.changed {
             return true;
+        }
+        if self.unreadable {
+            log_line(&format!("Couldn't read {}, so it stays as it is", self.path));
+            return false;
         }
         let ok = write_file(&self.path, &encode_text(&self.text(), self.enc));
         self.changed = !ok;
@@ -588,6 +612,9 @@ pub fn app_edit(f: impl FnOnce(&mut Ini)) -> bool {
     f(&mut i);
     if !i.changed {
         return true;
+    }
+    if i.unreadable {
+        return false;
     }
     let ok = match store.as_mut() {
         Some(s) => {

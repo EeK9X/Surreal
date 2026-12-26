@@ -11,8 +11,6 @@
 //!
 //! Every change follows the same steps: work out all new files in memory, back up, write them all or none ([`commit`]).
 use std::collections::HashMap;
-use std::fs;
-use std::io::ErrorKind;
 
 use crate::base::*;
 use crate::catalog::build_entries;
@@ -324,11 +322,7 @@ pub(crate) fn read_existing(path: &str) -> Result<Option<Vec<u8>>, String> {
     if file_size(path) > 32 << 20 {
         return Err(format!("{path} is too large for a settings file, so Surreal leaves it alone."));
     }
-    match (read_file(path), fs::symlink_metadata(path)) {
-        (Some(b), _) => Ok(Some(b)),
-        (None, Err(e)) if e.kind() == ErrorKind::NotFound => Ok(None),
-        _ => Err(format!("Couldn't read {path}. Is it open in another program?")),
-    }
+    read_or_missing(path).map_err(|()| format!("Couldn't read {path}. Is it open in another program?"))
 }
 
 /// What a file should be afterwards. None: gone.
@@ -505,6 +499,16 @@ type Saved = (Vec<(String, Vec<u8>)>, Option<Vec<u8>>);
 fn read_backup(g: &Game, stamp: &str, files: &[(String, String)]) -> Result<Saved, String> {
     let mut back = Vec::new();
     let dir = format!("{}{stamp}\\", backups_dir(g));
+    // Files from another settings folder don't belong in the one in use now.
+    let here = |p: &str| ieq(&parent_of(p), &no_slash(&g.config_dir));
+    if g.unreal()
+        && let Some(p) = read_text(&(dir.clone() + "where.txt")).lines().map(trim).find(|p| !p.is_empty() && !here(p))
+    {
+        return Err(format!(
+            "This backup is from another settings folder:\n{}\n\nChoose that folder on Tools first, then put the backup back.",
+            parent_of(p)
+        ));
+    }
     if stamp_parts(stamp).is_some() {
         for (name, path) in files {
             back.extend(read_existing(&(dir.clone() + name))?.map(|raw| (path.clone(), raw)));
@@ -657,7 +661,7 @@ fn take_out(g: &Game, mine_on: bool) -> Result<Vec<String>, String> {
 }
 /// The settings folder changed since the last Apply (another one was picked, or the game moved it): takes Surreal's
 /// lines out of the old one.
-fn leave_old_folder(g: &Game) -> Result<(), String> {
+pub(crate) fn leave_old_folder(g: &Game) -> Result<(), String> {
     let dir = with_slash(&ini_read(&game_file(g, ".ini"), "Game", "ConfigDir"));
     if dir.is_empty() || ieq(&dir, &with_slash(&g.config_dir)) {
         return Ok(());
@@ -713,7 +717,7 @@ pub fn apply_game(g: &Game, s: &Selection, c: &Caps) -> Result<Applied, String> 
     let note = notes.join("\n\n");
     let summary = match count {
         0 => "The game's own settings are back".into(),
-        n => format!("{n} settings written"),
+        n => format!("{} written", crate::state::counted(n, "setting")),
     };
     let more = if note.is_empty() { String::new() } else { format!(" ({note})") };
     log_line(&format!("Apply {}: {summary}{more}", g.name));
@@ -1186,6 +1190,22 @@ pub(crate) mod tests {
         assert_eq!(list_backups(&old).len(), 2);
         leave_old_folder(&g).unwrap();
         assert_eq!(list_backups(&old).len(), 2);
+    }
+
+    #[test]
+    fn a_backup_goes_only_into_its_own_folder() {
+        let _t = test_data();
+        let old = game();
+        put_file(&old, "Engine", b"[A]\nx=1\n");
+        let stamp = make_backup(&old).unwrap();
+        let g = Game { config_dir: format!("{}Game\\Other\\", data_dir()), ..old.clone() };
+        put_file(&g, "Engine", b"[A]\nx=2\n");
+        let e = restore_backup(&g, &stamp).unwrap_err();
+        assert!(e.contains(&no_slash(&old.config_dir)), "{e}");
+        assert_eq!(raw(&g, "Engine").unwrap(), b"[A]\nx=2\n");
+        put_file(&old, "Engine", b"[A]\nx=3\n");
+        restore_backup(&old, &stamp).unwrap();
+        assert_eq!(raw(&old, "Engine").unwrap(), b"[A]\nx=1\n");
     }
 
     #[test]

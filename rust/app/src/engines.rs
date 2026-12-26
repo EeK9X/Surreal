@@ -339,6 +339,10 @@ pub fn re_rebuild_shader_cache(g: &Game) -> Result<(), String> {
 }
 fn set_cache_aside(src: &str, backups: &str) -> Result<(), String> {
     let (dir, new) = (join(backups, "ShaderCache"), join(backups, "ShaderCache.new"));
+    // One that couldn't be filed last time is the newest copy.
+    if CACHES.iter().any(|c| is_file(&join(&new, c))) && !(delete_tree(&dir) && move_file(&new, &dir)) {
+        return Err(NO_RECORD.into());
+    }
     // Move the cache in first; the copy from an earlier rebuild is replaced only once that worked.
     delete_tree(&new);
     if !write_file(&join(&new, "where.txt"), src.as_bytes()) {
@@ -607,8 +611,13 @@ pub(crate) fn parse_orig(l: &str) -> Option<Orig> {
     let [file, section, key, line, written] = [file, section, key, line, written].map(unesc);
     Some(Orig { file, section, key, kind, line, written })
 }
-pub(crate) fn load_orig(p: &str) -> Vec<Orig> {
-    split_lines(&read_text(p)).iter().filter_map(|l| parse_orig(l)).collect()
+/// An error when the record is there but can't be read: without it nothing could be undone.
+pub(crate) fn load_orig(p: &str) -> Result<Vec<Orig>, String> {
+    let raw = apply::read_existing(p)?.unwrap_or_default();
+    Ok(split_lines(&decode_text(&raw).0).iter().filter_map(|l| parse_orig(l)).collect())
+}
+fn has_record(p: &str) -> bool {
+    load_orig(p).map_or(true, |v| !v.is_empty())
 }
 fn save_orig(p: &str, v: &[Orig]) -> bool {
     if v.is_empty() {
@@ -758,7 +767,7 @@ fn replace_entries(
         before.push(apply::Change::new(p, raw));
     }
     let replace = || {
-        let mut touched = revert(g, &load_orig(&record))?;
+        let mut touched = revert(g, &load_orig(&record)?)?;
         if !save_orig(&record, &[]) {
             return Err(NO_RECORD.to_string());
         }
@@ -793,8 +802,8 @@ pub fn apply_other(g: &Game, s: &Selection, c: &Caps) -> Result<Applied, String>
     ini.save();
     let summary = match (count, args) {
         (0, 0) => "The game's own settings are back".to_string(),
-        (0, n) => format!("{n} start-up options set"),
-        (n, _) => format!("{n} settings written"),
+        (0, n) => format!("{} set", crate::state::counted(n, "start-up option")),
+        (n, _) => format!("{} written", crate::state::counted(n, "setting")),
     };
     let note =
         if problems.is_empty() { String::new() } else { format!("Some of your own lines were skipped:\n{problems}") };
@@ -823,19 +832,19 @@ pub fn restore_other(g: &Game) -> Result<Applied, String> {
         log_line(&format!("Restore {}: no backup: {e}", g.name));
     }
     let record = orig_path(g);
-    let files = revert(g, &load_orig(&record))?;
+    let files = revert(g, &load_orig(&record)?)?;
     save_orig(&record, &[]);
     ini_write(&game_file(g, ".ini"), "Applied", "Signature", None);
     log_line(&format!("Restore {}", g.name));
     Ok(Applied { summary: "The game's own settings are back".into(), files, ..Applied::default() })
 }
 pub fn other_has_changes(g: &Game) -> bool {
-    !load_orig(&orig_path(g)).is_empty() || other_proof_on(g)
+    has_record(&orig_path(g)) || other_proof_on(g)
 }
 /// The files still hold what Surreal wrote (a game update can replace boot.config or user.cfg).
 pub fn other_intact(g: &Game) -> bool {
-    let mut rec = load_orig(&orig_path(g));
-    rec.extend(load_orig(&proof_path(g)));
+    let (Ok(mut rec), Ok(proof)) = (load_orig(&orig_path(g)), load_orig(&proof_path(g))) else { return true };
+    rec.extend(proof);
     rec.retain(|o| matches!(o.kind, Kind::Added | Kind::Line));
     files_of(rec.iter().map(|o| o.file.as_str())).into_iter().all(|f| {
         let path = other_file_path(g, f);
@@ -855,7 +864,7 @@ pub fn other_intact(g: &Game) -> bool {
 // ---- proof test (Frostbite: the engine's own frame-rate counter) ----
 
 pub fn other_proof_on(g: &Game) -> bool {
-    g.engine == Engine::Frostbite && !load_orig(&proof_path(g)).is_empty()
+    g.engine == Engine::Frostbite && has_record(&proof_path(g))
 }
 pub fn other_proof_test(g: &Game, on: bool) -> Result<(), String> {
     if g.engine != Engine::Frostbite {
@@ -875,7 +884,7 @@ pub fn other_proof_test(g: &Game, on: bool) -> Result<(), String> {
     Ok(())
 }
 fn proof_off(g: &Game) -> Result<(), String> {
-    revert(g, &load_orig(&proof_path(g)))?;
+    revert(g, &load_orig(&proof_path(g))?)?;
     save_orig(&proof_path(g), &[]);
     Ok(())
 }
@@ -1042,7 +1051,7 @@ mod tests {
         replace_entries(g, &es.iter().collect::<Vec<_>>(), &|| Ok(String::new()))
     }
     fn undo(g: &Game) {
-        revert(g, &load_orig(&orig_path(g))).unwrap();
+        revert(g, &load_orig(&orig_path(g)).unwrap()).unwrap();
         assert!(save_orig(&orig_path(g), &[]) && !other_has_changes(g));
     }
     fn unity() -> (Game, String) {
@@ -1238,12 +1247,12 @@ mod tests {
         for cut in 0..raw.len() {
             put(&orig_path(&g), &raw[..cut]);
             put(&p, &now);
-            revert(&g, &load_orig(&orig_path(&g))).unwrap();
+            revert(&g, &load_orig(&orig_path(&g)).unwrap()).unwrap();
         }
         // A line that isn't Surreal's own is never taken out.
         put(&orig_path(&g), b"Boot\t\tk\tA\nBoot\t\tk\tA\t\tother\n\xFF\n\t\t\t\t\t\nBoot\t\t\tX\t\t\n");
         put(&p, b"k=1\n");
-        assert_eq!(revert(&g, &load_orig(&orig_path(&g))), Ok(vec![]));
+        assert_eq!(revert(&g, &load_orig(&orig_path(&g)).unwrap()), Ok(vec![]));
     }
 
     #[test]

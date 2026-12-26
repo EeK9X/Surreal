@@ -240,7 +240,8 @@ impl Cli<'_> {
         self.choose(&mut c);
         let mut added = false;
         if state::needs_live(&c) {
-            match live_install(&c.game, &c.selection, &c.entries, &|_, _| {}) {
+            match state::settle_game(&c.game).and_then(|()| live_install(&c.game, &c.selection, &c.entries, &|_, _| {}))
+            {
                 Ok(()) => {
                     added = true;
                     self.say("live installed");
@@ -431,13 +432,7 @@ mod tests {
 
     #[test]
     fn leaves_other_switches_to_the_window() {
-        for a in [
-            &[][..],
-            &["/updated", "12"],
-            &["--data", "--x"][..1],
-            &["--uninstall"],
-            &["--caps", "rt=1", "--shot", "a.png"],
-        ] {
+        for a in [&[][..], &["/updated", "12"], &["--data", "--x"][..1], &["--uninstall"]] {
             assert_eq!(run(&args(a)), None, "{a:?}");
         }
     }

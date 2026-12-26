@@ -22,7 +22,7 @@ use crate::art::{self, Art};
 use crate::base::*;
 use crate::catalog;
 use crate::games;
-use crate::live::live_install;
+use crate::live::{live_install, live_remove};
 use crate::look::Tone;
 use crate::measure::presentmon_ensure;
 use crate::pages;
@@ -54,7 +54,7 @@ pub static INFO: AppInfo = AppInfo {
     ],
     shipped: &[
         ("README.txt", "Surreal (Rust preview)"),
-        ("LICENSE.txt", "GNU GENERAL PUBLIC LICENSE"),
+        ("LICENSE.txt", "The license of Surreal (Rust preview)"),
         ("THIRD-PARTY.txt", "Third-party software in this app"),
         ("THIRD-PARTY-NOTICES.txt", "Third-party software used by Surreal"),
     ],
@@ -83,10 +83,19 @@ fn theme_of(word: &str) -> Mode {
 }
 fn revert(home: &Home) -> Result<(), String> {
     state::undo_all()?;
-    for d in OWN_FOLDERS {
-        delete_tree(&home.data.join(d).to_string_lossy());
+    let left: Vec<String> = OWN_FOLDERS
+        .iter()
+        .map(|d| home.data.join(d).to_string_lossy().into_owned())
+        .filter(|d| !delete_tree(d) && is_dir(d))
+        .collect();
+    if left.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let left: Vec<&str> = left.iter().map(String::as_str).collect();
+    Err(format!(
+        "Every game is back to its own settings, but these folders are in use. Close what uses them and uninstall again:\n{}",
+        state::bullets(&left)
+    ))
 }
 
 pub type Act = Box<dyn FnOnce(&mut Main)>;
@@ -211,6 +220,8 @@ static MEASURE: AtomicU32 = AtomicU32::new(0);
 pub struct Surreal {
     m: Main,
     up: Updater,
+    /// An update is in place and waits for the end of a job.
+    restart: bool,
 }
 
 impl Surreal {
@@ -267,11 +278,17 @@ impl Surreal {
         }
         host.timer(TICK, 1500, 500);
         m.scan();
-        Surreal { m, up }
+        Surreal { m, up, restart: false }
     }
     /// After every event that may have changed something.
     fn after(&mut self) {
         self.m.after();
+        // The new version starts once nothing is being installed or measured.
+        if self.restart && self.m.busy.is_none() && self.m.measuring.is_none() {
+            self.restart = false;
+            self.m.save_typed();
+            self.up.restart(self.m.host);
+        }
         self.m.host.repaint();
     }
 }
@@ -297,10 +314,8 @@ impl App for Surreal {
         let m = &mut self.m;
         match event {
             Event::Posted(update::CHANGED, _) => {
-                if self.up.changed(host) {
-                    m.save_typed();
-                    self.up.restart(host);
-                }
+                self.restart |= self.up.changed(host);
+                self.after();
             }
             Event::Posted(art::READY, _) => {
                 m.art.borrow_mut().collect();
@@ -343,7 +358,7 @@ impl App for Surreal {
                 host.repaint();
             }
             // Something is being downloaded or installed: Cancel stops it.
-            Event::Close if m.busy.is_some() => {}
+            Event::Close | Event::Command(portable::CMD_EXIT) if m.busy.is_some() => {}
             Event::Close | Event::Command(portable::CMD_EXIT) => {
                 m.save_typed();
                 m.after();
@@ -520,8 +535,15 @@ impl Main {
             p.post(move |m| m.scanned(games));
         });
     }
-    fn scanned(&mut self, games: Vec<Game>) {
+    fn scanned(&mut self, mut games: Vec<Game>) {
         self.save_typed();
+        // A folder picked while the scan was running.
+        for g in &mut games {
+            let picked = app_get("ConfigFolders", &g.id);
+            if g.unreal() && !picked.is_empty() && !ieq(&with_slash(&picked), &with_slash(&g.config_dir)) {
+                games::resolve_config(g);
+            }
+        }
         self.scanning = false;
         let last = self.game().map_or_else(|| app_get("App", "LastGame"), |g| g.id.clone());
         self.kinds = games.iter().map(kind).collect();
@@ -571,7 +593,9 @@ impl Main {
             self.select(i);
             return self.good("Already in the list.");
         }
-        app_set("ManualGames", &g.id, Some(&p));
+        if !app_set("ManualGames", &g.id, Some(&p)) {
+            return self.warn("Surreal couldn't save that. Is its folder read-only?");
+        }
         let text = format!("Added {} ({}).", g.name, games::engine_name(&g));
         self.kinds.push(kind(&g));
         self.status.push(0);
@@ -650,7 +674,12 @@ impl Main {
         }
         let Some(c) = &self.cur else { return };
         if !state::needs_live(c) {
-            return self.finish_apply(play, false);
+            self.finish_apply(play, false);
+            return;
+        }
+        // On record before the first file goes in, so uninstall knows about it even if the PC goes off now.
+        if let Err(e) = state::settle_game(&c.game) {
+            return self.info("Couldn't apply", &e);
         }
         let (g, s, e) = (c.game.clone(), c.selection.clone(), c.entries.clone());
         self.busy(
@@ -663,25 +692,39 @@ impl Main {
             p.post(move |m| {
                 m.busy = None;
                 let added = r.is_ok();
+                // The list of games may have changed meanwhile.
+                if m.game().is_none_or(|now| now.id != g.id) {
+                    if added && let Err(e) = live_remove(&g) {
+                        return m.info("The in-game check is still in the game", &e);
+                    }
+                    return m.warn(format!("Nothing was applied to {}: another game is open now.", g.name));
+                }
                 if let Err(e) = r {
                     if let Some(c) = &mut m.cur {
                         state::live_failed(c);
                     }
-                    if canceled() {
-                        m.warn("In-game check stays off. Your other settings are applied.");
-                    } else {
-                        let text = format!("{e}\n\nYour other settings are applied as usual.");
+                    let stopped = canceled();
+                    if !stopped {
+                        let text = format!("{e}\n\nIt stays off. Surreal applies your other settings now.");
                         m.info("The in-game check couldn't be set up", &text);
                     }
+                    if m.finish_apply(play, false) && stopped {
+                        m.warn("In-game check stays off. Your other settings are applied.");
+                    }
+                    return;
                 }
                 m.finish_apply(play, added);
             });
         });
     }
-    fn finish_apply(&mut self, play: bool, live_added: bool) {
-        let Some(c) = &mut self.cur else { return };
+    /// False: nothing was applied.
+    fn finish_apply(&mut self, play: bool, live_added: bool) -> bool {
+        let Some(c) = &mut self.cur else { return false };
         match state::apply(c, live_added) {
-            Err(e) => return self.info("Couldn't apply", &e),
+            Err(e) => {
+                self.info("Couldn't apply", &e);
+                return false;
+            }
             Ok(d) if d.note.is_empty() => self.good(d.text),
             Ok(d) => {
                 self.good(d.text);
@@ -691,6 +734,7 @@ impl Main {
         if play {
             self.play();
         }
+        true
     }
     fn start_game(&mut self) -> bool {
         self.save_typed();
@@ -934,7 +978,12 @@ impl Main {
         }
         let Some(c) = &mut self.cur else { return };
         match state::mysetup_switch(c, to) {
-            Ok(_) if to == Setup::Surreals => self.apply(false),
+            Ok(note) if to == Setup::Surreals => {
+                if !note.is_empty() {
+                    self.info("One thing couldn't be done", &note);
+                }
+                self.apply(false);
+            }
             Ok(t) => self.good(t),
             Err(e) => self.info("Couldn't switch", &e),
         }
@@ -1282,6 +1331,7 @@ impl Main {
             settings_changed();
             match copy {
                 Some(d) if ok => self.good(format!("A copy is kept in {}.", d.display())),
+                None if ok => self.good("Surreal keeps everything in its own folder now."),
                 _ => self.warn("Surreal couldn't write to that folder."),
             }
         }

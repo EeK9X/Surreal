@@ -306,17 +306,24 @@ fn remove_ue4ss(g: &Game) -> bool {
 /// `ours`: Surreal's own UE4SS copy, which also gets the in-game console.
 pub(crate) fn write_mods_txt(mods: &str, ours: bool, console: Option<bool>) -> bool {
     let p = mods.to_string() + "mods.txt";
-    let raw = read_file(&p).unwrap_or_default();
+    let Ok(raw) = read_or_missing(&p) else { return false };
+    if !ours {
+        // Someone else's list: only Surreal's own line is written or taken out, the rest stays byte for byte.
+        let raw = raw.unwrap_or_default();
+        return match with_mod(&raw, console.is_some()) {
+            Some(new) if new == raw => true,
+            Some(new) if new.is_empty() => delete_file(&p),
+            Some(new) => write_file(&p, &new),
+            None => false,
+        };
+    }
+    let raw = raw.unwrap_or_default();
     let (text, enc) = decode_text(&raw);
-    let (keep, at) = other_mods(&text, |name| {
-        // Surreal's copy has only the mods it needs: lines for mods that aren't there go.
-        !ours || !ieq(name, CONSOLE_MOD) && is_dir(&(mods.to_string() + name))
-    });
+    // Surreal's copy has only the mods it needs: lines for mods that aren't there go.
+    let (keep, at) = other_mods(&text, |name| !ieq(name, CONSOLE_MOD) && is_dir(&(mods.to_string() + name)));
     let mut lines = keep;
     if let Some(console) = console {
-        if ours {
-            lines.insert(at, format!("{CONSOLE_MOD} : {}", u8::from(console)));
-        }
+        lines.insert(at, format!("{CONSOLE_MOD} : {}", u8::from(console)));
         lines.insert(at, format!("{MOD} : 1"));
     }
     let new = encode_text(&lines.iter().map(|l| format!("{l}\r\n")).collect::<String>(), enc);
@@ -325,6 +332,41 @@ pub(crate) fn write_mods_txt(mods: &str, ours: bool, console: Option<bool>) -> b
     untouched || new == raw || write_file(&p, &new)
 }
 const CONSOLE_MOD: &str = "ConsoleEnablerMod";
+/// A list of mods with (`on`) or without Surreal's line, all other bytes as they were. None: UTF-16, which UE4SS doesn't
+/// read either.
+pub(crate) fn with_mod(raw: &[u8], on: bool) -> Option<Vec<u8>> {
+    if raw.starts_with(&[0xFF, 0xFE]) || raw.starts_with(&[0xFE, 0xFF]) || raw.contains(&0) {
+        return None;
+    }
+    let text = |l: &[u8]| String::from_utf8_lossy(l.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(l)).into_owned();
+    let is_mod = |l: &[u8]| ieq(trim(text(l).split(':').next().unwrap_or("")), MOD);
+    let end_of = |l: &[u8]| l.len() - l.strip_suffix(b"\r\n").or(l.strip_suffix(b"\n")).unwrap_or(l).len();
+    let mut lines: Vec<Vec<u8>> = raw.split_inclusive(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+    while let Some(i) = lines.iter().position(|l| is_mod(l)) {
+        let gone = lines.remove(i);
+        // It was the last line and had no line end: that is how the line before it was, too.
+        if i == lines.len()
+            && end_of(&gone) == 0
+            && let Some(l) = lines.last_mut()
+        {
+            l.truncate(l.len() - end_of(l));
+        }
+    }
+    if on {
+        // Before the built-in Keybinds line, which UE4SS wants last.
+        let last = |l: &Vec<u8>| ["Keybinds", "; Built-in keybinds"].iter().any(|k| starts_with_i(trim(&text(l)), k));
+        let at = lines.iter().position(last).unwrap_or(lines.len());
+        let eol: &[u8] = if lines.first().is_some_and(|l| end_of(l) == 1) { b"\n" } else { b"\r\n" };
+        let mut line = format!("{MOD} : 1").into_bytes();
+        let end = at == lines.len();
+        match lines.last_mut() {
+            Some(l) if end && end_of(l) == 0 => l.extend(eol),
+            _ => line.extend(eol),
+        }
+        lines.insert(at, line);
+    }
+    Some(lines.concat())
+}
 /// The lines that stay, and where Surreal's go: before the built-in Keybinds line, which UE4SS wants last.
 pub(crate) fn other_mods(text: &str, stays: impl Fn(&str) -> bool) -> (Vec<String>, usize) {
     let name = |l: &str| trim(l.split(':').next().unwrap_or("")).to_string();
@@ -573,16 +615,37 @@ mod tests {
             assert!(s.installed && !s.ours);
             assert_eq!(
                 read_text(&(u.clone() + "Mods\\mods.txt")),
-                format!("TheirMod : 1\r\n{MOD} : 1\r\nKeybinds : 1\r\n")
+                format!("TheirMod : 1\n{MOD} : 1\nKeybinds : 1\n\n")
             );
             off(&g).unwrap();
             assert_eq!(files(&g), before);
+            assert_eq!(read_text(&(u.clone() + "Mods\\mods.txt")), "TheirMod : 1\nKeybinds : 1\n\n");
             // A second time there is nothing to take out: not even line ends change.
             put(&(u.clone() + "Mods\\mods.txt"), "TheirMod : 1\n\n");
             off(&g).unwrap();
             assert_eq!(read_text(&(u + "Mods\\mods.txt")), "TheirMod : 1\n\n");
             delete_tree(&no_slash(&g.bin_dir));
         }
+    }
+
+    #[test]
+    fn someone_elses_list_comes_back_byte_for_byte() {
+        for t in [
+            "",
+            "A : 1",
+            "A : 1\r\n",
+            "A : 1\n\n",
+            "A : 1\nKeybinds : 1",
+            "Keybinds : 1",
+            "\u{FEFF}; K\u{E4}se\r\nA : 0",
+        ] {
+            let on = with_mod(t.as_bytes(), true).unwrap();
+            let line = format!("{MOD} : 1");
+            assert_eq!(String::from_utf8(on.clone()).unwrap().lines().filter(|l| *l == line).count(), 1, "{t:?}");
+            assert_eq!(with_mod(&on, true).unwrap(), on, "{t:?}");
+            assert_eq!(with_mod(&on, false).unwrap(), t.as_bytes(), "{t:?}");
+        }
+        assert_eq!(with_mod(b"\xFF\xFEA\0", true), None);
     }
 
     #[test]

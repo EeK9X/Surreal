@@ -689,13 +689,16 @@ pub fn load_selection(g: &Game) -> Selection {
         profile: i.get("Selection", "Profile").parse().map_or(Profile::default(), Profile::from_number),
         // A number that makes no sense is the game's own value.
         pick: i.pairs("Picks").into_iter().map(|(k, v)| (k, usize::try_from(atoi(&v)).unwrap_or(0))).collect(),
-        custom: read_text(&game_file(g, ".custom.txt")),
+        custom: own_text(&game_file(g, ".custom.txt")),
         live: yes("Live", false),
         lock_file: yes("LockFile", true),
         device_profile: yes("DeviceProfile", true),
         console: yes("Console", false),
         launch_args: i.get("Selection", "LaunchArgs").into(),
     }
+}
+fn own_text(p: &str) -> String {
+    read_or_missing(p).ok().flatten().map_or(String::new(), |b| decode_text(&b).0)
 }
 /// One write; keeps what other parts store in the same file.
 pub fn save_selection(g: &Game, s: &Selection) {

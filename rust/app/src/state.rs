@@ -185,7 +185,7 @@ fn refresh_my_setup(c: &mut Current, ini: &Ini) {
     c.my = mysetup_load(g);
     c.my_state = mysetup_state(g, &c.my);
     if c.my.have {
-        c.target_aside = !worth_keeping(&c.selection);
+        c.target_aside = c.selection.profile == Profile::Game;
         if c.target_aside {
             c.target = surreal_settings(g, &c.selection);
         }
@@ -253,6 +253,10 @@ pub fn find_tools(g: Option<&Game>) -> OtherTools {
 
 fn load_applied(g: &Game) -> InGame {
     let i = game_ini(g);
+    // After uninstall or another settings folder the choices of the last Apply are still noted.
+    if i.get("Applied", "Signature").is_empty() {
+        return InGame { when: i.u64("Applied", "When"), ..InGame::default() };
+    }
     InGame {
         ever: !i.get("Applied", "Signature").is_empty(),
         picks: i.pairs("AppliedPicks").into_iter().map(|(k, v)| (k, choice_number(&v))).collect(),
@@ -327,6 +331,19 @@ pub fn remember_game(g: &Game) -> bool {
     let mut i = game_ini(g);
     write_record(&mut i, g);
     i.save()
+}
+/// Before anything of Surreal's goes into a game: its lines leave the settings folder used before, and the game goes on
+/// record, so uninstall knows about it whatever happens next.
+pub fn settle_game(g: &Game) -> Result<(), String> {
+    not_shared(g)?;
+    if g.unreal() {
+        if game_running(g) {
+            // Nothing is written then; the caller says why.
+            return Ok(());
+        }
+        leave_old_folder(g)?;
+    }
+    if remember_game(g) { Ok(()) } else { Err(format!("Surreal couldn't save its notes in {}.", data_dir())) }
 }
 fn write_record(i: &mut Ini, g: &Game) {
     let engine = (g.engine as u8).to_string();
@@ -512,8 +529,7 @@ pub struct Done {
 /// Writes the choices into the game. After an error too, `c` shows what is in the game now.
 /// `live_added`: the in-game check went in just before, for this Apply. When that fails, it comes out again.
 pub fn apply(c: &mut Current, live_added: bool) -> Result<Done, String> {
-    not_shared(&c.game)?;
-    let mut r = apply_game(&c.game, &c.selection, &c.caps);
+    let mut r = settle_game(&c.game).and_then(|()| apply_game(&c.game, &c.selection, &c.caps));
     if live_added
         && let Err(e) = &mut r
         && let Err(more) = live_remove(&c.game)
@@ -524,9 +540,6 @@ pub fn apply(c: &mut Current, live_added: bool) -> Result<Done, String> {
     if r.is_ok() {
         noted = save_applied(&c.game, &c.selection, &all_picks(c));
         c.applied = load_applied(&c.game);
-    } else if read_record(&game_ini(&c.game)).is_none_or(|old| !touched(&old).any()) {
-        // Some files may be written already: uninstall has to know. A folder that still has lines stays on record.
-        remember_game(&c.game);
     }
     refresh(c);
     let r = r?;
@@ -537,13 +550,18 @@ pub fn apply(c: &mut Current, live_added: bool) -> Result<Done, String> {
     }
     Ok(Done { text: applied_text(&r), note, count: r.count, files: r.files })
 }
+/// "1 setting", "3 settings".
+pub fn counted(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
 fn applied_text(r: &Applied) -> String {
     let by_play = "Start-up options work when you start the game with Play here.";
     match (r.count, r.args) {
         (0, 0) => format!("{}.", r.summary),
+        (1, 0) => "Applied 1 setting. It takes effect next time the game starts.".into(),
         (n, 0) => format!("Applied {n} settings. They take effect next time the game starts."),
-        (0, a) => format!("Set {a} start-up options. {by_play}"),
-        (n, a) => format!("Applied {n} settings and {a} start-up options. {by_play}"),
+        (0, a) => format!("Set {}. {by_play}", counted(a, "start-up option")),
+        (n, a) => format!("Applied {} and {}. {by_play}", counted(n, "setting"), counted(a, "start-up option")),
     }
 }
 
@@ -639,17 +657,16 @@ pub fn use_config_folder(g: &mut Game, dir: &str) {
 
 pub fn proof_start(c: &mut Current) -> Result<(), String> {
     not_shared(&c.game)?;
-    let r = proof_test(&c.game, true);
-    if r.is_ok() {
-        // So uninstall can turn the test off even if nothing was applied.
-        remember_game(&c.game);
-    }
+    // So uninstall can turn the test off even if nothing was applied.
+    let r = settle_game(&c.game).and_then(|()| proof_test(&c.game, true));
+    c.applied = load_applied(&c.game);
     refresh(c);
     r
 }
 /// `seen`: the game showed it reads the file; None: the test was canceled.
 pub fn proof_end(c: &mut Current, seen: Option<bool>) -> Result<ProofResult, String> {
-    let r = proof_test(&c.game, false);
+    let r = settle_game(&c.game).and_then(|()| proof_test(&c.game, false));
+    c.applied = load_applied(&c.game);
     if let (Ok(()), Some(s)) = (&r, seen) {
         ini_write(&game_file(&c.game, ".ini"), "Proof", "Result", Some(if s { "yes" } else { "no" }));
     }
@@ -746,15 +763,66 @@ pub enum Setup {
 fn aside(g: &Game) -> Game {
     Game { id: format!("{}~surreal", g.id), ..g.clone() }
 }
-/// Game's own without lines under Advanced is nothing to come back to.
-fn worth_keeping(s: &Selection) -> bool {
-    s.profile != Profile::Game || !trim(&s.custom).is_empty()
-}
 fn recommended_for_none(s: &mut Selection) {
     if s.profile == Profile::Game {
         s.profile = Profile::Recommended;
         s.pick.clear();
     }
+}
+/// Advanced lines and start-up options typed while Game's own or My setup is in the game go to Surreal's settings, where
+/// they work.
+fn keep_typed(g: &Game, now: &Selection) {
+    if trim(&now.custom).is_empty() && now.launch_args.is_empty() {
+        return;
+    }
+    let mut s = surreal_settings(g, now);
+    s.custom = add_typed(&s.custom, &now.custom);
+    if !now.launch_args.is_empty() {
+        s.launch_args = now.launch_args.clone();
+    }
+    save_selection(&aside(g), &s);
+}
+/// Each line goes under the section it was typed under: a [Section] line counts for all the lines after it.
+fn add_typed(to: &str, typed: &str) -> String {
+    let is_header = |l: &str| trim(l).starts_with('[');
+    let mut all = split_lines(to);
+    let mut sec = String::new();
+    for l in split_lines(typed) {
+        if is_header(&l) {
+            sec = trim(&l).into();
+        } else if !trim(&l).is_empty() {
+            // The end of the last part with this header; the lines before the first header have none.
+            let (mut end, mut cur, mut there) = (None, String::new(), false);
+            for (i, x) in all.iter().enumerate() {
+                if is_header(x) {
+                    cur = trim(x).into();
+                } else if ieq(&cur, &sec) && trim(x) == trim(&l) {
+                    there = true;
+                }
+                if ieq(&cur, &sec) && !trim(x).is_empty() {
+                    end = Some(i + 1);
+                }
+            }
+            if there {
+                continue;
+            }
+            let at = end.unwrap_or_else(|| {
+                if sec.is_empty() {
+                    return 0;
+                }
+                while all.last().is_some_and(|x| trim(x).is_empty()) {
+                    all.pop();
+                }
+                all.push(sec.clone());
+                all.len()
+            });
+            all.insert(at, l);
+        }
+    }
+    while all.last().is_some_and(|x| trim(x).is_empty()) {
+        all.pop();
+    }
+    all.join("\n")
 }
 /// The choices kept aside, else the current ones.
 fn surreal_settings(g: &Game, now: &Selection) -> Selection {
@@ -856,7 +924,9 @@ pub fn mysetup_switch(c: &mut Current, to: Setup) -> Result<String, String> {
         return Err("Close the game first.".into());
     }
     not_shared(&c.game)?;
-    if worth_keeping(&c.selection) {
+    if c.selection.profile == Profile::Game {
+        keep_typed(&c.game, &c.selection);
+    } else {
         save_selection(&aside(&c.game), &c.selection);
     }
     let back = surreal_settings(&c.game, &c.selection);
@@ -868,7 +938,7 @@ pub fn mysetup_switch(c: &mut Current, to: Setup) -> Result<String, String> {
             return Err(e);
         }
     };
-    if let Err(e) = mysetup_use(&c.game, to == Setup::Mine) {
+    if let Err(e) = settle_game(&c.game).and_then(|()| mysetup_use(&c.game, to == Setup::Mine)) {
         forget_applied(c);
         return Err(e);
     }
@@ -956,18 +1026,12 @@ pub fn mysetup_remove(c: &mut Current, r: &CmpRow) -> &'static str {
 // ---- other engines ----
 
 pub fn switch_ishimura(c: &mut Current) -> Result<&'static str, String> {
-    let r = ishimura_switch_loader(&c.game);
-    if r.is_ok() {
-        remember_game(&c.game);
-    }
+    let r = settle_game(&c.game).and_then(|()| ishimura_switch_loader(&c.game));
     refresh(c);
     r.map(|()| "Done. Start the game; Ishimura Patch writes its log if it loaded.")
 }
 pub fn rebuild_cache(c: &mut Current) -> Result<&'static str, String> {
-    let r = re_rebuild_shader_cache(&c.game);
-    if r.is_ok() {
-        remember_game(&c.game);
-    }
+    let r = settle_game(&c.game).and_then(|()| re_rebuild_shader_cache(&c.game));
     refresh(c);
     r.map(|()| "Moved. The game builds a fresh shader cache next time it starts.")
 }
@@ -1058,6 +1122,29 @@ fn touched(g: &Game) -> Touched {
 pub fn touched_games() -> Vec<Touched> {
     recorded_games().iter().map(touched).filter(Touched::any).collect()
 }
+fn unreadable_records() -> Vec<String> {
+    let dir = data_dir().to_string() + "Games\\";
+    let files = [list_files(&dir, "*.ini"), list_files(&dir, "*.orig.txt")].concat();
+    files.into_iter().map(|f| dir.clone() + &f).filter(|p| read_existing(p).is_err()).collect()
+}
+/// Games on a drive that isn't there, with something of Surreal's in them. Each counts once: whoever uninstalls again
+/// after reading about it goes on without that game.
+fn games_away() -> Vec<String> {
+    let gone = |p: &str| p.get(1..3) == Some(":\\") && !is_dir(&p[..3]);
+    let mut out = Vec::new();
+    for g in recorded_games() {
+        let mut i = game_ini(&g);
+        let applied = !i.get("Applied", "Signature").is_empty();
+        let in_game = i.yes("Applied", "Live", false) || i.yes("Ishimura", "Switched", false) || !g.unreal() && applied;
+        let away = in_game && [&g.exe, &g.install_dir].iter().any(|p| gone(p)) || applied && gone(&g.config_dir);
+        if away && !i.yes("Uninstall", "DriveAway", false) {
+            i.set_yes("Uninstall", "DriveAway", true);
+            i.save();
+            out.push(g.name);
+        }
+    }
+    out
+}
 fn recorded_games() -> Vec<Game> {
     let dir = data_dir().to_string() + "Games\\";
     let mut out = Vec::new();
@@ -1078,6 +1165,19 @@ pub struct Undone {
 }
 /// Takes everything of Surreal's out of all games. On an error, Data must stay: it has the only record of what is left.
 pub fn undo_all() -> Result<Undone, String> {
+    let (unread, away) = (unreadable_records(), games_away());
+    if !unread.is_empty() {
+        return Err(format!(
+            "Surreal couldn't read its notes about some games, so it can't clean them up. Is another program using these files?\n{}",
+            bullets(&unread.iter().map(String::as_str).collect::<Vec<_>>())
+        ));
+    }
+    if !away.is_empty() {
+        return Err(format!(
+            "The drive with these games isn't connected, and they still have files of Surreal's:\n{}\n\nConnect it and uninstall again. If that drive is gone for good, just uninstall again.",
+            bullets(&away.iter().map(String::as_str).collect::<Vec<_>>())
+        ));
+    }
     let games = touched_games();
     // Their files are changed, and the in-game check's DLL is loaded into them.
     let open: Vec<&str> = games.iter().filter(|t| game_running(&t.game)).map(|t| t.game.name.as_str()).collect();
@@ -1168,9 +1268,12 @@ mod tests {
         assert_eq!(ini_read(&f, "Selection", "Profile"), "2");
         assert!(save_applied(&g, &Selection::default(), &BTreeMap::new()));
         assert_eq!(load_applied(&g).custom, "");
-        write_file(&f, b"[AppliedPicks]\r\nx=-4\r\ny=many\r\n[Applied]\r\nWhen=-1\r\n");
+        write_file(&f, b"[AppliedPicks]\r\nx=-4\r\ny=many\r\n[Applied]\r\nSignature=1\r\nWhen=-1\r\n");
         let a = load_applied(&g);
-        assert_eq!((a.picks["x"], a.picks["y"], a.when, a.ever), (0, 0, 0, false));
+        assert_eq!((a.picks["x"], a.picks["y"], a.when, a.ever), (0, 0, 0, true));
+        // Uninstall took the lines out: the old choices don't count any more.
+        write_file(&f, b"[AppliedPicks]\r\nx=1\r\n[Applied]\r\nLive=1\r\n");
+        assert_eq!(load_applied(&g), InGame::default());
     }
 
     #[test]
@@ -1222,17 +1325,70 @@ mod tests {
     }
 
     #[test]
-    fn typed_lines_are_worth_keeping() {
-        let mut s = Selection { profile: Profile::Game, ..Selection::default() };
-        s.pick.insert("ca".into(), 0);
-        assert!(!worth_keeping(&s));
-        s.custom = " \n".into();
-        assert!(!worth_keeping(&s));
-        s.custom = "r.A=1".into();
-        assert!(worth_keeping(&s));
-        recommended_for_none(&mut s);
+    fn typed_lines_join_the_choices_kept_aside() {
+        let _t = test_data();
+        let g = game();
+        assert_eq!(aside(&g).id, "manual:abc~surreal");
+        let mut own = Selection { profile: Profile::Game, custom: " \n".into(), ..Selection::default() };
+        own.pick.insert("ca".into(), 0);
+        // Nothing typed: nothing to keep.
+        keep_typed(&g, &own);
+        assert!(!is_file(&game_file(&aside(&g), ".ini")));
+        // Nothing kept aside yet: Recommended with the line.
+        own.custom = "r.A=1".into();
+        keep_typed(&g, &own);
+        let s = surreal_settings(&g, &own);
         assert_eq!((s.profile, s.pick.len(), s.custom.as_str()), (Profile::Recommended, 0, "r.A=1"));
-        assert_eq!(aside(&game()).id, "manual:abc~surreal");
+        // Kept choices stay, and the line and the start-up options come along.
+        let mut kept = Selection { profile: Profile::Custom, custom: "r.X=5".into(), ..Selection::default() };
+        kept.pick.insert("ca".into(), 1);
+        save_selection(&aside(&g), &kept);
+        own.launch_args = "-dx12".into();
+        keep_typed(&g, &own);
+        let s = surreal_settings(&g, &own);
+        assert_eq!((s.profile, s.pick.get("ca"), s.launch_args.as_str()), (Profile::Custom, Some(&1), "-dx12"));
+        assert_eq!(s.custom, "r.X=5\nr.A=1");
+    }
+
+    #[test]
+    fn typed_lines_go_under_their_section() {
+        for (to, typed, want) in [
+            ("", "r.A=1\r\n[S]\r\nb=2\r\n", "r.A=1\n[S]\nb=2"),
+            ("r.A=1\n[S]\na=1\n", "r.A=1\nr.B=2\n[s]\nb=2\n a=1", "r.A=1\nr.B=2\n[S]\na=1\nb=2"),
+            ("[S]\na=1\n\n[T]\nc=3", "r.B=2\n[S]\nb=2\n[U]\nd=4", "r.B=2\n[S]\na=1\nb=2\n\n[T]\nc=3\n[U]\nd=4"),
+            ("[S]\n[T]\nc=3", "[S]\nb=2", "[S]\nb=2\n[T]\nc=3"),
+        ] {
+            assert_eq!(add_typed(to, typed), want, "{to:?} {typed:?}");
+        }
+    }
+
+    #[test]
+    fn uninstall_names_games_on_a_missing_drive_once() {
+        let _t = test_data();
+        let g = Game { exe: "Q:\\Games\\q.exe".into(), install_dir: "Q:\\Games\\".into(), ..game() };
+        assert!(remember_game(&g));
+        // Nothing of Surreal's in it.
+        assert_eq!(undo_all(), Ok(Undone::default()));
+        ini_write(&game_file(&g, ".ini"), "Applied", "Signature", Some("1"));
+        let e = undo_all().unwrap_err();
+        assert!(e.contains("isn't connected") && e.contains(&g.name), "{e}");
+        assert_eq!(undo_all(), Ok(Undone::default()));
+    }
+
+    #[test]
+    fn uninstall_stops_when_a_record_cant_be_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _t = test_data();
+        let g = game();
+        assert!(remember_game(&g));
+        let p = game_file(&g, ".ini");
+        let before = read_file(&p);
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+        assert!(undo_all().unwrap_err().contains(&p));
+        assert!(!remember_game(&g));
+        drop(held);
+        assert_eq!(read_file(&p), before);
+        assert_eq!(undo_all(), Ok(Undone::default()));
     }
 
     #[test]
