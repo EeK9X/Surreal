@@ -1,10 +1,10 @@
 # The Rust preview's own window, driven from outside with drive.exe: every page at every text size and in both themes,
 # choices, Apply, the settings copy, restore from a copy, uninstall. Checks files on disk, not only the window.
 # Usage: python3 test_window.py <wine runner> <WINEPREFIX> <Surreal-Rust.exe> [part ...]
-# Parts: pages, sizes, work, broken, copy. They can run side by side, each with a Wine folder of its own.
-import glob, os, shutil, subprocess, sys, tempfile
+# Parts: pages, sizes, work, broken, copy, uninstall, update. They can run side by side, each with a Wine folder of its own.
+import os, shutil, subprocess, sys, tempfile, time
 from common import *
-PARTS = sys.argv[4:] or ["pages", "sizes", "work", "broken", "copy"]
+PARTS = sys.argv[4:] or ["pages", "sizes", "work", "broken", "copy", "uninstall", "update"]
 if VERSION != "rust": sys.exit("Only for the Rust version.")
 
 C = os.path.join(PFX, "drive_c")
@@ -93,7 +93,7 @@ if "copy" in PARTS:
 
     # ---- uninstall ----
     drive("uninstall and keep the settings", "start", *READY, "press:%d" % SETTINGS, "press:%d" % UNINSTALL, "dlg:101", "dlg:100", "dlg:1", "ended")
-    import time; time.sleep(4)
+    time.sleep(4)
     check(open(ENGINE, "rb").read() == before, "uninstall put the game's file back byte for byte")
     check(not os.path.exists(os.path.join(APP, N.EXE)) and not os.path.exists(DATA), "the exe and Data are gone")
     check("Profile=3" in read(COPY, "Games", "manual_c383ce3ae00f.ini"), "the copy is still there")
@@ -101,10 +101,70 @@ if "copy" in PARTS:
     install(APP)   # a new, empty folder: the first start offers the copy
     out = drive("a new copy restores the settings", "start", "dlg:100", *READY, "own:%d" % MARKED, "press:%d" % (GAMES + 1), "own:%d" % PENDING, "close", "ended")
     check(value(out, "own:%d" % MARKED) == [0] and value(out, "own:%d" % PENDING)[0] > 20, "restored settings don't count as applied")
+    print("   ", value(out, "own:%d" % MARKED), value(out, "own:%d" % PENDING))
     drive("uninstall and delete everything", "start", *READY, "press:%d" % SETTINGS, "press:%d" % UNINSTALL, "dlg:101", "dlg:1", "ended")
     time.sleep(4)
     check(os.path.exists(stray) and not os.path.exists(os.path.join(COPY, "Surreal.ini")), "the copy is gone, the user's own file next to it stays")
     check(not os.path.exists(DATA), "nothing of the app is left")
     shutil.rmtree(COPY, ignore_errors=True)
+
+# ---- uninstall when something is in the way ----
+if "uninstall" in PARTS:
+    shutil.rmtree(COPY, ignore_errors=True)
+    fresh(ini())
+    before = open(ENGINE, "rb").read()
+    GOING = ["start:--uninstall", "dlg:101", "dlg:1", "ended"]
+    drive("apply", "start", *READY, "press:%d" % (GAMES + 1), "own:%d=1" % SEL, "press:%d" % APPLY, "own:%d=1" % MARKED, "close", "ended")
+    changed = open(ENGINE, "rb").read(); block = ENGINE + ".surreal-tmp"; os.makedirs(os.path.join(block, "x"))   # Engine.ini can't be written
+    drive("a game that can't be put back stops the uninstall", *GOING)
+    check(changed != before and open(ENGINE, "rb").read() == changed and os.path.exists(os.path.join(APP, N.EXE)) and os.path.isdir(os.path.join(DATA, "Backups")), "the app, its records and its backups are still there")
+    shutil.rmtree(block)
+    theirs = {os.path.join(APP, "README.txt"): "about something else", os.path.join(APP, "photo.jpg"): "x", os.path.join(DATA, "Games", "my list.txt"): "mine"}
+    for p, text in theirs.items(): open(p, "w").write(text)
+    drive("the next uninstall finishes the job", *GOING)
+    time.sleep(4)
+    check(open(ENGINE, "rb").read() == before and not os.path.exists(os.path.join(APP, N.EXE)), "the game's file is back and the app is gone")
+    check(all(os.path.exists(p) and open(p).read() == text for p, text in theirs.items()), "other files in its folders stay")
+    left = [os.path.relpath(os.path.join(r, f), APP) for r, _, fs in os.walk(APP) for f in fs]
+    check(len(left) == len(theirs), "and nothing else does: " + ", ".join(sorted(left)))
+    odd = "Apps & %OS% 100%"; folder = os.path.join(C, odd); shutil.rmtree(folder, ignore_errors=True); install(folder)
+    drive("uninstall works in a folder with % and & in its name", "start:--uninstall", "dlg:101", "dlg:1", "ended", app=folder, exe="C:\\%s\\%s" % (odd, N.EXE))
+    time.sleep(4)
+    check(not os.path.exists(folder), "that folder is gone")
+
+# ---- a full update from a stand-in for GitHub ----
+# SURREAL_TEST_NEXT: the same program built as version 9.9.9.
+if "update" in PARTS and not os.environ.get("SURREAL_TEST_NEXT"):
+    print("SKIP the update: set SURREAL_TEST_NEXT to an exe built as 9.9.9")
+elif "update" in PARTS:
+    import hashlib, http.server, io, json, threading, zipfile
+    b = io.BytesIO(); nxt = open(os.environ["SURREAL_TEST_NEXT"], "rb").read()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in [(N.EXE, nxt), ("README.txt", b"Surreal (Rust preview) 9.9.9")]: z.writestr("Surreal-Rust/" + name, data)
+    b = b.getvalue(); offer = {"version": "9.9.9", "notes": "New", "zip": "Surreal-Rust-9.9.9-portable.zip", "sha256": "0" * 64}
+    asked = []
+    class Hub(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path); name = self.path.split("/")[-1]
+            data = json.dumps(offer).encode() if name == "latest.json" else b if name == offer["zip"] else None
+            limited = self.path.startswith("/api/") and name != "latest.json"
+            self.send_response(403 if limited else 200 if data else 404); self.send_header("Content-Length", str(len(data or b"") if not limited else 0)); self.end_headers()
+            if data and not limited: self.wfile.write(data)
+        def log_message(self, *a): pass
+    hub = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hub); threading.Thread(target=hub.serve_forever, daemon=True).start()
+    os.environ["APPKIT_TEST_UPDATE_SERVER"] = "http://127.0.0.1:%d" % hub.server_port; os.environ["APPKIT_TEST_NO_AUTO_CHECK"] = "1"
+    UPDATES = 200
+    fresh(ini("Light", 85)); had = open(os.path.join(APP, N.EXE), "rb").read()
+    press = "press:%d" % UPDATES
+    drive("a download with a wrong checksum is refused", "start", *READY, "press:%d" % SETTINGS, press, "sleep:1500", press, "sleep:2500", "close", "ended")
+    check(open(os.path.join(APP, N.EXE), "rb").read() == had and not os.path.exists(os.path.join(APP, "README.txt")), "the old version stays")
+    offer["sha256"] = hashlib.sha256(b).hexdigest()
+    out = drive("a good one is installed and starts by itself", "start", *READY, "press:%d" % (GAMES + 1), "press:%d" % APPLY, "own:%d=1" % MARKED, "press:%d" % SETTINGS, press, "sleep:1500", press, "ended",
+                "adopt", *READY, "q:5", "q:4", "own:%d=1" % MARKED, "close", "ended")
+    check(open(os.path.join(APP, N.EXE), "rb").read() == nxt and b"9.9.9" in open(os.path.join(APP, "README.txt"), "rb").read(), "the new files are in place")
+    check(value(out, "q:5") == [85] and value(out, "q:4") == [0], "the settings are kept")
+    extra = [f for f in os.listdir(APP) if f not in (N.EXE, "README.txt", "Data")]
+    check(not extra, "nothing of the old version is left " + ", ".join(extra))
+    check(any(p.startswith("/api/") for p in asked) and all(p.split("/")[-1] in ("latest.json", offer["zip"]) for p in asked), "it asks only for the update's own files")
 
 finish("window")

@@ -3,6 +3,7 @@
    Usage: drive.exe <exe> <step> ...   Each step prints one line; exit code: number of steps that failed.
      start[:arguments]   starts the exe and waits for its window or a dialog
      second              starts it once more: that one must end by itself
+     adopt               goes on with a window that is there already, such as the one an update started
      run:<arguments>     starts it without waiting for anything
      press:<id>          presses a control (must be there and on)
      has:<id>  hasnot:<id>
@@ -52,6 +53,10 @@ int wmain(int n, wchar_t **a) {
         } else if (IS(L"second")) {
             DWORD p1 = pid; HANDLE h1 = proc; int ok = launch(a[1], v) && WaitForSingleObject(proc, 20000) == WAIT_OBJECT_0;
             pid = p1; proc = h1; say(s, ok && mainw(), 0);
+        } else if (IS(L"adopt")) {
+            HWND h = NULL; for (int t = 0; t < 400 && !(h = FindWindowW(L"Surreal-Rust.Main", NULL)); t++) Sleep(50);
+            if (h) { GetWindowThreadProcessId(h, &pid); proc = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid); }
+            say(s, h != NULL, 0);
         } else if (IS(L"run:")) say(s, launch(a[1], v), 0);
         else if (IS(L"press:")) {
             /* Posted: a press that opens a dialog would hold a sent message until the dialog closes. */
