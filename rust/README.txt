@@ -1,7 +1,7 @@
 Surreal (Rust preview)
 
 This is Surreal rebuilt from scratch in another programming language. It does what Surreal 1.8.6 does, but it's new code
-that hasn't been used on many PCs yet. If you just want your games fixed, get the normal Surreal:
+that has only been tested on a simulated Windows, not on a real PC. If you just want your games fixed, get the normal Surreal:
 https://github.com/EeK9X/Surreal
 
 How to try it

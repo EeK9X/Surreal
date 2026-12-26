@@ -105,7 +105,10 @@ fn status(v: &mut View, c: &Current, at: &mut At) {
             v,
             Tone::Plain,
             "Nothing of Surreal's in this game",
-            &format!("The game runs with its own settings.{ac}"),
+            &format!(
+                "The game runs with {} settings.{ac}",
+                if c.my.have && !c.my_state.mine_off { "your own" } else { "its own" }
+            ),
             None,
         );
         return;
