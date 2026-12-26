@@ -147,10 +147,38 @@ open(eng, "wb").write(ENG); run("--my-save", HOL)
 open(eng, "ab").write(b"r.ViewDistanceScale=2\r\n")
 st, _ = state(HOL)
 check(st["matches"] == 0, "a hand edit after saving shows as changed")
+o = run("--shot", r"C:\surreal-my\s.png", "--game", HOL, "--dialog", "switch")
+check("Save your changes first?" in o, "switching offers to save an edit made after the game was selected")
 run("--my-save", HOL)
 check(any(".mysetup-previous." in f for f in os.listdir(games)), "saving again keeps the previous copy")
 st, _ = state(HOL)
 check(st["matches"] == 1 and st["lines"] == 7, "the new copy holds the edit")
+
+# The choices in use are kept aside before a switch resets them. When that fails (here: a folder has the file's name), nothing changes.
+run("--my-use", HOL, "--to", "2"); run("--apply", HOL, "--custom", "r.Keep=1")
+cust = os.path.join(games, HOL.replace(":", "_") + ".custom.txt"); before = rb(eng)
+if os.path.exists(aside + ".custom.txt"): os.remove(aside + ".custom.txt")
+os.mkdir(aside + ".custom.txt")
+for to in ("0", "1"):
+    o = run("--my-use", HOL, "--to", to)
+    check(o.startswith("error") and b"r.Keep=1" in rb(cust) and rb(eng) == before, "no switch when the choices can't be kept aside (to %s)" % to)
+os.rmdir(aside + ".custom.txt"); run("--my-use", HOL, "--to", "2"); run("--apply", HOL, "--custom", "r.Keep=1")
+o = run("--my-use", HOL, "--to", "1")
+check(o.strip() == "switched" and b"r.Keep=1" in rb(aside + ".custom.txt"), "once they can be, the switch goes on and keeps them")
+# Start-up options typed after picking Game's own, not applied yet.
+run("--my-use", HOL, "--to", "2"); run("--entries", HOL, "--profile", "0"); os.remove(cust)
+ini = cust.replace(".custom.txt", ".ini"); t = rb(ini).decode("utf-16")
+open(ini, "wb").write(b"\xff\xfe" + t.replace("LaunchArgs=", "LaunchArgs=-mine").encode("utf-16-le"))
+run("--my-use", HOL, "--to", "1")
+check("LaunchArgs=-mine" in rb(aside + ".ini").decode("utf-16") and b"r.Keep=1" in rb(aside + ".custom.txt"), "typed start-up options are kept aside too")
+
+# Restore says when it clears Advanced lines.
+o = run("--shot", r"C:\surreal-my\s.png", "--game", HOL, "--dialog", "confirm")
+check("Restore the game's own settings?" in o and "Advanced" not in o, "the Restore question")
+run("--entries", HOL, "--custom", "r.Typed=1")
+o = run("--shot", r"C:\surreal-my\s.png", "--game", HOL, "--dialog", "confirm")
+check("the lines you typed under Advanced are cleared as well" in o, "it says that your Advanced lines go too")
+run("--entries", HOL, "--custom", " ")
 
 # Full restore and uninstall turn switched-off lines back on.
 run("--my-use", HOL, "--to", "0")

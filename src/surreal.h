@@ -118,7 +118,7 @@ struct Availability { bool shown = true, usable = true; wstr why; };
 Availability tweak_available(const Tweak& t, const Game& g, const Caps& c);
 int preset_choice(const Tweak& t, int profile, const Game& g, const Caps& c);
 void load_selection(const Game& g, Selection& s);
-void save_selection(const Game& g, const Selection& s);
+bool save_selection(const Game& g, const Selection& s);   // false: not all of it could be written
 Caps load_caps(const Game& g);
 void save_caps(const Game& g, const Caps& c);
 int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Caps& c);

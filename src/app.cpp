@@ -22,7 +22,7 @@ static bool g_setting_text = false;
 static wstr g_launched_id;
 static bool g_launched_running = false;
 static unsigned long long g_watch_started = 0;
-static bool g_typed = false;   // text typed in Advanced isn't saved yet
+static wstr g_typed;   // the game whose text typed in Advanced isn't saved yet
 #define WM_APP_RUN (WM_APP + 1)
 #define WM_APP_DEFER (WM_APP + 2)
 #define IDC_SEARCH 101
@@ -160,6 +160,7 @@ static void learn_caps(Game& g) {
     A.caps = load_caps(g);
 }
 static const wchar_t* UNREAD = L"Surreal couldn't read this game's saved choices, so it changed nothing. Another program may be using the file.";
+static const wchar_t* UNSAVED = L"Surreal couldn't save this game's choices. Another program may be using the file, or Surreal's folder is read-only.";
 // False when the saved choices couldn't be read when the game was selected: nothing may be saved or applied over them. Tries again, and keeps what was typed since.
 static bool choices_ready() {
     if (!A.s.unread) return true;
@@ -179,19 +180,19 @@ static bool choices_ready() {
 bool save_sel() {
     if (!G()) return false;
     bool ok = choices_ready();
-    if (ok) save_selection(*G(), A.s);
+    if (ok && !save_selection(*G(), A.s)) { ok = false; show_toast(UNSAVED, 2); }
     refresh_derived();
     return ok;
 }
 // Typing in Advanced is saved after a short pause, and at once when the box loses the focus, another game is selected or the window closes.
 static void save_typed() {
-    if (!g_typed) return;
-    g_typed = false;
+    if (g_typed.empty()) return;
+    wstr id; id.swap(g_typed);
     KillTimer(A.hwnd, TM_SAVE);
-    save_sel();
+    if (G() && G()->id == id && !save_sel()) g_typed = id;   // tried again when the box loses the focus or the window closes
 }
 void select_game(int i) {
-    save_typed();
+    save_typed(); g_typed.clear();
     if (i < 0 || i >= (int)A.games.size()) { A.sel = -1; invalidate(); return; }
     A.sel = i;
     Game& g = A.games[i];
@@ -549,8 +550,9 @@ bool put_back_backup(const wstr& stamp, wstr& err) {
 }
 void restore_game_flow() {
     Game* g = G(); if (!g) return;
-    show_dialog(L"Restore the game's own settings?", g->unreal() ? L"Surreal takes all of its lines out of " + g->name + L"'s settings files, unlocks them and removes the in-game check. A backup is made first."
-                                                                 : L"Surreal puts back every line it changed in " + g->name + L"'s files and removes the files it created. A backup is made first.",
+    wstr typed = trim(A.s.custom).empty() ? L"" : L" The game's own settings mean nothing extra is written, so the lines you typed under Advanced are cleared as well.";
+    show_dialog(L"Restore the game's own settings?", (g->unreal() ? L"Surreal takes all of its lines out of " + g->name + L"'s settings files, unlocks them and removes the in-game check. A backup is made first."
+                                                                 : L"Surreal puts back every line it changed in " + g->name + L"'s files and removes the files it created. A backup is made first.") + typed,
         { L"Cancel", L"Restore" }, -1, [](int b) {
             if (b != 1) return;
             Game* g = G();
@@ -569,10 +571,6 @@ void restore_game_flow() {
 // ---------------------------------------------------------------- My setup (Unreal games)
 // Surreal's own choices are kept aside while Game's own or My setup is in the game, and come back with "Surreal's settings".
 static Game stash_game(const Game& g) { Game s = g; s.id += L"~surreal"; return s; }
-static void stash_surreal(const Game& g) {
-    if (A.s.profile == P_GAME && A.s.custom.empty() && A.s.pick.empty()) return;   // nothing worth keeping
-    save_selection(stash_game(g), A.s);
-}
 static Selection unstash_surreal(const Game& g) {
     Selection s;
     if (is_file(game_file(stash_game(g), L".ini"))) load_selection(stash_game(g), s);
@@ -581,12 +579,16 @@ static Selection unstash_surreal(const Game& g) {
     return s;
 }
 // Advanced lines and start-up options typed while Game's own or My setup is in the game: they go to Surreal's settings, where they work.
-static void stash_typed(const Game& g) {
-    if (A.s.custom.empty() && A.s.launch_args.empty()) return;
+static bool stash_typed(const Game& g) {
+    if (A.s.custom.empty() && A.s.launch_args.empty()) return true;
     Selection s = unstash_surreal(g);
     s.custom = add_lines(s.custom, A.s.custom);
     if (!A.s.launch_args.empty()) s.launch_args = A.s.launch_args;
-    save_selection(stash_game(g), s);
+    return save_selection(stash_game(g), s);
+}
+static bool stash_surreal(const Game& g) {
+    if (A.s.profile == P_GAME && A.s.custom.empty() && A.s.pick.empty()) return stash_typed(g);   // at most start-up options
+    return save_selection(stash_game(g), A.s);
 }
 static wstr my_files_text() {
     wstr t;
@@ -623,9 +625,10 @@ static bool mysetup_switch_now(int target, bool cli = false) {
     g_my_err.clear();
     if (game_running(*g)) { A.running = true; g_my_err = L"Close the game first."; if (!cli) show_toast(g_my_err, 2); return false; }
     if (!choices_ready()) { g_my_err = UNREAD; refresh_derived(); return false; }
-    if (A.mys.surreal || A.s.profile != P_GAME) stash_surreal(*g); else stash_typed(*g);
+    // They're reset below, so nothing goes on until they're safely kept aside.
+    bool kept = A.mys.surreal || A.s.profile != P_GAME ? stash_surreal(*g) : stash_typed(*g);
     Selection back = unstash_surreal(*g);
-    if (back.unread) { g_my_err = UNREAD; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", UNREAD, { L"OK" }, 0, nullptr); return false; }
+    if (!kept || back.unread) { g_my_err = back.unread ? UNREAD : UNSAVED; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", g_my_err, { L"OK" }, 0, nullptr); return false; }
     ApplyResult r = restore_game(*g);   // Surreal's lines and the in-game check out, switched-off lines back on
     if (!r.ok) { g_my_err = r.error; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", r.error, { L"OK" }, 0, nullptr); return false; }
     wstr e;
@@ -649,6 +652,7 @@ static bool mysetup_switch_now(int target, bool cli = false) {
 void mysetup_switch_flow(int target) {
     Game* g = G(); if (!g || A.busy || !A.my.have) return;
     if (game_running(*g)) { A.running = true; show_toast(L"Close the game to switch.", 2); return; }
+    refresh_derived();   // the files may have been edited since the game was selected
     wstr files = my_files_text();
     wstr title, body, go_label;
     if (target == 0) {
@@ -706,11 +710,14 @@ bool mysetup_added(const CmpRow& r) {
     return false;
 }
 // Saves Surreal's settings after "Add to Surreal": the kept-aside copy, or the current selection (then Apply writes it).
-static void save_target(const Game& g) {
+static bool save_target(const Game& g) {
     A.my_target.profile = detect_profile(A.my_target, g, A.caps);
-    if (A.my_stash) save_selection(stash_game(g), A.my_target);
-    else { A.s = A.my_target; save_selection(g, A.s); sync_edits(); }
+    bool ok;
+    if (A.my_stash) ok = save_selection(stash_game(g), A.my_target);
+    else { A.s = A.my_target; ok = save_selection(g, A.s); sync_edits(); }
     refresh_derived();
+    if (!ok) show_toast(UNSAVED, 2);
+    return ok;
 }
 static bool target_ready() {
     if (!A.my_target.unread) return true;
@@ -728,7 +735,7 @@ void mysetup_add(const std::vector<CmpRow>& rows) {
     }
     if (!n) return;
     bool stash = A.my_stash;
-    save_target(*g);
+    if (!save_target(*g)) return;
     wstr what = n == 1 ? wstr(L"Added to Surreal's settings.") : fmt(L"Added %d of your lines to Surreal's settings.", n);
     show_toast(what + (stash ? L" They're used when you switch to Surreal's settings." : L" Apply to write them into the game."));
 }
@@ -737,8 +744,7 @@ void mysetup_remove(const CmpRow& r) {
     wstr out;
     for (auto& t : typed_lines(*g, A.my_target.custom)) if (!sets_row(t, r)) out += (out.empty() ? L"" : L"\r\n") + t.line;
     A.my_target.custom = trim(out).empty() ? L"" : out;
-    save_target(*g);
-    show_toast(L"Taken out of Surreal's settings.");
+    if (save_target(*g)) show_toast(L"Taken out of Surreal's settings.");
 }
 
 // ---------------------------------------------------------------- other engines
@@ -971,6 +977,7 @@ static bool restore_from(const wstr& picked, wstr& err) {
     mkdirs(g_data_dir + L"Games");
     for (auto& f : game_files_in(dir)) copy_file(join(dir, L"Games\\" + f), g_data_dir + L"Games\\" + f);
     if (!keep.empty()) ini_write(app_ini(), L"Backup", L"Folder", &keep);
+    g_typed.clear();   // lines that couldn't be saved before don't go over the restored ones
     return true;
 }
 // Keeps the copy in dir from now on ("" = no copy). note: where an earlier copy found there went.
@@ -1442,7 +1449,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             else if (G()) {
                 if (e == A.ed_custom) A.s.custom = replace_all(edit_text(e), L"\r\n", L"\n");
                 else A.s.launch_args = trim(edit_text(e));
-                g_typed = true; SetTimer(h, TM_SAVE, 400, nullptr);
+                g_typed = G()->id; SetTimer(h, TM_SAVE, 400, nullptr);
             }
         }
         if (HIWORD(wp) == EN_KILLFOCUS) save_typed();
@@ -1496,6 +1503,7 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     A.tab = tab; A.settings_open = settings;
     if (dialog == L"firstrun") open_settings_backup_choice(true);
     else if (dialog == L"confirm") restore_game_flow();
+    else if (dialog == L"switch") { A.mys.matches = true; mysetup_switch_flow(0); }   // as if the files were edited after the game was selected
     else if (dialog == L"progress") { show_progress(L"Turning on in-game check", L"Surreal is downloading a small free helper (UE4SS) and adding its mod to the game folder. This happens once."); A.dlg->frac = 0.42; A.dlg->detail = L"Downloading helper  \x00B7  3.7 of 8.8 MB"; }
     else if (dialog == L"cfg") cfg_steps_dialog();
     else if (dialog == L"toast") show_toast(L"Applied 27 settings. They take effect next time the game starts.");
@@ -1515,6 +1523,7 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     bool ok = save_png(bmp, path);
     rt->Release(); bmp->Release();
     out(ok ? L"shot " + path : L"shot failed");
+    if (A.dlg) out(L"dialog " + A.dlg->title + L"|" + replace_all(A.dlg->body, L"\n", L" "));
     if (settings) out(fmt(L"slider %.1f %.1f %.1f", A.r_slider.x, A.r_slider.r(), A.r_slider.y));
     out(fmt(L"settingsbtn %.1f %.1f", A.r_settings_btn.cx(), A.r_settings_btn.cy()));
     if (settings) out(fmt(L"kofi %d %d %d %d of %d", (int)A.r_kofi.x, (int)A.r_kofi.y, (int)A.r_kofi.w, (int)A.r_kofi.h, (int)ui.W));

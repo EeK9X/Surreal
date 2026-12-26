@@ -391,19 +391,20 @@ void load_selection(const Game& g, Selection& s) {
     if (wstr c = game_file(g, L".custom.txt"); read_file(c, raw)) { int enc; s.custom = decode_text(raw, &enc); }
     else if (is_file(c)) s.unread = true;
 }
-void save_selection(const Game& g, const Selection& s) {
-    if (s.unread) return;
+bool save_selection(const Game& g, const Selection& s) {
+    if (s.unread) return false;
     wstr f = game_file(g, L".ini");
-    ini_write_section(f, L"Selection", {
+    bool ok = ini_write_section(f, L"Selection", {
         { L"Profile", fmt(L"%d", s.profile) }, { L"Live", s.live ? L"1" : L"0" }, { L"LockFile", s.lock_file ? L"1" : L"0" }, { L"DeviceProfile", s.device_profile ? L"1" : L"0" },
         { L"Console", s.console ? L"1" : L"0" }, { L"LaunchArgs", s.launch_args },
         { L"LiveAsked", ini_read(f, L"Selection", L"LiveAsked") } });   // set by do_apply once it has offered the in-game check
     std::vector<std::pair<wstr, wstr>> picks;
     for (auto& [k, v] : s.pick) picks.push_back({ widen(k), fmt(L"%d", v) });
-    ini_write_section(f, L"Picks", picks);
-    if (s.custom.empty()) delete_file(game_file(g, L".custom.txt"));
-    else write_file(game_file(g, L".custom.txt"), encode_text(s.custom, ENC_UTF8BOM));
+    ok = (ini_write_section(f, L"Picks", picks) || picks.empty()) && ok;
+    wstr c = game_file(g, L".custom.txt");
+    ok = (s.custom.empty() ? delete_file(c) : write_file(c, encode_text(s.custom, ENC_UTF8BOM))) && ok;
     settings_changed();
+    return ok;
 }
 bool is_custom_header(const wstr& l) { wstr t = trim(l); return t.size() > 2 && t[0] == L'[' && t.find(L']') == t.size() - 1; }
 wstr add_lines(const wstr& custom, const wstr& more) {
