@@ -10,6 +10,7 @@
 // move the new files in. The caller starts the new Surreal.exe with /updated and closes; the new copy removes the
 // .old files. Any failure puts the old files back.
 #include "surreal.h"
+#include <algorithm>
 #include <cwctype>
 
 static wstr update_ini() { return g_data_dir + L"update.ini"; }
@@ -138,6 +139,14 @@ static wstr renamed(const wstr& file, const wchar_t* tag) {
 }
 static wstr old_name(const wstr& file) { return renamed(file, L".old"); }
 static wstr failed_name(const wstr& file) { return renamed(file, L".failed"); }
+// Surreal.exe and the text files that come with it can sit in a folder with other programs' files (someone unzipped into Downloads).
+// A README or license file there is Surreal's only when it says so; anything else is never replaced or deleted.
+static const wchar_t* DOCS[] = { L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" };
+static bool someone_elses(const wstr& path) {
+    str raw;
+    if (!is_file(path) || ieq(file_part(path), L"Surreal.exe") || ieq(file_part(path), old_name(L"Surreal.exe")) || ieq(file_part(path), failed_name(L"Surreal.exe"))) return false;
+    return !read_file(path, raw) || (raw.find("Surreal") > 200 && raw.find("GNU GENERAL PUBLIC LICENSE") > 200);   // how each of them starts
+}
 static bool move_file(const wstr& from, const wstr& to) { return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH) != 0; }
 
 // One install at a time, across processes; a second Surreal started meanwhile leaves the update folder alone.
@@ -196,6 +205,7 @@ bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(
     // Only plain files at the top of the package are installed (never a Data folder). Surreal.exe goes last.
     std::vector<wstr> files;
     for (auto& f : list_dir(src, L"*", false, true)) if (!ieq(f, L"Surreal.exe")) files.push_back(f);
+    files.erase(std::remove_if(files.begin(), files.end(), [](const wstr& f) { return someone_elses(g_app_dir + f) || someone_elses(g_app_dir + old_name(f)); }), files.end());
     files.push_back(L"Surreal.exe");
     if (g_http_cancel) return give_up(L"Canceled.");
     // 4. Back up the settings. From here on the install can't be canceled.
@@ -303,7 +313,12 @@ wstr update_finish() {
 }
 // Files an update may leave behind, for uninstall and clean-up.
 std::vector<wstr> update_leftovers() {
+    std::vector<wstr> v = { g_app_dir + old_name(L"Surreal.exe"), g_app_dir + failed_name(L"Surreal.exe") };
+    for (auto f : DOCS) for (auto& p : { g_app_dir + old_name(f), g_app_dir + failed_name(f) }) if (is_file(p) && !someone_elses(p)) v.push_back(p);
+    return v;
+}
+std::vector<wstr> surreal_docs() {
     std::vector<wstr> v;
-    for (auto f : { L"Surreal.exe", L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" }) { v.push_back(g_app_dir + old_name(f)); v.push_back(g_app_dir + failed_name(f)); }
+    for (auto f : DOCS) if (is_file(g_app_dir + f) && !someone_elses(g_app_dir + f)) v.push_back(g_app_dir + f);
     return v;
 }

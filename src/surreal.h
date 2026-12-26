@@ -49,6 +49,7 @@ wstr find_config_written_since(const Game& g, unsigned long long since);   // wa
 wstr detect_anticheat(const wstr& root, const wstr& bin_dir);
 std::vector<wstr> saved_candidates(const Game& g);
 bool game_running(const Game& g);
+wstr launch_uri(const Game& g, const wstr& args);   // through the game's store; empty: started directly
 wstr launch_game(const Game& g, const wstr& args);   // returns an error text, empty on success
 
 // ---------------------------------------------------------------- tweak catalog
@@ -142,12 +143,29 @@ bool parse_lines(const wstr& lines, const Game& g, const str& tweak, std::vector
 
 struct ApplyResult { bool ok = true; wstr summary, error; int count = 0, args = 0; std::vector<wstr> files; };   // args: start-up options (other engines)
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c);
-ApplyResult restore_game(const Game& g, bool remove_live);       // removes Surreal's blocks and Live mode
+ApplyResult restore_game(const Game& g);       // removes Surreal's blocks and Live mode
 bool has_surreal_blocks(const Game& g);
 wstr backups_dir(const Game& g);
 std::vector<wstr> list_backups(const Game& g);
 bool restore_backup(const Game& g, const wstr& stamp, wstr& err);
 wstr config_file(const Game& g, const wstr& name);               // <config_dir>\<name>.ini
+bool make_backup(const Game& g, wstr& err);                      // copies every file Surreal may change into Data\Backups\<id>\<stamp>; false: nothing may be changed
+bool remember_game(const Game& g, wstr& err);                    // what uninstall needs to undo this game's changes; before the first change
+bool settle_folder(const Game& g, wstr& err);                    // remember_game, after taking Surreal's lines out of the settings folder used before
+
+// A text file as lines. What Surreal doesn't change (encoding, each line's own end, blank lines at the end, a missing last line end)
+// is kept, so undoing gives the file back byte for byte.
+struct TextFile {
+    wstr path;
+    std::vector<wstr> lines;                                     // without the \n; a \r before it stays
+    int enc = ENC_UTF8;
+    bool existed = false, crlf = true, final_nl = true;
+    bool foreign = false;                                        // in a format Surreal can't write back; load gives an error too
+    bool load(const wstr& p, wstr& err);                         // empty when the file isn't there; an error when it is and can't be read
+    str bytes() const;
+    void insert(size_t at, const std::vector<wstr>& texts);
+    bool blank() const;
+};
 bool proof_test(const Game& g, bool on, wstr& err);              // 25% render scale for one start
 bool proof_test_on(const Game& g);
 bool engine_has_tweaks(const Game& g);            // any catalog entry for this engine is shown
@@ -162,8 +180,7 @@ bool mysetup_save(const Game& g, int& count, wstr& err);        // reads only; t
 struct MyState { bool surreal = false, mine_off = false, matches = false; };
 MyState mysetup_state(const Game& g, const MySetup& m);         // mine_off: "Game defaults" switched the saved lines off
 bool mysetup_use(const Game& g, bool mine, wstr& err);          // mine: the saved copy back; else the saved lines switched off. Run after restore_game.
-bool mysetup_turn_on(const Game& g);
-bool mysetup_put_back_previous(const Game& g, wstr& err);       // swaps the saved copy with the previous one                            // switched-off lines back on (restore, uninstall)
+bool mysetup_put_back_previous(const Game& g, wstr& err);       // swaps the saved copy with the previous one
 enum CmpKind { CMP_DIFF, CMP_MINE, CMP_REC, CMP_SAME };
 struct CmpRow { int kind = CMP_SAME; wstr file, section, key, mine, rec, def, title; str tweak; bool cvar = false; };
 std::vector<CmpRow> mysetup_compare(const Game& g, const MySetup& m, const Selection& s, const Caps& c);   // s: Surreal's settings to compare with
@@ -190,7 +207,7 @@ bool caps_from_log(const Game& g, Caps& c);
 struct LiveState {
     bool installed = false;      // our mod present
     bool ue4ss = false;          // a UE4SS install present in the game
-    bool ours = false;           // Surreal installed that UE4SS (and may remove it)
+    bool ours = false;           // Surreal installed UE4SS here (and may remove it), also when UE4SS.dll itself is gone
     wstr ue4ss_dir;              // the folder with UE4SS.dll (bin_dir\ue4ss\ or bin_dir)
 };
 LiveState live_state(const Game& g);
@@ -268,7 +285,6 @@ bool reframework_installed(const Game& g);
 wstr re_shader_cache(const Game& g);             // shader.cache2 / shader.cache in the game folder, empty if none
 bool re_rebuild_shader_cache(const Game& g, wstr& err);   // moves it into Surreal's backups
 bool scs_supports(const Game& g);                // SCSKiller handles this engine
-wstr make_backup(const Game& g);                 // copies every file Surreal may change into Data\Backups\<id>\<stamp>
 bool ishimura_installed_cached(const Game& g);   // checked again after 2 s, for the catalog
 
 // ---------------------------------------------------------------- updates (update.cpp): manual check and install from the builds branch
@@ -286,3 +302,4 @@ void update_signal_started(DWORD old_pid);                    // the new copy: "
 void update_wait_for(DWORD old_pid);                          // the new copy: wait for the old one to close
 wstr update_finish();                                         // removes the old files (or undoes an interrupted swap); returns the installed version
 std::vector<wstr> update_leftovers();                         // .old files an update may leave, for uninstall
+std::vector<wstr> surreal_docs();                              // the README and license files next to Surreal.exe that are its own

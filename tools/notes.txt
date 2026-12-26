@@ -1,8 +1,10 @@
-Changing a setting saves faster, and scrolling is lighter with the in-game check on.
-Max quality leaves "Ray tracing at full detail" off now, because it's experimental: turn it on under Lighting if you want it. A game that already has it keeps it until you press Apply.
-Choosing Game's own asks before it clears your Advanced lines.
-Tooltips show for the right row in scrolled pages, and the Advanced box no longer goes blank when it's partly scrolled away.
-Pop-up dialogs such as Uninstall follow the Text size setting.
-A new theme or text size goes into your settings backup right away.
-Xbox app games with an & in their name show it correctly.
-After you cancel a download, Check for updates works again without a restart.
+Restore and uninstall now put your settings files back exactly as they were, blank lines and old text formats included.
+Apply stops before it changes anything when a file can't be read or backed up, and undoes its own changes when it can't finish.
+Lines you add below Surreal's in a settings file keep their section after Restore.
+Turning the in-game check on or off never replaces or deletes files that were already in the game's folder.
+Advanced lines you type while Game's own or My setup is in use are kept.
+Files you made read-only stay read-only.
+Restore tells you when the in-game check couldn't be removed.
+Updates and uninstall leave another program's README and license files alone when they share Surreal's folder.
+The stutter check clears anything that doesn't belong out of PresentMon's folder before running it.
+Start-up options with accented or non-Latin letters now reach Steam and Epic correctly.

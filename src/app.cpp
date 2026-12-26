@@ -69,7 +69,6 @@ static void load_applied(const Game& g) {
     str raw; A.applied_custom.clear();
     if (read_file(game_file(g, L".applied-custom.txt"), raw)) { int e; A.applied_custom = decode_text(raw, &e); }
 }
-static void remember_game(const Game& g);
 static void save_applied(const Game& g) {
     wstr f = game_file(g, L".ini");
     std::vector<std::pair<wstr, wstr>> picks;
@@ -79,17 +78,8 @@ static void save_applied(const Game& g) {
     auto put = [&](const wchar_t* k, bool b) { wstr v = b ? L"1" : L"0"; ini_write(f, L"Applied", k, &v); };
     put(L"Live", A.s.live); put(L"Lock", A.s.lock_file); put(L"DeviceProfile", A.s.device_profile); put(L"Console", A.s.console);
     if (A.s.custom.empty()) delete_file(game_file(g, L".applied-custom.txt")); else write_file(game_file(g, L".applied-custom.txt"), encode_text(A.s.custom, ENC_UTF8BOM));
-    remember_game(g);
     load_applied(g);
     settings_changed();
-}
-// What uninstall needs to undo this game's changes without scanning.
-static void remember_game(const Game& g) {
-    wstr f = game_file(g, L".ini");
-    auto gput = [&](const wchar_t* k, const wstr& v) { ini_write(f, L"Game", k, &v); };
-    gput(L"Id", g.id); gput(L"Name", g.name); gput(L"Exe", g.exe); gput(L"BinDir", g.bin_dir); gput(L"ConfigDir", g.config_dir);
-    gput(L"SavedDir", g.saved_dir); gput(L"Platform", g.platform); gput(L"Project", g.project); gput(L"InstallDir", g.install_dir);
-    gput(L"Engine", fmt(L"%d", g.engine)); gput(L"DataDir", g.data_dir);
 }
 void update_status(int i) {
     if (i < 0 || i >= (int)A.games.size()) return;
@@ -240,10 +230,16 @@ static void show_progress(const wstr& title, const wstr& body) {
 static void end_progress() { A.dlg.reset(); A.busy = false; invalidate(); }
 
 // ---------------------------------------------------------------- apply, play
-static void finish_apply(bool play_after) {
+// live_added: the in-game check went in just before, for this Apply. When that fails, it comes out again.
+static ApplyResult apply_now(const Game& g, bool live_added) {
+    ApplyResult r = apply_game(g, A.s, A.caps);
+    if (r.ok) save_applied(g);
+    else if (wstr e; live_added && !live_remove(g, e)) r.error += L"\n\n" + e;
+    return r;
+}
+static void finish_apply(bool play_after, bool live_added = false) {
     Game* g = G(); if (!g) return;
-    ApplyResult r = apply_game(*g, A.s, A.caps);
-    if (r.ok) save_applied(*g);
+    ApplyResult r = apply_now(*g, live_added);
     refresh_derived();   // also after an error: a backup was made and some files may have changed
     if (!r.ok) { show_dialog(L"Couldn't apply", r.error, { L"OK" }, 0, nullptr); return; }
     wstr msg = r.count ? fmt(L"Applied %d settings. They take effect next time the game starts.", r.count) : r.summary + L".";
@@ -273,7 +269,7 @@ void do_apply(bool play_after) {
                         if (g_http_cancel) show_toast(L"In-game check stays off. Your other settings are applied.", 2);
                         else show_dialog(L"The in-game check couldn't be set up", err + L"\n\nYour other settings are applied as usual.", { L"OK" }, 0, nullptr);
                     }
-                    finish_apply(play_after);
+                    finish_apply(play_after, ok);
                 });
             }).detach();
             return;
@@ -492,7 +488,6 @@ void proof_start() {
     Game* g = G(); if (!g) return;
     wstr e;
     if (!proof_test(*g, true, e)) { refresh_derived(); show_toast(e, 2); return; }
-    remember_game(*g);   // so uninstall can turn the test off even if nothing was applied
     refresh_derived();
     do_play();
 }
@@ -534,12 +529,14 @@ void restore_game_flow() {
         { L"Cancel", L"Restore" }, -1, [](int b) {
             if (b != 1) return;
             Game* g = G();
-            ApplyResult r = restore_game(*g, true);
+            ApplyResult r = restore_game(*g);
             if (!r.ok) { refresh_derived(); show_dialog(L"Couldn't restore", r.error, { L"OK" }, 0, nullptr); return; }
+            wstr note = r.error;   // the in-game check couldn't be taken out
             A.s.live = false; A.s.custom.clear(); A.s.profile = P_GAME; A.s.pick.clear();
             save_selection(*g, A.s);
             forget_applied(*g);
-            show_toast(L"The game's own settings are back.");
+            if (note.empty()) show_toast(L"The game's own settings are back.");
+            else show_dialog(L"Restored, with a note", L"The game's own settings are back. " + note, { L"OK" }, 0, nullptr);
         }, 1);
 }
 
@@ -556,6 +553,34 @@ static Selection unstash_surreal(const Game& g) {
     else s = A.s;
     if (s.profile == P_GAME) { s.profile = P_RECOMMENDED; s.pick.clear(); }
     return s;
+}
+// Advanced lines and start-up options typed while Game's own or My setup is in the game: they go to Surreal's settings, where they work.
+static void stash_typed(const Game& g) {
+    if (A.s.custom.empty() && A.s.launch_args.empty()) return;
+    Selection s = unstash_surreal(g);
+    // Each line goes under the section it was typed under: a [Section] line counts for all the lines after it.
+    std::vector<wstr> all;
+    auto header = [](const wstr& l) { wstr t = trim(l); return !t.empty() && t[0] == L'[' && t.back() == L']'; };
+    auto place = [&](const wstr& sec, const wstr& l) {
+        size_t at = 0, end = all.size() + 1;   // end: where the lines of the last part with this header stop
+        wstr cur;
+        for (; at <= all.size(); ++at) {
+            bool h = at < all.size() && header(all[at]);
+            if ((h || at == all.size()) && ieq(cur, sec)) end = at;
+            if (h) cur = trim(all[at]);
+            else if (at < all.size() && ieq(cur, sec) && trim(all[at]) == trim(l)) return;
+        }
+        if (end > all.size()) { all.push_back(sec); end = all.size(); }
+        while (end > 0 && trim(all[end - 1]).empty()) --end;
+        all.insert(all.begin() + end, l);
+    };
+    if (!s.custom.empty()) all = split(replace_all(s.custom, L"\r", L""), L'\n');
+    wstr sec;
+    for (auto& l : split(replace_all(A.s.custom, L"\r", L""), L'\n')) if (header(l)) sec = trim(l); else if (!trim(l).empty()) place(sec, l);
+    s.custom.clear();
+    for (auto& l : all) s.custom += (s.custom.empty() ? L"" : L"\r\n") + l;
+    if (!A.s.launch_args.empty()) s.launch_args = A.s.launch_args;
+    save_selection(stash_game(g), s);
 }
 static wstr my_files_text() {
     wstr t;
@@ -591,9 +616,9 @@ static bool mysetup_switch_now(int target, bool cli = false) {
     Game* g = G(); if (!g) return false;
     g_my_err.clear();
     if (game_running(*g)) { A.running = true; g_my_err = L"Close the game first."; if (!cli) show_toast(g_my_err, 2); return false; }
-    if (A.mys.surreal || A.s.profile != P_GAME) stash_surreal(*g);
+    if (A.mys.surreal || A.s.profile != P_GAME) stash_surreal(*g); else stash_typed(*g);
     Selection back = unstash_surreal(*g);
-    ApplyResult r = restore_game(*g, true);   // Surreal's lines and the in-game check out, switched-off lines back on
+    ApplyResult r = restore_game(*g);   // Surreal's lines and the in-game check out, switched-off lines back on
     if (!r.ok) { g_my_err = r.error; refresh_derived(); if (!cli) show_dialog(L"Couldn't switch", r.error, { L"OK" }, 0, nullptr); return false; }
     wstr e;
     if (!mysetup_use(*g, target == 1, e)) { g_my_err = e; if (!cli) show_dialog(L"Couldn't switch", e, { L"OK" }, 0, nullptr); forget_applied(*g); return false; }
@@ -609,7 +634,8 @@ static bool mysetup_switch_now(int target, bool cli = false) {
         do_apply(false);   // asks what Apply always asks (in-game check, settings folder) and shows the result
         return true;
     }
-    if (!cli) show_toast(target == 1 ? L"My setup is back in the game. Surreal adds nothing." : L"The game's own settings are in use. Your lines are switched off, not deleted.");
+    if (!cli && !r.error.empty()) show_dialog(L"Switched, with a note", r.error, { L"OK" }, 0, nullptr);
+    else if (!cli) show_toast(target == 1 ? L"My setup is back in the game. Surreal adds nothing." : L"The game's own settings are in use. Your lines are switched off, not deleted.");
     return true;
 }
 void mysetup_switch_flow(int target) {
@@ -719,7 +745,7 @@ void ishimura_switch_flow() {
         { L"Cancel", back ? L"Switch back" : L"Switch" }, 1, [](int b) {
             if (b != 1 || !G()) return;
             wstr e;
-            if (ishimura_switch_loader(*G(), e)) { remember_game(*G()); refresh_derived(); show_toast(L"Done. Start the game; Ishimura Patch writes its log if it loaded."); }
+            if (ishimura_switch_loader(*G(), e)) { refresh_derived(); show_toast(L"Done. Start the game; Ishimura Patch writes its log if it loaded."); }
             else show_toast(e, 2);
         });
 }
@@ -730,7 +756,7 @@ void rebuild_cache_flow() {
         { L"Cancel", L"Rebuild" }, 1, [](int b) {
             if (b != 1 || !G()) return;
             wstr e;
-            if (re_rebuild_shader_cache(*G(), e)) { remember_game(*G()); refresh_derived(); show_toast(L"Moved. The game builds a fresh shader cache next time it starts."); }
+            if (re_rebuild_shader_cache(*G(), e)) { refresh_derived(); show_toast(L"Moved. The game builds a fresh shader cache next time it starts."); }
             else show_toast(e, 2);
         });
 }
@@ -840,7 +866,7 @@ void game_settings_flow() {
     Game* g = G(); if (!g) return;
     wstr f, err; int n = 0;
     if (!uuu_game_settings(*g, f, n, err)) { show_toast(err, 2); return; }
-    open_shell(L"notepad.exe", L"\"" + f + L"\"");
+    open_text(f);
     show_toast(fmt(L"Saved %d hidden settings and opened them in Notepad.", n));
 }
 void rescan_upscalers() {
@@ -1022,7 +1048,7 @@ static std::vector<Touched> touched_games() {
         g.engine = _wtoi(ini_read(p, L"Game", L"Engine", L"0").c_str()); g.data_dir = ini_read(p, L"Game", L"DataDir");
         Touched t; t.g = g; t.blocks = has_surreal_blocks(g) || proof_test_on(g) || (g.unreal() && mysetup_state(g, MySetup()).mine_off);
         t.live = g.unreal() && (live_state(g).installed || live_state(g).ours);
-        t.switched = ini_read(p, L"Ishimura", L"Switched") == L"1";
+        t.switched = ini_read(p, L"Ishimura", L"Switched") == L"1" && ishimura_state(g).loader == L"dinput8.dll";   // not when the user renamed it back
         if (t.blocks || t.live || t.switched) out.push_back(t);
     }
     return out;
@@ -1076,9 +1102,9 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     wstr report;
     int reverted = 0, lived = 0;
     for (auto& t : games) {
-        if (revert_b && t.blocks) { ApplyResult r = restore_game(t.g, true); if (r.ok) ++reverted; else report += L"\n" + t.g.name + L": " + r.error; }
+        if (revert_b && t.blocks) { ApplyResult r = restore_game(t.g); if (r.ok) ++reverted; else report += L"\n" + t.g.name + L": " + r.error; }
         if (revert_b && t.switched) { wstr e; if (!ishimura_switch_loader(t.g, e)) report += L"\n" + t.g.name + L": " + e; else if (!t.blocks) ++reverted; }
-        if (t.g.unreal() && live_state(t.g).ue4ss && (live_state(t.g).installed || live_state(t.g).ours)) { wstr e; if (live_remove(t.g, e)) ++lived; else report += L"\n" + t.g.name + L": " + e; }
+        if (t.g.unreal() && (live_state(t.g).installed || live_state(t.g).ours)) { wstr e; if (live_remove(t.g, e)) ++lived; else report += L"\n" + t.g.name + L": " + e; }
         else if (t.live) ++lived;
     }
     // Data holds the only record of what Surreal changed, so it stays when something couldn't be undone.
@@ -1091,18 +1117,18 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     log_line(L"Uninstall: reverted " + fmt(L"%d, live removed %d", reverted, lived) + report);
     // Surreal's own files. Never the whole folder: the user may have unzipped into Downloads.
     if (!keep_data) delete_tree(no_slash(g_data_dir));
-    for (auto f : { L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt" }) delete_file(g_app_dir + f);
+    for (auto& f : surreal_docs()) delete_file(f);
     for (auto& f : update_leftovers()) if (is_file(f)) delete_file(f);   // the previous version's files after an update
     wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH);
     // The paths go in as variables: written out, a % in a folder's name would be read as one.
     SetEnvironmentVariableW(L"SURREAL_EXE", me); SetEnvironmentVariableW(L"SURREAL_DIR", no_slash(g_app_dir).c_str());
-    wstr cmd = L"cmd.exe /d /c ping 127.0.0.1 -n 4 >nul & del /f /q \"%SURREAL_EXE%\" & rmdir \"%SURREAL_DIR%\"";
+    wstr exe = system_exe(L"cmd.exe"), cmd = L"cmd.exe /d /c ping 127.0.0.1 -n 4 >nul & del /f /q \"%SURREAL_EXE%\" & rmdir \"%SURREAL_DIR%\"";
     STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
     si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(0);
     wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH);
     // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it and Windows then shows a console for ping.
-    if (CreateProcessW(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    if (CreateProcessW(exe.c_str(), cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
     wstr done = L"Surreal is removed.";
     if (reverted) done += fmt(L" Its settings were taken out of %d %s.", reverted, reverted == 1 ? L"game" : L"games");
     if (lived) done += fmt(L" The in-game check was removed from %d %s.", lived, lived == 1 ? L"game" : L"games");
@@ -1526,12 +1552,13 @@ static int cli(int argc, wchar_t** argv) {
     if (!arg(L"--apply").empty()) {
         int i = game_arg(L"--apply"); if (i < 0) return 1;
         prep(i);
+        bool live_added = false;
         if (A.s.live && !live_state(*G()).installed && G()->anticheat.empty()) {
             wstr e;
-            if (!live_install(*G(), A.s, A.entries, nullptr, e)) out(L"live error " + e); else out(L"live installed");
+            live_added = live_install(*G(), A.s, A.entries, nullptr, e);
+            out(live_added ? L"live installed" : L"live error " + e);
         }
-        ApplyResult r = apply_game(*G(), A.s, A.caps);
-        if (r.ok) save_applied(*G());
+        ApplyResult r = apply_now(*G(), live_added);
         out(r.ok ? L"applied " + fmt(L"%d", r.count) + (r.error.empty() ? L"" : L" note " + r.error) : L"error " + r.error);
         for (auto& f : r.files) out(L"file " + f);
         out(fmt(L"pending %d", pending_count()));
@@ -1539,8 +1566,8 @@ static int cli(int argc, wchar_t** argv) {
     }
     if (!arg(L"--restore").empty()) {
         int i = game_arg(L"--restore"); if (i < 0) return 1;
-        ApplyResult r = restore_game(A.games[i], true);
-        out(r.ok ? L"restored" : L"error " + r.error);
+        ApplyResult r = restore_game(A.games[i]);
+        out(r.ok ? L"restored" + (r.error.empty() ? L"" : L" note " + r.error) : L"error " + r.error);
         return r.ok ? 0 : 1;
     }
     if (!arg(L"--my-save").empty()) {   // My setup from the command line (tests)
@@ -1611,7 +1638,6 @@ static int cli(int argc, wchar_t** argv) {
     if (!arg(L"--proof").empty()) {
         int i = game_arg(L"--game"); if (i < 0) return 1;
         wstr e; bool ok = proof_test(A.games[i], arg(L"--proof") == L"on", e);
-        if (ok) remember_game(A.games[i]);
         out(ok ? L"proof " + arg(L"--proof") : L"error " + e);
         return ok ? 0 : 1;
     }
@@ -1631,6 +1657,7 @@ static int cli(int argc, wchar_t** argv) {
         Game& g = A.games[i];
         out(L"engine " + g.engine_name() + L"|" + engine_label(g.engine) + fmt(L"|%d", g.eng_ver));
         out(L"args " + play_args(g));
+        out(L"uri " + launch_uri(g, play_args(g)));
         for (const wchar_t* f : { L"Boot", L"UserCfg", L"Ishimura" }) { wstr p = other_file_path(g, f); if (!p.empty()) out(wstr(L"path ") + f + L" " + p); }
         out(L"ishimura " + wstr(A.ish.installed ? L"1" : L"0") + L"|" + A.ish.loader + fmt(L"|%d|%d", A.ish.hitches, A.ish.ran ? 1 : 0));
         out(L"unitylog " + wstr(A.ulog.have ? L"1" : L"0") + L"|" + A.ulog.version + L"|" + A.ulog.api + L"|" + A.ulog.jobs + L"|");
@@ -1667,6 +1694,12 @@ static int cli(int argc, wchar_t** argv) {
             if (!c.empty()) out(L"compare " + c);
         }
         return 0;
+    }
+    if (!arg(L"--measure").empty()) {   // --measure <id> --csv <file>: the capture part of "Measure one minute"
+        int i = game_arg(L"--measure"); if (i < 0) return 1;
+        wstr e; bool ok = measure_capture(A.games[i], arg(L"--csv"), nullptr, e);
+        out(ok ? L"measured" : L"error " + e);
+        return ok ? 0 : 1;
     }
     if (!arg(L"--textsize").empty()) {   // the stop a saved Text size loads as, and the list of stops
         out(fmt(L"textsize %d", clamp_text_size(_wtoi(arg(L"--textsize").c_str()))));

@@ -104,18 +104,34 @@ bool presentmon_ensure(const std::function<void(const wstr&, double)>& progress,
 }
 bool measure_capture(const Game& g, const wstr& csv, const std::function<void()>& started, wstr& err) {
     wstr pm = presentmon_exe();
-    if (pm.empty() || !pm_genuine(pm)) { err = L"PresentMon in Surreal's Data folder isn't the official file, so it wasn't run. Measure again to download it fresh."; delete_file(pm); return false; }
+    // Kept open until it has started, so the file checked is the file that runs. Nothing else belongs in its folder, and
+    // Windows would load a DLL found there.
+    HANDLE hold = CreateFileW(pm.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    auto refuse = [&](const wstr& why) { if (hold != INVALID_HANDLE_VALUE) CloseHandle(hold); err = why; return false; };
+    if (hold == INVALID_HANDLE_VALUE || !pm_genuine(pm)) {
+        refuse(L"PresentMon in Surreal's Data folder isn't the official file, so it wasn't run. Measure again to download it fresh.");
+        delete_file(pm);
+        return false;
+    }
+    for (auto& n : list_dir(pm_dir(), L"*", true, true)) {
+        wstr f = pm_dir() + n;
+        if (ieq(f, pm)) continue;
+        if (is_dir(f)) delete_tree(f); else delete_file(f);
+        if (is_dir(f) || is_file(f)) return refuse(L"PresentMon wasn't run, because Surreal couldn't delete a file that doesn't belong in its folder: " + f);
+    }
     mkdirs(parent_of(csv));
     wstr args = L"--process_name \"" + file_part(g.exe) + L"\" --output_file \"" + csv + L"\"" +
                 fmt(L" --timed %d", MEASURE_LEAD + MEASURE_SECONDS) +
                 L" --terminate_after_timed --stop_existing_session --session_name SurrealMeasure --no_console_stats";
-    wstr dir = parent_of(csv);
+    wstr dir = known_folder(FOLDERID_System);
     SHELLEXECUTEINFOW se = { sizeof(se) };
     se.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
     se.lpVerb = L"runas"; se.lpFile = pm.c_str(); se.lpParameters = args.c_str(); se.lpDirectory = dir.c_str();
     se.nShow = SW_HIDE;
-    if (!ShellExecuteExW(&se)) {
-        err = GetLastError() == ERROR_CANCELLED ? L"Windows permission was declined, so nothing was measured." : L"Couldn't start PresentMon.";
+    bool ran = ShellExecuteExW(&se); DWORD why = GetLastError();
+    CloseHandle(hold);
+    if (!ran) {
+        err = why == ERROR_CANCELLED ? L"Windows permission was declined, so nothing was measured." : L"Couldn't start PresentMon.";
         return false;
     }
     if (started) started();   // the countdown starts now, not before the permission prompt

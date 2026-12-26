@@ -90,7 +90,7 @@ static void unity_version(Game& g) {
         if (!v.empty()) { g.eng_text = widen(v); break; }
     }
     if (g.eng_text.empty()) {
-        wstr fv = file_version(join(no_slash(g.install_dir), L"UnityPlayer.dll"));
+        wstr fv = file_version(g.bin_dir + L"UnityPlayer.dll");
         auto p = split(fv, L'.');
         if (p.size() >= 3 && _wtoi(p[0].c_str()) > 0) g.eng_text = p[0] + L"." + p[1] + L"." + p[2];
     }
@@ -169,6 +169,8 @@ wstr launch_args_for(const Selection& s, const std::vector<Entry>& entries) {
     return a;
 }
 
+static const wchar_t* NO_RECORD = L"Surreal couldn't save its record of the original lines, so it stopped. Is the disk full?";
+
 // ---------------------------------------------------------------- Ishimura Patch
 bool ishimura_game(const Game& g) { return g.engine == E_FROSTBITE && ieq(file_part(g.exe), L"Dead Space.exe"); }
 Ishimura ishimura_state(const Game& g) {
@@ -205,15 +207,20 @@ bool ishimura_switch_loader(const Game& g, wstr& err) {
     if (game_running(g)) { err = L"Close the game first."; return false; }
     Ishimura s = ishimura_state(g);
     if (!s.installed) { err = L"Ishimura Patch isn't installed."; return false; }
-    wstr d = g.bin_dir, gf = game_file(g, L".ini");
+    wstr d = g.bin_dir, gf = game_file(g, L".ini"), one = L"1";
     bool switched = ini_read(gf, L"Ishimura", L"Switched") == L"1";
     if (s.loader == L"winmm.dll" && !is_file(d + L"dinput8.dll")) {
-        if (!MoveFileExW((d + L"winmm.dll").c_str(), (d + L"dinput8.dll").c_str(), 0)) { err = L"Couldn't rename winmm.dll. Is the game folder read-only?"; return false; }
-        wstr one = L"1"; ini_write(gf, L"Ishimura", L"Switched", &one);
+        // Written down first, so uninstall can always rename it back.
+        if (!remember_game(g, err)) return false;
+        if (!ini_write(gf, L"Ishimura", L"Switched", &one)) { err = NO_RECORD; return false; }
+        if (!MoveFileExW((d + L"winmm.dll").c_str(), (d + L"dinput8.dll").c_str(), 0)) {
+            ini_write(gf, L"Ishimura", L"Switched", nullptr);
+            err = L"Couldn't rename winmm.dll. Is the game folder read-only?"; return false;
+        }
         log_line(L"Ishimura Patch: winmm.dll renamed to dinput8.dll in " + d);
         return true;
     }
-    if (switched && s.loader == L"dinput8.dll" && !is_file(d + L"winmm.dll")) {
+    if (switched && s.loader == L"dinput8.dll") {
         if (!MoveFileExW((d + L"dinput8.dll").c_str(), (d + L"winmm.dll").c_str(), 0)) { err = L"Couldn't rename dinput8.dll back."; return false; }
         ini_write(gf, L"Ishimura", L"Switched", nullptr);
         log_line(L"Ishimura Patch: dinput8.dll renamed back to winmm.dll in " + d);
@@ -267,34 +274,10 @@ std::vector<std::pair<wstr, wstr>> backup_files(const Game& g) {
     return v;
 }
 
-// A text file as lines, with its encoding kept.
-// Line ends, trailing blank lines and the final newline are kept, so undoing gives the file back byte for byte.
-struct TextFile { std::vector<wstr> lines, tail; int enc = ENC_UTF8; bool existed = false, crlf = true, final_nl = true; };
-static TextFile load_text(const wstr& p) {
-    TextFile t; str raw;
-    if (!p.empty() && read_file(p, raw)) {
-        t.existed = true;
-        wstr w = decode_text(raw, &t.enc);
-        t.crlf = w.find(L"\r\n") != wstr::npos || w.find(L'\n') == wstr::npos;   // keep the file's own line ends
-        t.lines = split(replace_all(w, L"\r", L""), L'\n');
-        t.final_nl = !w.empty() && w.back() == L'\n';
-        if (t.final_nl && !t.lines.empty()) t.lines.pop_back();
-        if (w.empty()) { t.lines.clear(); t.final_nl = true; }
-        while (!t.lines.empty() && trim(t.lines.back()).empty()) { t.tail.insert(t.tail.begin(), t.lines.back()); t.lines.pop_back(); }
-    }
-    return t;
-}
-static bool save_text(const wstr& p, const TextFile& t, const std::vector<wstr>& lines) {
-    std::vector<wstr> all = lines;
-    if (!lines.empty()) all.insert(all.end(), t.tail.begin(), t.tail.end());
-    const wchar_t* eol = t.crlf ? L"\r\n" : L"\n";
-    wstr o;
-    for (size_t i = 0; i < all.size(); ++i) { o += all[i]; if (i + 1 < all.size() || t.final_nl) o += eol; }
-    DWORD at = GetFileAttributesW(p.c_str());
-    bool ro = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_READONLY);
-    if (ro) set_readonly(p, false);
-    bool ok = write_file(p, encode_text(o, t.existed ? t.enc : ENC_UTF8));
-    if (ro) set_readonly(p, true);
+static bool save_text(const wstr& path, const str& raw) {   // a read-only file stays read-only
+    bool ro = is_readonly(path);
+    bool ok = is_dir(parent_of(path)) && write_file(path, raw);
+    if (ro) set_readonly(path, true);
     return ok;
 }
 // Why a file in the game folder couldn't be written, in words the player can act on.
@@ -325,21 +308,38 @@ static int find_key(const std::vector<wstr>& lines, const wstr& file, const wstr
     }
     return found;
 }
-static void insert_in_section(std::vector<wstr>& lines, const wstr& section, const wstr& text) {
-    if (section.empty()) { lines.push_back(text); return; }
-    int last = -1;
-    for (size_t i = 0; i < lines.size(); ++i) { wstr t = trim(lines[i]); if (!t.empty() && t[0] == L'[' && ieq(t, L"[" + section + L"]")) last = (int)i; }
-    if (last < 0) { if (!lines.empty()) lines.push_back(L""); lines.push_back(L"[" + section + L"]"); lines.push_back(text); return; }
-    size_t j = last + 1;
-    while (j < lines.size()) { wstr t = trim(lines[j]); if (!t.empty() && t[0] == L'[') break; ++j; }
-    while (j > (size_t)last + 1 && trim(lines[j - 1]).empty()) --j;
-    lines.insert(lines.begin() + j, text);
+static bool is_header(const wstr& l) { return trim(l)[0] == L'['; }
+// The last section with this name: its header and the line after its end. False: there is none.
+static bool find_section(const TextFile& t, const wstr& section, size_t& from, size_t& to) {
+    bool found = false;
+    for (size_t i = 0; i < t.lines.size(); ++i) if (ieq(trim(t.lines[i]), L"[" + section + L"]")) { from = i; found = true; }
+    if (found) for (to = from + 1; to < t.lines.size() && !is_header(t.lines[to]); ) ++to;
+    return found;
+}
+// After the last line with text of the section. True: the section wasn't there, and its header is new too.
+static bool insert_in_section(TextFile& t, const wstr& section, const wstr& text) {
+    size_t from = 0, to = t.lines.size();
+    bool fresh = !section.empty() && !find_section(t, section, from, to);
+    while (to > from && trim(t.lines[to - 1]).empty()) --to;
+    if (fresh && to) t.insert(to, { L"", L"[" + section + L"]", text });
+    else if (fresh) t.insert(to, { L"[" + section + L"]", text });
+    else t.insert(to, { text });
+    return fresh;
+}
+// Takes out a section Surreal added, once nothing is left in it.
+static bool drop_section(TextFile& t, const wstr& section) {
+    size_t from, to;
+    if (!find_section(t, section, from, to)) return false;
+    for (size_t i = from + 1; i < to; ++i) if (!trim(t.lines[i]).empty()) return false;
+    size_t first = from && trim(t.lines[from - 1]).empty() ? from - 1 : from;
+    t.lines.erase(t.lines.begin() + first, t.lines.begin() + from + 1);
+    return true;
 }
 
 // Data\Games\<id>.orig.txt (or .proof.txt), one change per line:
 //   file \t section \t key \t kind \t original line \t line Surreal wrote
-// kind: A = Surreal added the line, L = Surreal replaced the original line, C = Surreal created the file.
-// Tabs and backslashes inside lines are escaped (\t, \\).
+// kind: A = Surreal added the line, L = Surreal replaced the original line, C = Surreal created the file, S = Surreal added the section's header.
+// Tabs and backslashes are escaped (\t, \\).
 struct Orig { wstr file, section, key; wchar_t kind = L'A'; wstr line, written; };
 static wstr esc(const wstr& s) { wstr o; for (wchar_t c : s) { if (c == L'\\') o += L"\\\\"; else if (c == L'\t') o += L"\\t"; else o += c; } return o; }
 static wstr unesc(const wstr& s) {
@@ -356,22 +356,23 @@ static std::vector<Orig> load_orig(const wstr& p) {
     for (auto& l : split(replace_all(w, L"\r", L""), L'\n')) {
         auto f = split(l, L'\t');
         if (f.size() < 4 || f[3].empty()) continue;
-        Orig o; o.file = f[0]; o.section = f[1]; o.key = f[2]; o.kind = f[3][0];
+        Orig o; o.file = f[0]; o.section = unesc(f[1]); o.key = unesc(f[2]); o.kind = f[3][0];
         if (f.size() >= 5) o.line = unesc(f[4]);
         if (f.size() >= 6) o.written = unesc(f[5]);
         v.push_back(o);
     }
     return v;
 }
-static void save_orig(const wstr& p, const std::vector<Orig>& v) {
-    if (v.empty()) { delete_file(p); return; }
+static bool save_orig(const wstr& p, const std::vector<Orig>& v) {
+    if (v.empty()) return delete_file(p);
     wstr o;
-    for (auto& x : v) o += x.file + L"\t" + x.section + L"\t" + x.key + L"\t" + wstr(1, x.kind) + L"\t" + esc(x.line) + L"\t" + esc(x.written) + L"\r\n";
-    mkdirs(parent_of(p));
-    write_file(p, encode_text(o, ENC_UTF8BOM));
+    for (auto& x : v) o += x.file + L"\t" + esc(x.section) + L"\t" + esc(x.key) + L"\t" + wstr(1, x.kind) + L"\t" + esc(x.line) + L"\t" + esc(x.written) + L"\r\n";
+    return write_file(p, encode_text(o, ENC_UTF8BOM));
 }
 // Is this line still the one Surreal wrote? (A game update or the player may have changed it since.)
-static bool still_ours(const Orig& o, const wstr& line) { return o.written.empty() || trim(line) == trim(o.written); }
+// Compared as the file has it, where a letter its encoding doesn't know turned into another one.
+static bool still_ours(const Orig& o, const TextFile& t, int i) { return o.written.empty() || encode_text(trim(t.lines[i]), t.enc) == encode_text(trim(o.written), t.enc); }
+static wstr line_end(const wstr& l) { return !l.empty() && l.back() == L'\r' ? L"\r" : L""; }
 // Undoes the recorded changes in every file; returns false and sets err if a file can't be written.
 static bool revert(const Game& g, const std::vector<Orig>& rec, std::vector<wstr>* touched, wstr& err) {
     std::vector<wstr> files;
@@ -380,72 +381,95 @@ static bool revert(const Game& g, const std::vector<Orig>& rec, std::vector<wstr
         // Ishimura Patch's settings can still be there after the patch itself is gone.
         wstr path = ieq(f, L"Ishimura") ? g.bin_dir + L"ishimurapatch.ini" : other_file_path(g, f);
         if (path.empty()) continue;
-        TextFile t = load_text(path);
+        TextFile t; if (!t.load(path, err)) return false;
         if (!t.existed) continue;
-        std::vector<wstr> lines = t.lines;
         bool created = false, changed = false;
         // Newest change first, so a key changed twice ends up with its first original line.
         for (auto it = rec.rbegin(); it != rec.rend(); ++it) {
             const Orig& o = *it;
             if (!ieq(o.file, f)) continue;
             if (o.kind == L'C') { created = true; continue; }
-            int i = find_key(lines, f, o.section, o.key);
-            if (i < 0 || !still_ours(o, lines[i])) continue;   // the game's own line now: leave it
-            if (o.kind == L'A') lines.erase(lines.begin() + i); else lines[i] = o.line;
+            if (o.kind == L'S') { if (drop_section(t, o.section)) changed = true; continue; }
+            int i = find_key(t.lines, f, o.section, o.key);
+            if (i < 0 || !still_ours(o, t, i)) continue;   // the game's own line now: leave it
+            if (o.kind == L'A') t.lines.erase(t.lines.begin() + i); else t.lines[i] = o.line + line_end(t.lines[i]);
             changed = true;
         }
-        bool blank = true; for (auto& l : lines) if (!trim(l).empty()) blank = false;
-        if (created && blank) { delete_file(path); if (touched) touched->push_back(path); continue; }
-        if (!changed) continue;
-        if (!save_text(path, t, lines)) { err = write_failed(g, path); return false; }
+        bool gone = created && t.blank();
+        if (!gone && !changed) continue;
+        if (!(gone ? delete_file(path) : save_text(path, t.bytes()))) { err = write_failed(g, path); return false; }
         if (touched) touched->push_back(path);
     }
     return true;
 }
-// Writes entries (Boot/UserCfg/Ishimura) recording what each line was before.
-static bool write_entries(const Game& g, const std::vector<const Entry*>& es, std::vector<Orig>& rec, std::vector<wstr>& touched, wstr& err) {
+// Writes entries (Boot/UserCfg/Ishimura) and records in the file record what each line was before.
+static bool write_entries(const Game& g, const std::vector<const Entry*>& es, const wstr& record, std::vector<wstr>& touched, wstr& err) {
     std::vector<wstr> files;
     for (auto* e : es) { bool seen = false; for (auto& f : files) if (ieq(f, e->file)) seen = true; if (!seen) files.push_back(e->file); }
+    std::vector<Orig> rec;
+    std::vector<TextFile> texts;
     for (auto& f : files) {
         wstr path = other_file_path(g, f);
         if (path.empty()) continue;
-        TextFile t = load_text(path);
-        std::vector<wstr> lines = t.lines;
+        TextFile t; if (!t.load(path, err)) return false;
         if (!t.existed) { Orig c; c.file = f; c.kind = L'C'; rec.push_back(c); }
         for (auto* e : es) {
             if (!ieq(e->file, f)) continue;
-            wstr sec = ieq(f, L"Ishimura") ? e->section : wstr();
-            wstr text = format_line(*e);
-            int i = find_key(lines, f, sec, e->key);
-            Orig o; o.file = f; o.section = sec; o.key = e->key; o.written = text;
-            if (i >= 0) { o.kind = L'L'; o.line = lines[i]; lines[i] = text; }
-            else { o.kind = L'A'; insert_in_section(lines, sec, text); }
+            Orig o; o.file = f; o.section = ieq(f, L"Ishimura") ? e->section : wstr(); o.key = e->key; o.written = format_line(*e);
+            int i = find_key(t.lines, f, o.section, o.key);
+            if (i >= 0) { wstr end = line_end(t.lines[i]); o.kind = L'L'; o.line = t.lines[i].substr(0, t.lines[i].size() - end.size()); t.lines[i] = o.written + end; }
+            else if (insert_in_section(t, o.section, o.written)) { Orig h; h.file = f; h.section = o.section; h.kind = L'S'; rec.push_back(h); }
             rec.push_back(o);
         }
-        mkdirs(parent_of(path));
-        if (!save_text(path, t, lines)) { err = write_failed(g, path); return false; }
-        touched.push_back(path);
+        texts.push_back(t);
+    }
+    // The record goes first: whatever happens while the files are written, it can be undone.
+    if (!save_orig(record, rec)) { err = NO_RECORD; return false; }
+    for (auto& t : texts) {
+        if (!save_text(t.path, t.bytes())) {
+            err = write_failed(g, t.path);
+            if (wstr e2; revert(g, rec, nullptr, e2)) save_orig(record, {});
+            return false;
+        }
+        touched.push_back(t.path);
     }
     return true;
+}
+// Undoes what the record says, then drops the record.
+static bool put_back(const Game& g, const wstr& record, std::vector<wstr>* touched, wstr& err) {
+    if (!revert(g, load_orig(record), touched, err)) return false;
+    if (save_orig(record, {})) return true;
+    err = NO_RECORD;
+    return false;
 }
 static bool written(const Entry& e) { return ieq(e.file, L"Boot") || ieq(e.file, L"UserCfg") || ieq(e.file, L"Ishimura"); }
 
 ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c) {
     ApplyResult r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first. Settings take effect at the next start."; return r; }
-    if (other_proof_on(g)) { wstr e; other_proof_test(g, false, e); }
+    if (!remember_game(g, r.error) || (other_proof_on(g) && !other_proof_test(g, false, r.error))) { r.ok = false; return r; }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
     std::vector<const Entry*> mine;
     for (auto& e : es) if (written(e) && !other_file_path(g, e.file).empty()) mine.push_back(&e);
-    wstr op = game_file(g, L".orig.txt");
-    std::vector<Orig> old = load_orig(op), rec;
+    wstr op = game_file(g, L".orig.txt"), aside = op + L".was";
     std::vector<wstr> touched;
-    if (!revert(g, old, &touched, r.error)) { r.ok = false; return r; }
-    save_orig(op, {});
-    make_backup(g);   // the game's own files, without Surreal's lines, so restoring a backup never leaves lines without records
-    if (!write_entries(g, mine, rec, touched, r.error)) { save_orig(op, rec); if (wstr e2; revert(g, rec, nullptr, e2)) save_orig(op, {}); r.ok = false; return r; }
-    save_orig(op, rec);
+    delete_file(aside);
+    std::vector<std::pair<wstr, str>> before;   // the files as they are now, for when this fails
+    for (auto& [name, p] : backup_files(g)) if (str raw; is_file(p)) {
+        if (!read_file(p, raw)) { r.error = L"Couldn't read " + p + L". Is it open in another program?"; r.ok = false; return r; }
+        before.push_back({ p, raw });
+    }
+    // The backup is made of the game's own files, without Surreal's lines, so restoring one never leaves lines without records.
+    bool out = revert(g, load_orig(op), &touched, r.error);
+    if (out && is_file(op) && !MoveFileExW(op.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING)) { r.error = NO_RECORD; out = false; }
+    if (!out || !make_backup(g, r.error) || !write_entries(g, mine, op, touched, r.error)) {
+        // The record goes back first; without it the files stay without Surreal's lines.
+        if (!is_file(aside) || MoveFileExW(aside.c_str(), op.c_str(), MOVEFILE_REPLACE_EXISTING))
+            for (auto& [p, raw] : before) if (str now; !read_file(p, now) || now != raw) save_text(p, raw);
+        r.ok = false; return r;
+    }
+    delete_file(aside);
     for (auto& p : touched) { bool dup = false; for (auto& q : r.files) if (ieq(p, q)) dup = true; if (!dup) r.files.push_back(p); }
     // Count settings, not lines (graphics jobs is two lines); start-up options separately, as nothing is written for them.
     std::set<str> seen;
@@ -467,13 +491,10 @@ ApplyResult apply_other(const Game& g, const Selection& s, const Caps& c) {
 ApplyResult restore_other(const Game& g) {
     ApplyResult r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
-    if (other_proof_on(g)) { wstr e; other_proof_test(g, false, e); }
-    make_backup(g);
-    wstr op = game_file(g, L".orig.txt");
-    std::vector<wstr> touched;
-    if (!revert(g, load_orig(op), &touched, r.error)) { r.ok = false; return r; }
-    save_orig(op, {});
-    r.files = touched;
+    if (other_proof_on(g) && !other_proof_test(g, false, r.error)) { r.ok = false; return r; }
+    // Without a backup it still goes on: only recorded lines change, and each gets its original back.
+    if (wstr e; !make_backup(g, e)) log_line(L"Restore " + g.name + L": no backup: " + e);
+    if (!put_back(g, game_file(g, L".orig.txt"), &r.files, r.error)) { r.ok = false; return r; }
     ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);
     r.summary = L"The game's own settings are back";
     log_line(L"Restore " + g.name);
@@ -483,13 +504,12 @@ bool other_has_changes(const Game& g) { return !load_orig(game_file(g, L".orig.t
 bool other_intact(const Game& g) {
     // Every line Surreal wrote is still in its file (a game update can replace boot.config or user.cfg).
     for (auto& o : load_orig(game_file(g, L".orig.txt"))) {
-        if (o.kind == L'C') continue;
-        wstr path = other_file_path(g, o.file);
+        if (o.kind == L'C' || o.kind == L'S') continue;
+        wstr path = other_file_path(g, o.file), e;
         if (path.empty()) continue;
-        TextFile t = load_text(path);
-        if (!t.existed) return false;
+        TextFile t; if (!t.load(path, e)) return false;
         int i = find_key(t.lines, o.file, o.section, o.key);
-        if (i < 0 || !still_ours(o, t.lines[i])) return false;
+        if (i < 0 || !still_ours(o, t, i)) return false;
     }
     return true;
 }
@@ -500,17 +520,11 @@ bool other_proof_test(const Game& g, bool on, wstr& err) {
     if (g.engine != E_FROSTBITE) { err = L"The proof test is for Unreal and Frostbite games."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
     wstr pp = game_file(g, L".proof.txt");
-    std::vector<Orig> old = load_orig(pp);
-    if (!revert(g, old, nullptr, err)) return false;
-    save_orig(pp, {});
+    if (!put_back(g, pp, nullptr, err)) return false;
     if (!on) return true;
-    make_backup(g);
     Entry e; e.file = L"UserCfg"; e.key = L"PerfOverlay.DrawFps"; e.value = L"1";
-    std::vector<const Entry*> es = { &e };
-    std::vector<Orig> rec; std::vector<wstr> touched;
-    if (!write_entries(g, es, rec, touched, err)) return false;
-    save_orig(pp, rec);
-    return true;
+    std::vector<wstr> touched;
+    return remember_game(g, err) && make_backup(g, err) && write_entries(g, { &e }, pp, touched, err);
 }
 
 // ---------------------------------------------------------------- Unity's Player.log

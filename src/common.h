@@ -62,7 +62,7 @@ bool read_file(const wstr& p, str& out);
 bool write_file(const wstr& p, const str& data);          // atomic: temp file then replace; keeps read-only state off
 bool copy_file(const wstr& src, const wstr& dst);
 bool delete_file(const wstr& p);                          // clears read-only first
-bool delete_tree(const wstr& dir);
+bool delete_tree(const wstr& dir);                        // a link goes, never what it points to
 unsigned long long file_size(const wstr& p);
 unsigned long long file_time(const wstr& p);              // last write, FILETIME as 64-bit (0 if missing)
 bool is_readonly(const wstr& p);
@@ -74,7 +74,7 @@ wstr time_text(unsigned long long ft);                    // file time to local 
 unsigned long long now_ft();
 
 // Text with its original encoding kept for writing back.
-enum { ENC_UTF8, ENC_UTF8BOM, ENC_UTF16LE };
+enum { ENC_UTF8, ENC_UTF8BOM, ENC_UTF16LE, ENC_ANSI, ENC_BYTES };   // ANSI: old files in the PC's own code page; BYTES: in neither, one character per byte
 wstr decode_text(const str& raw, int* enc);
 str encode_text(const wstr& text, int enc);
 
@@ -96,6 +96,8 @@ bool copy_to_clipboard(HWND owner, const wstr& text);
 
 bool unpack_zip(const wstr& zip, const wstr& to, wstr& output);   // into an empty folder, with Windows' own tools; output: what they said
 bool run_elevated(const wstr& exe, const wstr& args, const wstr& dir);   // false: declined or failed
+wstr system_exe(const wstr& name);   // full path of a program that comes with Windows, so a file with its name elsewhere is never run
+bool open_text(const wstr& file);    // in Notepad
 bool open_shell(const wstr& target, const wstr& args = L"");
 DWORD find_process(const wstr& exe_name);                 // first pid with this image name, 0 if none
 
