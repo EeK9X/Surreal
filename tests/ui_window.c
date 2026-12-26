@@ -68,9 +68,13 @@ static BOOL CALLBACK multiline(HWND e, LPARAM lp) {
     return TRUE;
 }
 static void type(HWND e, const wchar_t* s) { for (; *s; ++s) SendMessageW(e, WM_CHAR, *s, 1); }
-static int saved_lines(const wchar_t* dir, const char* want) {
-    wchar_t p[MAX_PATH]; char b[512] = { 0 };
+static const wchar_t* lines_file(const wchar_t* dir) {
+    static wchar_t p[MAX_PATH];
     swprintf(p, MAX_PATH, L"%ls\\Data\\Games\\manual_8def512991de.custom.txt", dir);
+    return p;
+}
+static int saved_lines(const wchar_t* dir, const char* want) {
+    const wchar_t* p = lines_file(dir); char b[512] = { 0 };
     FILE* f = _wfopen(p, L"rb"); if (!f) return 0;
     fread(b, 1, sizeof(b) - 1, f); fclose(f);
     return strstr(b, want) != NULL;
@@ -195,6 +199,19 @@ int wmain(int argc, wchar_t** argv) {
     }
     stop(h, pi);
     check(saved_lines(dir, "r.Two=2"), "closing the window saves lines typed just before");
+
+    /* Another program has the saved lines open when Surreal selects the game, and lets go later. */
+    HANDLE held = CreateFileW(lines_file(dir), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    pi = start(dir); h = wait_window(); adv = NULL;
+    if (h) EnumChildWindows(h, multiline, (LPARAM)&adv);
+    Sleep(2500);
+    if (held != INVALID_HANDLE_VALUE && adv) {
+        type(adv, L"r.Three=3"); Sleep(1500);
+        CloseHandle(held);
+        type(adv, L" "); Sleep(1500);
+        check(saved_lines(dir, "r.One=1") && saved_lines(dir, "r.Two=2") && saved_lines(dir, "r.Three=3"), "lines saved before and typed while their file was in use are both kept");
+    } else check(0, "the window opens while another program has the saved lines open");
+    if (h) stop(h, pi);
     printf("%d failed\n", fails);
     return fails ? 1 : 0;
 }

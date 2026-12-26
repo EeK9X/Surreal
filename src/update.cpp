@@ -156,12 +156,33 @@ struct InstallLock {
     ~InstallLock() { if (owned) ReleaseMutex(h); if (h) CloseHandle(h); }
 };
 
+// Only Surreal's own files: another program in the same folder can have a Data\update too. The list of swapped files goes first,
+// so a swap that's done can't look interrupted.
+static const wchar_t* FRESH = L"surreal-new";
+static void clear_staging() {
+    wstr d = staging(), old = d + L"new\\";
+    if (!delete_file(swapped_list())) return;
+    delete_file(d + L"version.txt");
+    for (auto& f : list_dir(d, L"Surreal-*")) if (wild(L"*-portable.zip", f.c_str()) || wild(L"*-portable.zip.part", f.c_str())) delete_file(d + f);
+    delete_tree(d + FRESH);
+    if (is_file(old + L"Surreal.exe") || is_file(old + L"Surreal\\Surreal.exe")) delete_tree(no_slash(old));   // up to 1.8.6
+    else RemoveDirectoryW(no_slash(old).c_str());
+    RemoveDirectoryW(no_slash(d).c_str());
+}
+static wstr pre_update() { return g_data_dir + L"settings.pre-update\\"; }
+static void clear_pre_update() {
+    wstr d = pre_update();
+    for (auto& f : game_files_in(d)) delete_file(d + L"Games\\" + f);
+    delete_file(d + L"Surreal.ini");
+    for (auto& p : { d + L"Games", no_slash(d) }) RemoveDirectoryW(p.c_str());
+}
+void update_delete_files() { clear_staging(); clear_pre_update(); delete_file(update_ini()); }
 static void backup_settings() {
-    wstr dst = g_data_dir + L"settings.pre-update\\";
-    delete_tree(no_slash(dst));
+    wstr dst = pre_update();
+    clear_pre_update();
     mkdirs(dst + L"Games");
     copy_file(app_ini(), dst + L"Surreal.ini");
-    for (auto& f : list_dir(g_data_dir + L"Games", L"*")) copy_file(g_data_dir + L"Games\\" + f, dst + L"Games\\" + f);
+    for (auto& f : game_files_in(g_data_dir)) copy_file(g_data_dir + L"Games\\" + f, dst + L"Games\\" + f);
 }
 static wstr version_of(const wstr& exe) {
     auto p = split(file_version(exe), L'.');   // "1.3.0.0"
@@ -172,10 +193,10 @@ bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(
     if (!safe_zip_name(info.zip, info.version) || !is_hex64(info.sha256)) { err = L"The update information is incomplete, so Surreal won't use it."; return false; }
     InstallLock lock;
     if (!lock.owned) { err = L"Another Surreal window is installing an update."; return false; }
-    wstr st_dir = staging(), zip = st_dir + info.zip, fresh = st_dir + L"new\\";
-    delete_tree(no_slash(st_dir));
+    wstr st_dir = staging(), zip = st_dir + info.zip, fresh = st_dir + FRESH + L"\\";
+    clear_staging();
     if (!mkdirs(fresh)) { err = L"Surreal couldn't create its update folder in " + g_data_dir + L"."; return false; }
-    auto give_up = [&](const wstr& e) { delete_tree(no_slash(st_dir)); err = e; return false; };
+    auto give_up = [&](const wstr& e) { clear_staging(); err = e; return false; };
     // 1. Download.
     if (progress) progress(L"Downloading", 0);
     int st = get_builds_file(info.zip, nullptr, zip, [&](unsigned long long got, unsigned long long total) {
@@ -257,7 +278,7 @@ void update_rollback() {
         } else if (is_file(target)) move_file(target, failed_name(target));
         delete_file(failed_name(target));                                 // fails only while it still runs: removed at the next start
     }
-    delete_tree(no_slash(staging()));
+    clear_staging();
     log_line(L"Update rolled back");
 }
 static wstr started_event(DWORD pid) { return fmt(L"Local\\SurrealUpdated-%lu", pid); }
@@ -307,7 +328,7 @@ wstr update_finish() {
         wstr old = old_name(g_app_dir + name);
         if (had && is_file(old) && !delete_file(old)) left = true;   // still in use: next start
     }
-    if (!left) delete_tree(no_slash(staging()));
+    if (!left) clear_staging();
     return trim(widen(ver));
 }
 // Files an update may leave behind, for uninstall and clean-up.
