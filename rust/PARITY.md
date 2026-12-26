@@ -1,6 +1,6 @@
 # Old against new
 
-What Surreal 1.8.6 does, line by line, and where the Rust version stands. **Same**: works the same way. **Changed**: on purpose, the note says how. **Left out**: on purpose, the note says why.
+What Surreal 1.8.7 does, line by line, and where the Rust version stands. **Same**: works the same way. **Changed**: on purpose, the note says how. **Left out**: on purpose, the note says why.
 
 ## What works (`docs/golden-paths.md`)
 
@@ -21,7 +21,7 @@ What Surreal 1.8.6 does, line by line, and where the Rust version stands. **Same
 | Only the official PresentMon, alone in its folder; stutters counted right | Same | |
 | Updates: checked, refused when wrong, old version stays when one fails, settings survive | Changed | Shared with EeK9X's other apps; own channel (`rust-builds`), asks once a day, off in Settings; can also install a zip you downloaded |
 | The settings backup is next to your files and never over them | Changed | Folder `Surreal-Rust Settings`; files that differ are kept as "(previous)" |
-| Uninstall puts every game back and deletes only its own files | Changed | If a game can't be put back it stops and removes nothing, instead of keeping only Data |
+| Uninstall puts every game back and deletes only its own files | Changed | If a game can't be put back it stops and removes nothing, instead of keeping only Data. Unzipped into the normal version's folder, it doesn't start and leaves that Data folder alone |
 | The window opens at its default size for each text size, and every screen draws | Changed | Opens in the middle of the screen instead of where you left it |
 
 ## Screens

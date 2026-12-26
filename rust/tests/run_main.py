@@ -6,12 +6,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = os.path.join(HERE, "..", "..", "tests")
 test = sys.argv.pop(4)
 import common
-from common import EXE, N, PFX, W
+from common import EXE, N, PFX, W, own_data
 
 NAMES = [("; >>> Surreal (", "; >>> SurrealRust ("), ("; <<< Surreal", "; <<< SurrealRust"), ("Surreal-mine-off", "SurrealRust-mine-off"),
          ("Surreal-installed.txt", "SurrealRust-installed.txt"), ("SurrealLive", N.MOD), ("Surreal.exe", N.EXE)]
 # Not for this version: only the normal version's 1.8.5 ever wrote a block inside a block.
-SKIP = ["one block inside another, as 1.8.5 could write them, comes out whole"]
+# This version tells its update files by their text, not by their name: test_window.py checks a shared Data folder.
+SKIP = ["one block inside another, as 1.8.5 could write them, comes out whole"] + ["uninstall (%s) takes only Surreal's own files out of a Data folder it shares" % m for m in ("keep", "delete")]
 def source(name):
     text = open(os.path.join(MAIN, name + ".py"), encoding="utf-8").read()
     for a, b in NAMES: text = text.replace(a, b)
@@ -24,6 +25,11 @@ sys.argv[0] = os.path.join(MAIN, test + ".py")   # its name becomes part of the 
 H = sys.modules["harness"] = module("harness")
 check = H.check
 H.check = lambda ok, what: print("SKIP " + what, flush=True) if what in SKIP else check(ok, what)
+main_run = H.run
+def run(*args, **kw):
+    own_data(H.DATA)
+    return main_run(*args, **kw)
+H.run = run
 DRIVE = os.path.join(tempfile.mkdtemp(), "drive.exe")
 subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-o", DRIVE, os.path.join(HERE, "drive.c")], check=True)
 def uninstall(mode):

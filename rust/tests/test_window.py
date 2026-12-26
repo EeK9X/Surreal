@@ -37,6 +37,7 @@ def ini(theme="Dark", size=100, more=""):
 def fresh(text=None):
     shutil.rmtree(APP, ignore_errors=True); install(APP); os.makedirs(DATA); fixtures(DATA)
     if text is not None: open(os.path.join(DATA, "Surreal.ini"), "w", newline="").write(text)
+    own_data(DATA)
 def read(*p):
     p = os.path.join(*p)
     return text_of(p)[0] if os.path.exists(p) else ""
@@ -78,7 +79,7 @@ if "broken" in PARTS:
     drive("a second start brings the first window up and ends", "start", *READY, "second", "close", "ended")
     for name, text in [("of only zeros", "\0" * 300), ("cut off in the middle", "[App\r\n=\r\n" + "x" * 5000), ("that is empty", "")]:
         open(os.path.join(DATA, "Surreal.ini"), "w", newline="").write(text)
-        drive("a settings file %s still opens" % name, "start", "own:%d=0" % SCANNING, "close", "ended")
+        drive("a settings file %s still opens" % name, "start", "dlg:2", "own:%d=0" % SCANNING, "close", "ended")   # "Start with default settings"
 
 # ---- the settings copy ----
 if "copy" in PARTS:
@@ -120,6 +121,9 @@ if "uninstall" in PARTS:
     check(changed != before and open(ENGINE, "rb").read() == changed and os.path.exists(os.path.join(APP, N.EXE)) and os.path.isdir(os.path.join(DATA, "Backups")), "the app, its records and its backups are still there")
     shutil.rmtree(block)
     theirs = {os.path.join(APP, "README.txt"): "about something else", os.path.join(APP, "photo.jpg"): "x", os.path.join(DATA, "Games", "my list.txt"): "mine"}
+    for f in ["other.ini", "Backups/2026/a.txt", "Cache/web.db", "Cache/PresentMon/other.exe", "Cache/UE4SS/mine/a.txt", "Logs/other.log", "Measure/other.csv", "Reports/other.txt", "update.ini", "update/new/a.txt"]:
+        theirs[os.path.join(DATA, *f.split("/"))] = "another program's"
+        os.makedirs(os.path.dirname(os.path.join(DATA, *f.split("/"))), exist_ok=True)
     for p, text in theirs.items(): open(p, "w").write(text)
     drive("the next uninstall finishes the job", *GOING)
     time.sleep(4)
@@ -131,6 +135,17 @@ if "uninstall" in PARTS:
     drive("uninstall works in a folder with & and % in its name", "start:--uninstall", "dlg:101", "dlg:1", "ended", app=folder, exe="C:\\%s\\%s" % (odd, N.EXE))
     time.sleep(4)
     check(not os.path.exists(folder), "that folder is gone")
+
+    # Unzipped into the normal version's folder: its settings are neither used nor changed nor deleted.
+    fresh(ini()); os.remove(os.path.join(DATA, "about this folder.txt")); open(os.path.join(APP, "Surreal.exe"), "w").write("the normal version")
+    look = lambda: {os.path.relpath(os.path.join(r, f), APP): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(APP) for f in fs if f != N.EXE and f != "out.txt"}
+    was = look()
+    drive("the preview doesn't start in the normal version's folder", "start", "dlg:1", "ended")
+    subprocess.run(["timeout", "60", W, WINEXE, "--list", "--out", WINEXE.rsplit("\\", 1)[0] + "\\out.txt"], cwd=APP)
+    check(read(APP, "out.txt").startswith("error") and look() == was, "nor does its command line touch those files")
+    drive("uninstall there", "start:--uninstall", "dlg:101", "dlg:1", "ended"); time.sleep(4)
+    check(look() == was and not os.path.exists(os.path.join(APP, N.EXE)), "only the preview itself is gone")
+    shutil.rmtree(APP)
 
 # ---- a full update from a stand-in for GitHub ----
 # SURREAL_TEST_NEXT: the same program built as version 9.9.9.

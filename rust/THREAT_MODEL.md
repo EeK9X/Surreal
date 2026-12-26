@@ -5,7 +5,8 @@ What it protects, from whom, and what it doesn't. The normal version's [threat m
 ## What must be protected
 
 - **Your files.** Only the files in the README's table are changed, after a backup, and all of them or none. Restore gives them back byte for byte.
-- **Games the normal Surreal is working on.** This version sees its marks and changes nothing there. It reads the normal version's settings only when you ask, and never writes to its folder.
+- **Games the normal Surreal is working on.** This version sees its marks and changes nothing there. It reads the normal version's settings only when you ask, and never writes to its folder. Unzipped into that folder by mistake, it says so and doesn't start.
+- **Other programs' files in the same folder.** Uninstall and updates delete only this version's own files.
 - **Your game accounts.** Nothing is loaded into a game with anti-cheat.
 - **Your PC.** A download runs only when its SHA-256 is the one expected.
 

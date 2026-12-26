@@ -1,14 +1,15 @@
 # Surreal in Rust: status
 
-A rebuild of Surreal 1.8.6 on its own branch. The preview is on the [`rust-builds` branch](https://github.com/EeK9X/Surreal/tree/rust-builds). It never updates or replaces the normal version.
+A rebuild of Surreal 1.8.7 on its own branch. The preview is on the [`rust-builds` branch](https://github.com/EeK9X/Surreal/tree/rust-builds). It never updates or replaces the normal version.
 
 It does everything the normal version does; [PARITY.md](PARITY.md) has the comparison, with the few differences.
 
 ## Tested, all under Wine on Linux
 
-- 126 tests of the program's parts, among them random and cut-off input for everything that reads a file
+- 128 tests of the program's parts, among them random and cut-off input for everything that reads a file
 - The normal version's own tests for files, games, My setup, safety and the in-game mod, against the Rust version
 - The window through real button presses: every page, five text sizes, both themes, a 4K screen at 300%, Apply, Restore, broken settings files, the settings copy, uninstall
+- A `Data` folder shared with another program, and the preview unzipped into the normal version's folder: only the preview's own files are changed or deleted
 - A full update from a local server, also with a wrong checksum
 - The release exe, loaded the way Windows does it (`appkit/check-exe.py`)
 
@@ -16,7 +17,7 @@ Not tried yet: a real PC, real games and stores, the real UE4SS and PresentMon d
 
 ## Compared with 1.8.6
 
-Same machine, Wine without a graphics card, nine games in the list. Only good for comparing the two.
+Measured with the first preview, 1.8.6-rust.1. Same machine, Wine without a graphics card, nine games in the list. Only good for comparing the two.
 
 | | 1.8.6 | Rust preview |
 |---|---|---|

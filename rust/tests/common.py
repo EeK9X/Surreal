@@ -49,9 +49,16 @@ def fixtures(data):
     here = os.path.dirname(os.path.abspath(__file__))
     subprocess.run([sys.executable, os.path.join(here, "..", "..", "tests", "make_fixtures.py"), PFX, data], check=True, stdout=subprocess.DEVNULL)
 
+NOTE = "Settings and data of Surreal-Rust. Uninstall in the app removes them.\r\n"
+def own_data(data):
+    # Settings put there by a test: without this note the Rust version takes the folder for the normal version's.
+    note = os.path.join(data, "about this folder.txt")
+    if VERSION == "rust" and os.path.isdir(data) and not os.path.exists(note): open(note, "w", newline="").write(NOTE)
+
 def run_in(app, *args, **env):
     # What the exe wrote; empty when it wrote nothing. A switch it doesn't have would open the window: not started.
     if any(a in N.MISSING for a in args): return ""
+    own_data(os.path.join(app, "Data"))
     out = os.path.join(app, "o.txt")
     if os.path.exists(out): os.remove(out)
     subprocess.run(["timeout", "90", W, os.path.join(app, N.EXE), *args, "--out", "C:\\%s\\o.txt" % os.path.basename(app)], cwd=app,
