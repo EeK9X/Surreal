@@ -1,5 +1,10 @@
 # Changes
 
+## 0.4.11
+
+- After "Start fresh" and a place for the copy where older settings are, the app doesn't ask about those again. It starts with defaults, and the older ones are kept as "settings (previous)" at the first save. The same at the next start when nothing was saved.
+- Updates row: "What's new" stands next to the heading. When the line above it took two rows, the link covered the switch for the daily check.
+
 ## 0.4.10
 
 Take this one before you publish: several of the points below can lose settings or files in rare cases. Look at this in your app:

@@ -6,7 +6,7 @@ It does everything the normal version does; [PARITY.md](PARITY.md) has the compa
 
 ## Tested, all under Wine on Linux
 
-- 128 tests of the program's parts, among them random and cut-off input for everything that reads a file
+- 131 tests of the program's parts, among them random and cut-off input for everything that reads a file
 - The normal version's own tests for files, games, My setup, safety and the in-game mod, against the Rust version
 - The window through real button presses: every page, five text sizes, both themes, a 4K screen at 300%, Apply, Restore, broken settings files, the settings copy, uninstall
 - A `Data` folder shared with another program, and the preview unzipped into the normal version's folder: only the preview's own files are changed or deleted

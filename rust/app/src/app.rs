@@ -244,7 +244,7 @@ pub struct Surreal {
 impl Surreal {
     pub fn new(host: &'static Host, s: Started) -> Surreal {
         let first = s.settings.is_none();
-        let copied = game_files();
+        let copied = game_files().unwrap_or_default();
         *lock(&STORE) = Some(s.store);
         if first {
             app_set("App", "Theme", Some("Dark"));
@@ -407,9 +407,17 @@ impl App for Surreal {
     }
 }
 
-fn game_files() -> BTreeSet<String> {
+/// The files per game. None: the folder isn't there or can't be read now, which says nothing about its files.
+fn game_files() -> Option<BTreeSet<String>> {
     let dir = data_dir().to_string() + "Games\\";
-    ["*.ini", "*.txt"].iter().flat_map(|p| list_files(&dir, p)).filter(|f| game_named(f)).collect()
+    std::fs::read_dir(&dir).ok()?;
+    Some(["*.ini", "*.txt"].iter().flat_map(|p| list_files(&dir, p)).filter(|f| game_named(f)).collect())
+}
+/// Files that were there before and are deleted now. Not those of a drive that is gone or a folder in use.
+fn deleted_files(before: &BTreeSet<String>, now: &BTreeSet<String>) -> Vec<String> {
+    let gone = |f: &&String| read_or_missing(&format!("{}Games\\{f}", data_dir())) == Ok(None);
+    let v: Vec<String> = before.difference(now).filter(gone).cloned().collect();
+    if game_files().is_some() { v } else { Vec::new() }
 }
 
 impl Main {
@@ -512,14 +520,14 @@ impl Main {
     }
     /// Surreal.ini is copied by the settings file's own writer; this does the files per game.
     fn copy_settings(&mut self) {
-        let now = game_files();
+        let Some(now) = game_files() else { return };
         if self.home.copy.is_some() {
             for f in &now {
                 if !self.home.extra_changed(&format!("Games\\{f}")) {
                     log_line(&format!("Couldn't copy Games\\{f} to the settings copy"));
                 }
             }
-            for f in self.copied.difference(&now) {
+            for f in deleted_files(&self.copied, &now) {
                 _ = self.home.delete_extra(&format!("Games\\{f}"));
             }
         }
@@ -995,6 +1003,9 @@ impl Main {
         if self.open_now() {
             return self.warn("Close the game to switch.");
         }
+        if let Some(c) = &mut self.cur {
+            state::refresh(c); // the files as they are now, for the question
+        }
         if let Some(q) = self.cur.as_ref().and_then(state::mysetup_unsaved_question) {
             match self.ask(&q) {
                 Some(1) => {}
@@ -1461,6 +1472,9 @@ fn import(data: &Path) -> Result<(usize, usize), String> {
             continue;
         }
         let mut mine = Ini::load(&(to.clone() + &f));
+        if mine.is_unreadable() {
+            return Err(format!("Surreal couldn't read {to}{f}. Copied so far: {n}."));
+        }
         if !mine.pairs("Selection").is_empty() {
             skipped += 1;
             continue;
@@ -1525,6 +1539,41 @@ mod tests {
         delete_tree(&(data.clone() + "Backups\\world"));
         delete_own_data(&data);
         assert!(list_dirs(&data, "*").iter().all(|d| d == "Games"), "{:?}", list_dirs(&data, "*"));
+    }
+
+    #[test]
+    fn only_deleted_files_leave_the_settings_copy() {
+        let _t = test_data();
+        let at = |f: &str| format!("{}Games\\{f}", data_dir());
+        for f in ["steam_1.ini", "steam_2.ini"] {
+            write_file(&at(f), b"x");
+        }
+        let before = game_files().unwrap();
+        delete_file(&at("steam_1.ini"));
+        assert_eq!(deleted_files(&before, &game_files().unwrap()), ["steam_1.ini"]);
+        // A listing that missed a file that is there.
+        assert_eq!(deleted_files(&before, &BTreeSet::new()), ["steam_1.ini"]);
+        // The drive is gone.
+        delete_tree(&(data_dir().to_string() + "Games"));
+        assert!(game_files().is_none() && deleted_files(&before, &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn choices_that_cant_be_read_now_are_not_replaced_by_a_copy() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _t = test_data();
+        let old = data_dir().to_string() + "Old\\Data\\";
+        write_file(&(old.clone() + "Surreal.ini"), b"[App]\r\n");
+        write_file(&(old.clone() + "Games\\steam_1.ini"), b"[Selection]\r\nProfile=2\r\n");
+        write_file(&(old.clone() + "Games\\steam_1.custom.txt"), b"theirs");
+        let mine = data_dir().to_string() + "Games\\steam_1";
+        write_file(&(mine.clone() + ".ini"), b"[Selection]\r\nProfile=3\r\n");
+        write_file(&(mine.clone() + ".custom.txt"), b"mine");
+        let held = std::fs::File::options().read(true).share_mode(0).open(mine.clone() + ".ini").unwrap();
+        assert!(import(Path::new(&old)).is_err());
+        assert_eq!(read_text(&(mine.clone() + ".custom.txt")), "mine");
+        drop(held);
+        assert_eq!(import(Path::new(&old)), Ok((0, 1)));
     }
 
     #[test]

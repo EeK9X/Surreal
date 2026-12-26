@@ -708,10 +708,11 @@ pub fn row(ui: &mut Ui, id: Id, r: Rect, up: &mut Updater) {
     };
     let t = rect(r.x + 16.0, r.y + 8.0, r.w - 40.0 - BUTTON_W, 20.0);
     ui.text("Updates", t, Font::Bold, p.text, LEFT);
-    let h = ui.paragraph(&line, rect(t.x, t.y + 21.0, t.w, 34.0), Font::Small, ink);
+    ui.paragraph(&line, rect(t.x, t.y + 21.0, t.w, 34.0), Font::Small, ink);
+    // Next to the heading: below the line, a line of two rows would push it onto the switch.
     if let State::Available(o) = &s
         && !o.notes.is_empty()
-        && ui.link(id + 3, t.x, t.y + 21.0 + h, "What's new", Font::Small).0
+        && ui.link(id + 3, t.x + 72.0, t.y, "What's new", Font::Small).0
     {
         dialog::info(ui.host().main_window(), info.name, &format!("What's new in {}", o.version), &o.notes);
     }

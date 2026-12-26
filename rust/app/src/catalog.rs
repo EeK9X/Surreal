@@ -699,10 +699,10 @@ pub fn load_selection(g: &Game) -> Selection {
         launch_args: i.get("Selection", "LaunchArgs").into(),
     }
 }
-/// One write; keeps what other parts store in the same file.
-pub fn save_selection(g: &Game, s: &Selection) {
+/// One write; keeps what other parts store in the same file. An error: not everything was saved.
+pub fn save_selection(g: &Game, s: &Selection) -> Result<(), String> {
     if s.unread {
-        return;
+        return Err("Surreal couldn't read this game's saved choices, so it saves nothing over them.".into());
     }
     let mut i = Ini::load(&game_file(g, ".ini"));
     i.set("Selection", "Profile", Some(&(s.profile as i32).to_string()));
@@ -720,10 +720,12 @@ pub fn save_selection(g: &Game, s: &Selection) {
     } else {
         write_file(&custom, &encode_text(&s.custom, Enc::Utf8Bom))
     };
-    if !ok {
-        log_line(&format!("Couldn't save the choices for {}", g.name));
-    }
     settings_changed();
+    if ok {
+        return Ok(());
+    }
+    log_line(&format!("Couldn't save the choices for {}", g.name));
+    Err("Surreal couldn't save your choices. Is its folder read-only, or is another program using its files?".into())
 }
 
 /// Key in [Caps] and the field it holds.
@@ -988,12 +990,12 @@ mod tests {
         assert_eq!((s.pick["ca"], s.pick["gc"]), (1, 0));
         s.pick.remove("ca");
         s.custom = "r.Ü=1\n".into();
-        save_selection(&g, &s);
+        save_selection(&g, &s).unwrap();
         assert_eq!(load_selection(&g), s);
         let t = read_text(&f);
         assert!(t.contains("LiveAsked=1\r\n") && t.contains("[Mine]\r\nKeep=1") && !t.contains("ca=1"));
         s.custom.clear();
-        save_selection(&g, &s);
+        save_selection(&g, &s).unwrap();
         assert!(!exists(&game_file(&g, ".custom.txt")));
         for (bad, want) in [
             ("99", Profile::Recommended),

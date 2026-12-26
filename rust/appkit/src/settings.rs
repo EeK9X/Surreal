@@ -142,6 +142,10 @@ impl Store {
         }
     }
 
+    pub(crate) fn copy_newer_than(&self, file: &Path) -> bool {
+        self.copy_file().is_some_and(|c| newer(&c, file))
+    }
+
     /// Brings the copy up to date. At a load (`saved` false) a newer copy with other settings is left alone. `before`:
     /// the settings until now. A copy with other ones missed some changes, or the settings here started over while it
     /// couldn't be reached: it stays under another name.

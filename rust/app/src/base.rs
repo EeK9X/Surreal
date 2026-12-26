@@ -451,6 +451,10 @@ fn header(line: &str) -> Option<&str> {
     let l = trim(line).strip_prefix('[')?;
     l.split_once(']').map(|x| trim(x.0))
 }
+/// Quotes around a value are taken off, as Windows does.
+fn unquoted(v: &str) -> &str {
+    ['"', '\''].into_iter().find_map(|q| v.strip_prefix(q)?.strip_suffix(q)).unwrap_or(v)
+}
 fn pair(line: &str) -> Option<(&str, &str)> {
     let l = trim(line);
     if l.starts_with([';', '[']) {
@@ -504,16 +508,10 @@ impl Ini {
     pub fn has_section(&self, sec: &str) -> bool {
         self.section(sec).is_some()
     }
-    /// None: the key isn't there. Quotes around a value are taken off, as Windows does.
+    /// None: the key isn't there.
     pub fn find(&self, sec: &str, key: &str) -> Option<&str> {
         let r = self.section(sec)?;
-        let v = self.lines[r].iter().filter_map(|l| pair(l)).find(|(k, _)| ieq(k, key))?.1;
-        for q in ['"', '\''] {
-            if let Some(x) = v.strip_prefix(q).and_then(|x| x.strip_suffix(q)) {
-                return Some(x);
-            }
-        }
-        Some(v)
+        self.lines[r].iter().filter_map(|l| pair(l)).find(|(k, _)| ieq(k, key)).map(|p| unquoted(p.1))
     }
     /// Empty when it isn't there.
     pub fn get(&self, sec: &str, key: &str) -> &str {
@@ -540,7 +538,7 @@ impl Ini {
         let mut out: Vec<(String, String)> = Vec::new();
         for (k, v) in self.section(sec).into_iter().flat_map(|r| self.lines[r].iter()).filter_map(|l| pair(l)) {
             if !k.is_empty() && !out.iter().any(|o| ieq(&o.0, k)) {
-                out.push((k.into(), v.into()));
+                out.push((k.into(), unquoted(v).into()));
             }
         }
         out
@@ -868,6 +866,13 @@ mod tests {
         assert_eq!(i.text(), "; hi\r\n[A]\r\nnew=3\r\n\r\n[B]\r\ny = \"2\"\r\n[C]\r\nq=a b\r\n");
         i.set_section("B", &[("k".into(), " v ".into())]);
         assert_eq!((i.keys("B"), i.get("B", "k")), (vec!["k".to_string()], " v "));
+        // Whole values: ; and # start no comment, and quotes come back as they went in, also through another file.
+        for v in ["-a=1;b #c", ";x", "#x", "\"-a b\"", "\"-a\" \"-b\"", "'", "a=b"] {
+            i.set("V", "v", Some(v));
+            let mut other = Ini::parse("");
+            other.set_section("V", &Ini::parse(&i.text()).pairs("V"));
+            assert_eq!((i.get("V", "v"), Ini::parse(&other.text()).get("V", "v")), (v, v));
+        }
     }
 
     #[test]

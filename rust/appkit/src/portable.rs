@@ -30,6 +30,9 @@ const RUN_NOTE: &str = "startup.txt";
 const OWNER_MARK: &str = "Uninstall in the app removes them.";
 /// In the same file until the first-run questions are answered.
 const FIRST_RUN: &str = "The questions of the first start are still to come.";
+/// In the same file after them, until a start finds settings: a missing settings file isn't lost then, and what a copy
+/// folder holds is from before.
+const NOT_SAVED: &str = "No settings are saved here yet.";
 const COPY_MARK: &str = "is kept in this folder each";
 const RUN_MARK: &str = "Start with Windows is on";
 /// Commands every app's hidden window understands.
@@ -175,21 +178,21 @@ impl Home {
         let note = self.data.join(OWNER_NOTE);
         let first = fresh || fsx::holds_text(&note, FIRST_RUN);
         if fresh || !fsx::holds_text(&note, &self.owner_note()) {
-            self.write_owner_note(first);
+            self.write_owner_note(first.then_some(FIRST_RUN));
         }
         if first && !quiet {
             let from_copy = self.ask_restore();
             if !from_copy {
                 self.ask_copy(None);
             }
-            self.write_owner_note(false);
+            self.write_owner_note((!self.settings_file().exists()).then_some(NOT_SAVED));
         }
         true
     }
 
-    fn write_owner_note(&self, first: bool) {
+    fn write_owner_note(&self, state: Option<&str>) {
         let note = self.data.join(OWNER_NOTE);
-        let more = if first { format!("{FIRST_RUN}\r\n") } else { String::new() };
+        let more = state.map(|s| format!("{s}\r\n")).unwrap_or_default();
         if fsx::is_own(&note, OWNER_MARK) {
             _ = fsx::write_replace(&note, (self.owner_note() + &more).as_bytes());
         }
@@ -241,10 +244,19 @@ impl Home {
     /// Loads the settings. When the file is gone or can't be used, offers the copy or says what happened.
     fn load_settings(&self, store: &mut Store, quiet: bool) -> Option<String> {
         const AGAIN: i32 = 100;
+        let note = self.data.join(OWNER_NOTE);
+        let not_saved = fsx::holds_text(&note, NOT_SAVED);
         loop {
             let loaded = store.load();
             let problem = match loaded {
-                Loaded::Text(t) => return Some(t),
+                Loaded::Text(t) => {
+                    if not_saved {
+                        self.write_owner_note(None);
+                    }
+                    return Some(t);
+                }
+                // A copy written since then: there were settings after all.
+                Loaded::Missing if not_saved && !store.copy_newer_than(&note) => return None,
                 Loaded::Missing => "The settings file is gone.",
                 Loaded::Damaged => {
                     "The settings file is empty or damaged. It is kept as a separate file in the Data folder."
@@ -1298,6 +1310,45 @@ mod tests {
         assert_eq!(fs::read_to_string(h.settings_file()).unwrap(), "a = 1");
         // Answered: nothing is asked any more, this would hang.
         assert!(h.prepare(false));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn starting_fresh_doesnt_ask_about_the_old_copy_again() {
+        let _one = DIALOGS.lock();
+        let d = test_dir("fresh");
+        let mut h = home(&d);
+        let note = h.data.join(OWNER_NOTE);
+        let own = sys::appdata().unwrap().join(INFO.copy_folder());
+        let (file, kept) = (own.join("settings.ini"), own.join("settings (previous).ini"));
+        fs::create_dir_all(&own).unwrap();
+        fs::write(&file, "old = 1").unwrap();
+        set_time(&file, -30);
+        let user = answer(&[101 + h.saved_places().len() as i32, 100]);
+        assert!(h.prepare(false));
+        user.join().unwrap();
+        assert_eq!(h.copy.as_ref(), Some(&own));
+        // Any question would hang here. The second round is the next start, when the app saved nothing.
+        for quiet in [false, false, true] {
+            assert!(h.load_settings(&mut h.store(), quiet).is_none());
+            assert!(h.prepare(quiet) && fsx::holds_text(&note, NOT_SAVED));
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old = 1");
+        let mut s = h.store();
+        s.save("a = 1").unwrap();
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "old = 1");
+        // Lost before the next start: that is told, because the copy is newer.
+        fs::remove_file(h.settings_file()).unwrap();
+        set_time(&file, 1);
+        let user = answer(&[OK]);
+        assert_eq!(h.load_settings(&mut h.store(), false).as_deref(), Some("a = 1"));
+        user.join().unwrap();
+        assert!(h.load_settings(&mut h.store(), false).is_some() && !fsx::holds_text(&note, NOT_SAVED));
+        assert!(fsx::holds_text(&note, &h.owner_note()));
+        for f in [file, kept] {
+            fs::remove_file(f).unwrap();
+        }
+        fs::remove_dir(own).unwrap();
         fsx::remove_work_folder(&d);
     }
 

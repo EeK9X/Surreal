@@ -157,7 +157,7 @@ pub fn choices_ready(c: &mut Current) -> Result<(), String> {
         c.selection.launch_args = was.launch_args;
     }
     learn_caps(c);
-    save_selection(&c.game, &c.selection);
+    _ = save_selection(&c.game, &c.selection); // the next change says so if it can't
     refresh(c);
     Err("Surreal couldn't read this game's saved choices at first. They're here now, so make your last change again."
         .into())
@@ -445,10 +445,7 @@ fn pending_options(c: &Current) -> usize {
 }
 /// Saves the choices after the window changed `selection`. An error: the change wasn't kept.
 pub fn save(c: &mut Current) -> Result<(), String> {
-    let r = choices_ready(c);
-    if r.is_ok() {
-        save_selection(&c.game, &c.selection);
-    }
+    let r = choices_ready(c).and_then(|()| save_selection(&c.game, &c.selection));
     refresh(c);
     r
 }
@@ -746,7 +743,7 @@ pub enum ProofResult {
 
 pub fn restore_question(c: &Current) -> Question {
     let n = &c.game.name;
-    let text = if c.game.unreal() {
+    let mut text = if c.game.unreal() {
         format!(
             "Surreal takes all of its lines out of {n}'s settings files, unlocks them and removes the in-game check. A backup is made first."
         )
@@ -755,6 +752,9 @@ pub fn restore_question(c: &Current) -> Question {
             "Surreal puts back every line it changed in {n}'s files and removes the files it created. A backup is made first."
         )
     };
+    if !trim(&c.selection.custom).is_empty() {
+        text += " The lines you typed under Advanced are cleared as well.";
+    }
     question("Restore the game's own settings?", text, &["Cancel", "Restore"], None)
 }
 pub fn restore(c: &mut Current) -> Result<String, String> {
@@ -771,9 +771,10 @@ pub fn restore(c: &mut Current) -> Result<String, String> {
             (s.live, s.profile) = (false, Profile::Game);
             s.custom.clear();
             s.pick.clear();
-            save_selection(&c.game, &c.selection);
+            let saved = save_selection(&c.game, &c.selection);
             forget_applied(c);
-            Ok(with_note("The game's own settings are back.", &r.note))
+            let note = [r.note, saved.err().unwrap_or_default()].join(" ");
+            Ok(with_note("The game's own settings are back.", trim(&note)))
         }
     }
 }
@@ -815,16 +816,16 @@ fn recommended_for_none(s: &mut Selection) {
 }
 /// Advanced lines and start-up options typed while Game's own or My setup is in the game go to Surreal's settings, where
 /// they work.
-fn keep_typed(g: &Game, now: &Selection) {
+fn keep_typed(g: &Game, now: &Selection) -> Result<(), String> {
     if trim(&now.custom).is_empty() && now.launch_args.is_empty() {
-        return;
+        return Ok(());
     }
     let mut s = surreal_settings(g, now);
     s.custom = add_typed(&s.custom, &now.custom);
     if !now.launch_args.is_empty() {
         s.launch_args = now.launch_args.clone();
     }
-    save_selection(&aside(g), &s);
+    save_selection(&aside(g), &s)
 }
 /// Only a [Section], not a line with its section in front.
 fn is_custom_header(l: &str) -> bool {
@@ -974,10 +975,11 @@ pub fn mysetup_switch(c: &mut Current, to: Setup) -> Result<String, String> {
     }
     not_shared(&c.game)?;
     choices_ready(c)?;
+    // Without them on disk nothing changes: the current choices are cleared below.
     if c.selection.profile == Profile::Game {
-        keep_typed(&c.game, &c.selection);
+        keep_typed(&c.game, &c.selection)?;
     } else {
-        save_selection(&aside(&c.game), &c.selection);
+        save_selection(&aside(&c.game), &c.selection)?;
     }
     let back = surreal_settings(&c.game, &c.selection);
     if back.unread {
@@ -1004,8 +1006,9 @@ pub fn mysetup_switch(c: &mut Current, to: Setup) -> Result<String, String> {
     if to == Setup::Surreals {
         c.selection = back;
     }
-    save_selection(&c.game, &c.selection);
+    let saved = save_selection(&c.game, &c.selection);
     forget_applied(c);
+    let note = trim(&[note, saved.err().unwrap_or_default()].join(" ")).to_string();
     Ok(match to {
         Setup::GamesOwn => {
             with_note("The game's own settings are in use. Your lines are switched off, not deleted.", &note)
@@ -1052,15 +1055,16 @@ fn target_ready(c: &mut Current) -> Result<(), String> {
     if c.target.unread { Err(UNREAD.into()) } else { Ok(()) }
 }
 /// The kept-aside choices, or the current ones (then Apply writes them).
-fn save_target(c: &mut Current) {
+fn save_target(c: &mut Current) -> Result<(), String> {
     c.target.profile = detect_profile(&c.target, &c.game, &c.caps);
-    if c.target_aside {
-        save_selection(&aside(&c.game), &c.target);
+    let r = if c.target_aside {
+        save_selection(&aside(&c.game), &c.target)
     } else {
         c.selection = c.target.clone();
-        save_selection(&c.game, &c.selection);
-    }
+        save_selection(&c.game, &c.selection)
+    };
     refresh(c);
+    r
 }
 /// "Add to Surreal": the rows' own values become Advanced lines. None: nothing to add.
 pub fn mysetup_add(c: &mut Current, rows: &[CmpRow]) -> Result<Option<String>, String> {
@@ -1076,7 +1080,7 @@ pub fn mysetup_add(c: &mut Current, rows: &[CmpRow]) -> Result<Option<String>, S
         return Ok(None);
     }
     let aside = c.target_aside;
-    save_target(c);
+    save_target(c)?;
     Ok(Some(added_text(n, aside)))
 }
 fn added_text(n: usize, aside: bool) -> String {
@@ -1094,7 +1098,7 @@ pub fn mysetup_remove(c: &mut Current, r: &CmpRow) -> Result<&'static str, Strin
     target_ready(c)?;
     let left: Vec<&str> = c.target_typed.iter().filter(|t| !sets_row(t, r)).map(|t| &*t.line).collect();
     c.target.custom = if left.iter().all(|l| trim(l).is_empty()) { String::new() } else { left.join("\n") };
-    save_target(c);
+    save_target(c)?;
     Ok("Taken out of Surreal's settings.")
 }
 
@@ -1435,7 +1439,7 @@ mod tests {
         let _t = test_data();
         let g = game();
         let mine = Selection { profile: Profile::Max, custom: "a.b=1".into(), ..Selection::default() };
-        save_selection(&g, &mine);
+        save_selection(&g, &mine).unwrap();
         for ext in [".ini", ".custom.txt"] {
             let p = game_file(&g, ext);
             let before = read_file(&p);
@@ -1452,8 +1456,34 @@ mod tests {
             assert_eq!((c.selection.profile, c.selection.custom.as_str()), (Profile::Max, "a.b=1\ntyped=2"));
             assert_eq!(set_profile(&mut c, Profile::Max), Ok(()));
             assert_eq!(load_selection(&g).custom, "a.b=1\ntyped=2");
-            save_selection(&g, &mine);
+            save_selection(&g, &mine).unwrap();
         }
+    }
+
+    #[test]
+    fn a_switch_needs_the_choices_on_disk() {
+        let _t = test_data();
+        let g = crate::apply::tests::game();
+        let mut c = load(g.clone());
+        c.selection = Selection { profile: Profile::Max, custom: "a.b=1".into(), ..Selection::default() };
+        save(&mut c).unwrap();
+        crate::apply::mysetup_save(&g).unwrap();
+        refresh(&mut c);
+        // A folder where the new file is written first: every write fails.
+        let blocked = game_file(&aside(&g), ".custom.txt.surreal-tmp");
+        mkdirs(&blocked);
+        for to in [Setup::GamesOwn, Setup::Mine, Setup::Surreals] {
+            assert!(mysetup_switch(&mut c, to).is_err());
+            assert_eq!((c.selection.profile, load_selection(&g).custom.as_str()), (Profile::Max, "a.b=1"));
+        }
+        delete_tree(&blocked);
+        mysetup_switch(&mut c, Setup::GamesOwn).unwrap();
+        assert_eq!((c.selection.profile, load_selection(&aside(&g)).custom.as_str()), (Profile::Game, "a.b=1"));
+        // A choice that can't be saved is an error, too.
+        c.selection.custom = "c.d=1".into();
+        mkdirs(&game_file(&g, ".custom.txt.surreal-tmp"));
+        assert!(save(&mut c).is_err());
+        assert!(restore_question(&c).text.contains("Advanced"));
     }
 
     #[test]
@@ -1464,19 +1494,19 @@ mod tests {
         let mut own = Selection { profile: Profile::Game, custom: " \n".into(), ..Selection::default() };
         own.pick.insert("ca".into(), 0);
         // Nothing typed: nothing to keep.
-        keep_typed(&g, &own);
+        keep_typed(&g, &own).unwrap();
         assert!(!is_file(&game_file(&aside(&g), ".ini")));
         // Nothing kept aside yet: Recommended with the line.
         own.custom = "r.A=1".into();
-        keep_typed(&g, &own);
+        keep_typed(&g, &own).unwrap();
         let s = surreal_settings(&g, &own);
         assert_eq!((s.profile, s.pick.len(), s.custom.as_str()), (Profile::Recommended, 0, "r.A=1"));
         // Kept choices stay, and the line and the start-up options come along.
         let mut kept = Selection { profile: Profile::Custom, custom: "r.X=5".into(), ..Selection::default() };
         kept.pick.insert("ca".into(), 1);
-        save_selection(&aside(&g), &kept);
+        save_selection(&aside(&g), &kept).unwrap();
         own.launch_args = "-dx12".into();
-        keep_typed(&g, &own);
+        keep_typed(&g, &own).unwrap();
         let s = surreal_settings(&g, &own);
         assert_eq!((s.profile, s.pick.get("ca"), s.launch_args.as_str()), (Profile::Custom, Some(&1), "-dx12"));
         assert_eq!(s.custom, "r.X=5\nr.A=1");
