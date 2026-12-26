@@ -1,47 +1,11 @@
 # Safety tests under Wine: the settings backup next to the user's own files, uninstall when a game can't be restored,
 # anti-cheat added by a game update, a UE4SS copy that fails or isn't the official file, the user's own UE4SS mods,
 # the settings folder picked for a game, and backups that go back completely.
-# Usage: python3 tests/test_safety.py <wine runner script> <WINEPREFIX> <path to Surreal.exe>
-import getpass, os, sys, shutil, subprocess, time
+# Usage: python3 tests/test_safety.py <wine runner script> <WINEPREFIX> <path to Surreal.exe> <a build that expects the PresentMon stand-in> <the stand-in>
+import os, shutil, subprocess, sys, time
+from harness import *
 
-W, PFX, EXE = sys.argv[1], sys.argv[2], sys.argv[3]
-C = os.path.join(PFX, "drive_c")
-WUSER = getpass.getuser()   # Wine names the profile folder after the Linux user (root here, runner on GitHub)
-APP, DATA = os.path.join(C, "surreal-safe"), os.path.join(C, "surreal-safe", "Data")
-LOCAL = os.path.join(C, "users", WUSER, "AppData", "Local")
 ROAM = os.path.join(C, "users", WUSER, "AppData", "Roaming", "Surreal Settings")
-HOL, HB = "manual:8def512991de", "manual:c383ce3ae00f"
-OCFG = os.path.join(LOCAL, "Oregon", "Saved", "Config", "WindowsNoEditor")
-BIN = os.path.join(C, "Games", "High On Life", "Oregon", "Binaries", "Win64")
-fails = 0
-def check(cond, what):
-    global fails
-    print(("PASS " if cond else "FAIL ") + what, flush=True)
-    if not cond: fails += 1
-def run(*args, **env):
-    out = os.path.join(APP, "o.txt")
-    if os.path.exists(out): os.remove(out)
-    subprocess.run(["timeout", "90", W, os.path.join(APP, "Surreal.exe"), *args, "--out", r"C:\surreal-safe\o.txt"], cwd=APP,
-                   env=dict(os.environ, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return open(out, encoding="utf-8").read() if os.path.exists(out) else ""
-def rb(p): return open(p, "rb").read() if os.path.exists(p) else None
-def put(p, data=b"mine"):
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    open(p, "wb").write(data)
-def tree(d): return sorted(os.path.relpath(os.path.join(r, f), d).replace(os.sep, "/") for r, _, fs in os.walk(d) for f in fs)
-def fresh(ini=""):   # a new copy of Surreal, and every game as installed
-    for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
-    shutil.rmtree(APP, ignore_errors=True); os.makedirs(APP)
-    shutil.copy(EXE, APP)
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, DATA], check=True, stdout=subprocess.DEVNULL)
-    put(os.path.join(DATA, "Surreal.ini"), ("[App]\r\nFirstRunDone=1\r\n" + ini).encode())
-def add(path): return run("--add", path).split()[1]
-def uninstall(mode):   # then waits for Surreal.exe to delete itself, a few seconds later
-    run("--uninstall-silent", mode)
-    for _ in range(60):
-        if not os.path.exists(os.path.join(APP, "Surreal.exe")): return True
-        time.sleep(0.25)
-    return False
 
 # ---- settings backup in a folder with the user's own files
 DOCS = os.path.join(C, "MyDocs")
@@ -210,6 +174,18 @@ changed = rb(os.path.join(dsd, "ishimurapatch.ini")) != rb(os.path.join(dsd, "is
 run("--restore", ds)
 check(changed and rb(os.path.join(dsd, "ishimurapatch.ini")) == rb(os.path.join(dsd, "ishimurapatch.original")), "Restore puts back Ishimura Patch's settings after the patch was removed")
 
+# PresentMon runs as administrator: only the official file, with nothing else in its folder
+fresh(); run("--add", r"C:\Games\High On Life")
+pmd = os.path.join(DATA, "Cache", "PresentMon"); pm = os.path.join(pmd, "PresentMon-2.6.0-x64.exe")
+csv = os.path.join(DATA, "Measure", "run.csv")
+def measure(): return run("--measure", HOL, "--csv", "C:\\" + NAME + "\\Data\\Measure\\run.csv")
+os.makedirs(pmd); shutil.copy(sys.argv[5], pm)
+o = measure()
+check(o.startswith("error PresentMon in Surreal's Data folder isn't the official file") and not os.path.exists(csv) and not os.path.exists(pm), "a file that isn't the official PresentMon is never run")
+shutil.copy(sys.argv[4], os.path.join(APP, "Surreal.exe")); shutil.copy(sys.argv[5], pm)
+put(os.path.join(pmd, "version.dll")); put(os.path.join(pmd, "PresentMon-2.6.0-x64.exe.local", "version.dll"))
+o = measure()
+check(o.startswith("measured") and (rb(csv) or b"").split() == [b"beside", b"PresentMon-2.6.0-x64.exe", b"done"], "PresentMon runs with nothing else in its folder")
+
 shutil.rmtree(DOCS, ignore_errors=True); shutil.rmtree(os.path.join(C, "Chosen"), ignore_errors=True)
-print("%d failed" % fails)
-sys.exit(1 if fails else 0)
+done()

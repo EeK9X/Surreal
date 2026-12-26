@@ -72,9 +72,12 @@ static bool build_string(const wstr& exe, int& major, int& minor, bool& readable
     size_t kept = 0; DWORD got;
     static const char marker[] = { '+', 0, '+', 0, 'U', 0, 'E', 0 };
     bool found = false;
-    while (!found && ReadFile(f, buf.data() + kept, (DWORD)(buf.size() - kept), &got, nullptr) && got) {
+    for (bool more = true; more && !found; ) {
+        if (!ReadFile(f, buf.data() + kept, (DWORD)(buf.size() - kept), &got, nullptr)) got = 0;
+        more = got > 0;
         size_t len = kept + got;
-        for (size_t i = 0; i + 8 < len && !found; ++i) {
+        // A string that may be cut off at the end is looked at with the next part.
+        for (size_t i = 0; i + (more ? 160 : 8) < len && !found; ++i) {
             if (memcmp(&buf[i], marker, 8) != 0) continue;
             // read up to 60 UTF-16 chars
             wstr s;
@@ -153,6 +156,7 @@ void detect_engine(Game& g) {
         else { g.ver_source = L"guess"; ma = 4; mi = 27; }
         g.ue_major = ma; g.ue_minor = mi; g.ver_guessed = true;
     }
+    if (!readable) return;   // in use or not allowed right now: a guess isn't worth keeping
     wstr val = fmt(L"%d|%d|%d|%s", g.ue_major, g.ue_minor, g.ver_guessed ? 1 : 0, g.ver_source.c_str());
     ini_write(cache, L"Engines", widen(hk), &val);
 }
@@ -287,7 +291,7 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
         // An exe: if it sits in Binaries\Win64 use it; otherwise search from its folder.
         wstr d = parent_of(p);
         wstr up = parent_of(parent_of(d));
-        if (ieq(file_part(parent_of(d)), L"Binaries") && (looks_unreal(with_slash(parent_of(up))) || wild(L"*-Shipping.exe", file_part(p).c_str()))) {
+        if (ends_with_i(p, L".exe") && ieq(file_part(parent_of(d)), L"Binaries") && (looks_unreal(with_slash(parent_of(up))) || wild(L"*-Shipping.exe", file_part(p).c_str()))) {
             g.engine = E_UNREAL;
             g.exe = p; g.bin_dir = with_slash(d); g.project = file_part(up);
             g.install_dir = with_slash(parent_of(up));
@@ -313,11 +317,10 @@ static wstr vdf_value(const str& text, const char* key, size_t from, size_t* at 
         size_t q = text.find('"', p + k.size());
         size_t nl = text.find('\n', p);
         if (q != str::npos && (nl == str::npos || q < nl)) {
-            size_t e = text.find('"', q + 1);
-            if (e == str::npos) break;
+            str out; size_t e = q + 1;
+            for (; e < text.size() && text[e] != '"'; ++e) { if (text[e] == '\\' && e + 1 < text.size()) ++e; out += text[e]; }   // quotes and backslashes come with a backslash in front
+            if (e >= text.size()) break;
             if (at) *at = e;
-            str v = text.substr(q + 1, e - q - 1);
-            str out; for (size_t i = 0; i < v.size(); ++i) { if (v[i] == '\\' && i + 1 < v.size()) ++i; out += v[i]; }
             return widen(out);
         }
         p = text.find(k, p + 1);
@@ -361,8 +364,10 @@ static void scan_steam(std::vector<Game>& out, const std::function<void(const ws
             Game g; g.store = ST_STEAM;
             g.steam_appid = vdf_value(acf, "appid", 0);
             g.name = vdf_value(acf, "name", 0);
-            wstr dir = sa + L"common\\" + vdf_value(acf, "installdir", 0);
-            if (g.steam_appid.empty() || !is_dir(dir) || g.steam_appid == L"228980") continue;   // 228980: Steamworks redistributables
+            wstr folder = vdf_value(acf, "installdir", 0), dir = sa + L"common\\" + folder;
+            // The number goes into links and command lines, so digits only. Without a folder of its own it isn't a game.
+            if (g.steam_appid.empty() || g.steam_appid.find_first_not_of(L"0123456789") != wstr::npos || g.steam_appid == L"228980") continue;   // 228980: Steamworks redistributables
+            if (folder.empty() || !starts_with_i(full_path(dir), full_path(sa) + L"common\\") || !is_dir(dir)) continue;
             if (contains_i(g.name, L"Dedicated Server") || contains_i(g.name, L"Steamworks Common")) continue;   // servers and tools, not games
             if (progress) progress(L"Steam: " + g.name);
             if (!fill_any(g, dir)) continue;
@@ -404,7 +409,8 @@ static void scan_gog(std::vector<Game>& out, const std::function<void(const wstr
     }
 }
 static wstr xml_attr(const str& xml, const char* tag, const char* attr) {
-    size_t t = xml.find(str("<") + tag);
+    size_t t = xml.find(str("<") + tag), n = strlen(tag) + 1;
+    while (t != str::npos && t + n < xml.size() && !strchr(" \t\r\n/>", xml[t + n])) t = xml.find(str("<") + tag, t + n);   // not <ExecutableList> for Executable
     if (t == str::npos) return wstr();
     size_t e = xml.find('>', t);
     str a = str(attr) + "=\"";
@@ -518,22 +524,20 @@ std::vector<Game> scan_games(const std::function<void(const wstr&)>& progress) {
 bool game_running(const Game& g) { return find_process(file_part(g.exe)) != 0; }
 static wstr url_part(const wstr& s) {
     wstr o;
-    for (wchar_t c : s) { if (iswalnum(c) || c == L'-' || c == L'_' || c == L'.') o += c; else o += fmt(L"%%%02X", (unsigned)c & 0xFF); }
+    for (char c : narrow(s)) { if (c > 0 && (isalnum(c) || c == '-' || c == '_' || c == '.')) o += (wchar_t)c; else o += fmt(L"%%%02X", (unsigned char)c); }
     return o;
 }
+// The link that starts the game through its store; empty: it's started directly.
+wstr launch_uri(const Game& g, const wstr& args) {
+    if (g.store == ST_STEAM) return args.empty() ? L"steam://rungameid/" + g.steam_appid : L"steam://run/" + g.steam_appid + L"//" + url_part(args) + L"/";
+    if (g.store == ST_EPIC && args.empty() && !g.epic_app.empty()) return L"com.epicgames.launcher://apps/" + url_part(g.epic_ns) + L"%3A" + url_part(g.epic_item) + L"%3A" + url_part(g.epic_app) + L"?action=launch&silent=true";
+    return g.store == ST_XBOX ? g.epic_item : wstr();
+}
 wstr launch_game(const Game& g, const wstr& args) {
-    if (g.store == ST_STEAM && !g.steam_appid.empty()) {
-        wstr uri = args.empty() ? L"steam://rungameid/" + g.steam_appid : L"steam://run/" + g.steam_appid + L"//" + url_part(args) + L"/";
-        return open_shell(uri) ? wstr() : wstr(L"Steam didn't open. Is it installed?");
-    }
-    if (g.store == ST_EPIC && args.empty() && !g.epic_app.empty()) {
-        wstr uri = L"com.epicgames.launcher://apps/" + g.epic_ns + L"%3A" + g.epic_item + L"%3A" + g.epic_app + L"?action=launch&silent=true";
-        return open_shell(uri) ? wstr() : wstr(L"The Epic Games Launcher didn't open.");
-    }
-    if (g.store == ST_XBOX) {
-        if (!g.epic_item.empty() && open_shell(g.epic_item)) return wstr();
-        return L"Start this game from the Xbox app.";
-    }
+    wstr uri = launch_uri(g, args);
+    if (!uri.empty() && open_shell(uri)) return wstr();
+    if (g.store == ST_XBOX) return L"Start this game from the Xbox app.";
+    if (!uri.empty()) return g.store == ST_STEAM ? L"Steam didn't open. Is it installed?" : L"The Epic Games Launcher didn't open.";
     // Direct start, from the game's root launcher when there is one (it may set up things the shipping exe needs).
     wstr exe = g.exe;
     wstr root_exe = join(g.install_dir, g.project + L".exe");

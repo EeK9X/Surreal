@@ -19,10 +19,13 @@ if [ -z "$DISPLAY" ]; then Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 & exp
 W="$ROOT/build/wine.sh"
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$WINE" > "$W"; chmod +x "$W"
 
-# Helpers for the update test: a 9.9.9 build, a tar.exe stand-in and a 9.9.9 exe that doesn't start.
+# Helpers for the update and safety tests: a 9.9.9 build that expects the PresentMon stand-in, that stand-in, a tar.exe
+# stand-in and a 9.9.9 exe that doesn't start.
 T="$ROOT/build/t"; rm -rf "$T"; mkdir -p "$T/src"
 cp -r src res build.sh "$T/src/"
 sed -i 's/SURREAL_VER_MAJOR [0-9]*/SURREAL_VER_MAJOR 9/; s/SURREAL_VER_MINOR [0-9]*/SURREAL_VER_MINOR 9/; s/SURREAL_VER_PATCH [0-9]*/SURREAL_VER_PATCH 9/' "$T/src/src/version.h"
+x86_64-w64-mingw32-gcc -O2 -s -municode -o "$T/presentmon.exe" tests/fake_presentmon.c
+sed -i "s/PM_SHA = \"[0-9a-f]*\"/PM_SHA = \"$(sha256sum "$T/presentmon.exe" | cut -d' ' -f1)\"/" "$T/src/src/measure.cpp"
 (cd "$T/src" && ./build.sh >/dev/null && cp build/Surreal.exe "$T/Surreal-9.9.9.exe")
 x86_64-w64-mingw32-gcc -O2 -s -o "$T/tar.exe" tests/fake_tar.c
 x86_64-w64-mingw32-windres tests/fake_broken.rc -O coff -o "$T/broken.o"
@@ -34,7 +37,9 @@ V=$(awk '/define SURREAL_VER_(MAJOR|MINOR|PATCH) /{v=v (v==""?"":".") $3} END{pr
 fail=0
 for t in "tests/run_tests.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_mysetup.py $W $WINEPREFIX build/Surreal.exe" \
-         "tests/test_safety.py $W $WINEPREFIX build/Surreal.exe" \
+         "tests/test_safety.py $W $WINEPREFIX build/Surreal.exe $T/Surreal-9.9.9.exe $T/presentmon.exe" \
+         "tests/test_files.py $W $WINEPREFIX build/Surreal.exe" \
+         "tests/test_games.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_ui.py $W $WINEPREFIX build/Surreal.exe $T/ui_window.exe $V $T/ui_uninstall.exe" \
          "tests/test_update.py $W $WINEPREFIX build/Surreal.exe $T/Surreal-9.9.9.exe $T/tar.exe $T/broken.exe"; do
   echo "== $t" | cut -d' ' -f1-2

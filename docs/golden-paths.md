@@ -1,0 +1,62 @@
+# What "works" means
+
+One line per promise, with the test that checks it. A feature or fix adds a line here. All tests run on GitHub before a change is merged.
+
+## Finding games and starting them
+
+| It works when | Checked by |
+|---|---|
+| Steam, Epic, Xbox app and added games show with the right name, engine and version | `run_tests.py`, `test_games.py` |
+| Text from a store's files can't add anything to a command line | `test_games.py`, `run_tests.py` |
+| Start-up options reach the game as typed | `test_games.py` |
+
+## Changing a game
+
+| It works when | Checked by |
+|---|---|
+| Apply writes the chosen settings, and applying twice changes nothing | `run_tests.py` |
+| Restore gives every file back byte for byte, whatever its encoding and line ends | `run_tests.py`, `test_files.py` |
+| Apply that can't read, back up or write a file leaves all files as they were | `test_files.py` |
+| Your own lines and read-only files stay yours | `test_files.py`, `test_mysetup.py` |
+| Switching between Game's own, Surreal's settings and My setup loses nothing | `test_mysetup.py` |
+| A backup goes back completely | `test_safety.py` |
+| Each engine's own files (boot.config, user.cfg, Ishimura Patch) go back the same way | `run_tests.py`, `test_files.py` |
+
+## In-game check
+
+| It works when | Checked by |
+|---|---|
+| Nothing is loaded into a game with anti-cheat, also when an update adds it later | `run_tests.py`, `test_safety.py` |
+| Only the official UE4SS file is used | `test_safety.py` |
+| Turning it off takes out what Surreal added and nothing else | `test_files.py`, `test_safety.py` |
+| The mod changes and reports settings inside the game | `test_lua_mod.py` |
+
+## Stutter check
+
+| It works when | Checked by |
+|---|---|
+| Only the official PresentMon runs, with nothing else in its folder | `test_safety.py` |
+| Stutters and freezes are counted right | `run_tests.py` |
+
+## Updates
+
+| It works when | Checked by |
+|---|---|
+| A newer version is found, also at GitHub's hourly limit | `test_update.py` |
+| A download with the wrong name, version or SHA-256 is refused | `test_update.py` |
+| A failed or interrupted update leaves the old version working | `test_update.py` |
+| Settings survive an update, and other programs' files in the folder aren't touched | `test_update.py` |
+
+## Settings backup and uninstall
+
+| It works when | Checked by |
+|---|---|
+| The settings backup goes into its own folder, next to your files and never over them | `test_safety.py` |
+| Uninstall puts every game back and deletes only Surreal's files | `run_tests.py`, `test_safety.py`, `test_files.py` |
+| Uninstall keeps its records when a game couldn't be put back, and finishes the next time | `test_safety.py` |
+
+## The window
+
+| It works when | Checked by |
+|---|---|
+| The window opens at its default size for each text size, and every screen draws | `test_ui.py`, `run_tests.py` |

@@ -161,14 +161,9 @@ bool delete_file(const wstr& p) {
 }
 bool delete_tree(const wstr& dir) {
     if (!is_dir(dir)) return delete_file(dir);
+    if (GetFileAttributesW(dir.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) return RemoveDirectoryW(no_slash(dir).c_str()) != 0;
     bool ok = true;
-    for (auto& f : list_dir(dir, L"*", true, true)) {
-        wstr p = join(dir, f);
-        DWORD a = GetFileAttributesW(p.c_str());
-        if ((a & FILE_ATTRIBUTE_DIRECTORY) && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) ok = delete_tree(p) && ok;
-        else if (a & FILE_ATTRIBUTE_DIRECTORY) ok = RemoveDirectoryW(p.c_str()) && ok;
-        else ok = delete_file(p) && ok;
-    }
+    for (auto& f : list_dir(dir, L"*", true, true)) ok = delete_tree(join(dir, f)) && ok;
     return RemoveDirectoryW(no_slash(dir).c_str()) && ok;
 }
 unsigned long long file_size(const wstr& p) {
@@ -231,17 +226,28 @@ wstr decode_text(const str& raw, int* enc) {
         return widen(raw.substr(3));
     }
     if (enc) *enc = ENC_UTF8;
-    // Not valid UTF-8: treat as the ANSI code page (old ini files).
-    if (!raw.empty() && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.data(), (int)raw.size(), nullptr, 0) == 0) {
-        int n = MultiByteToWideChar(CP_ACP, 0, raw.data(), (int)raw.size(), nullptr, 0);
-        wstr w(n, 0); MultiByteToWideChar(CP_ACP, 0, raw.data(), (int)raw.size(), &w[0], n);
-        return w;
-    }
-    return widen(raw);
+    if (raw.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.data(), (int)raw.size(), nullptr, 0)) return widen(raw);
+    // Not valid UTF-8: an old file in the PC's own code page, unless that doesn't give the same bytes back.
+    wstr w(raw.size(), 0);
+    w.resize(MultiByteToWideChar(CP_ACP, 0, raw.data(), (int)raw.size(), &w[0], (int)w.size()));
+    if (enc) *enc = ENC_ANSI;
+    if (encode_text(w, ENC_ANSI) == raw) return w;
+    if (enc) *enc = ENC_BYTES;
+    w.clear();
+    for (char c : raw) w += (wchar_t)(unsigned char)c;
+    return w;
 }
 str encode_text(const wstr& text, int enc) {
     if (enc == ENC_UTF16LE) { str s("\xFF\xFE", 2); s.append((const char*)text.data(), text.size() * 2); return s; }
     if (enc == ENC_UTF8BOM) return str("\xEF\xBB\xBF") + narrow(text);
+    if (enc == ENC_ANSI || enc == ENC_BYTES) {
+        str s;
+        for (wchar_t c : text) {
+            char b[8]; int n = enc == ENC_BYTES && c < 0x100 ? 0 : WideCharToMultiByte(CP_ACP, 0, &c, 1, b, 8, nullptr, nullptr);
+            if (n > 0) s.append(b, n); else s += (char)c;
+        }
+        return s;
+    }
     return narrow(text);
 }
 
@@ -375,8 +381,15 @@ bool run_elevated(const wstr& exe, const wstr& args, const wstr& dir) {
     se.nShow = SW_SHOWNORMAL;
     return ShellExecuteExW(&se) != 0;
 }
+wstr system_exe(const wstr& name) {
+    return known_folder(FOLDERID_System) + L"\\" + name;
+}
 bool open_shell(const wstr& target, const wstr& args) {
     return (INT_PTR)ShellExecuteW(nullptr, L"open", target.c_str(), args.empty() ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL) > 32;
+}
+bool open_text(const wstr& file) {
+    wstr np = system_exe(L"notepad.exe");
+    return is_file(np) ? open_shell(np, L"\"" + file + L"\"") : open_shell(file);   // it can be uninstalled
 }
 DWORD find_process(const wstr& exe_name) {
     HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -416,7 +429,8 @@ bool sha256_file(const wstr& p, str& hex) {
 // ---------------------------------------------------------------- HTTPS (WinHTTP, follows redirects)
 volatile bool g_http_cancel = false;
 int http_get(const wstr& url, str* body, const wstr& to_file, const std::function<void(unsigned long long, unsigned long long)>& progress) {
-    return http_request(url, HttpOpts(), body, to_file, progress);
+    HttpOpts o; o.timeouts = true; o.max_bytes = 200ull << 20;
+    return http_request(url, o, body, to_file, progress);
 }
 int http_request(const wstr& url, const HttpOpts& o, str* body, const wstr& to_file, const std::function<void(unsigned long long, unsigned long long)>& progress) {
     URL_COMPONENTSW uc = { sizeof(uc) };
@@ -433,7 +447,7 @@ int http_request(const wstr& url, const HttpOpts& o, str* body, const wstr& to_f
     HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", (wstr(path) + extra).c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                          uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     if (r) {
-        DWORD redir = o.follow ? WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS : WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        DWORD redir = o.follow ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP : WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(r, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
         wstr hdr = o.headers.empty() ? wstr(L"Accept: application/vnd.github+json, */*\r\n") : o.headers;
         if (WinHttpSendRequest(r, hdr.c_str(), (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr)) {

@@ -1109,7 +1109,7 @@ static void draw_tools(float x, float y0, float w, float& y) {
         bx += b1 + 8;
         if (is.installed) {
             float b2 = btn_w(L"Open its log", false);
-            if (button(uid("ishlog"), R(bx, by, b2, 36), L"Open its log", K_SECONDARY, -1, !is.log.empty())) ui.defer([] { open_shell(L"notepad.exe", L"\"" + A.ish.log + L"\""); });
+            if (button(uid("ishlog"), R(bx, by, b2, 36), L"Open its log", K_SECONDARY, -1, !is.log.empty())) ui.defer([] { open_text(A.ish.log); });
             bx += b2 + 8;
             bool back = is.loader == L"dinput8.dll" && A.ish_switched;
             wstr lbl = back ? L"Switch back" : L"Switch to EA app version";

@@ -19,7 +19,7 @@ wstr scs_cli() { wstr d = scs_folder(); return d.empty() || !is_file(d + L"cli\\
 static bool scs_console(const wstr& cmdline, bool admin, wstr& err) {
     wstr d = scs_folder();
     wstr cmd = L"/k \"title SCSKiller & " + cmdline + L"\"";
-    bool ok = admin ? run_elevated(L"cmd.exe", cmd, d) : open_shell(L"cmd.exe", cmd);
+    bool ok = admin ? run_elevated(system_exe(L"cmd.exe"), cmd, d) : open_shell(system_exe(L"cmd.exe"), cmd);
     if (!ok) err = L"Couldn't open SCSKiller.";
     return ok;
 }
