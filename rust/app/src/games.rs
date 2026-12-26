@@ -720,7 +720,9 @@ fn steam_manifest(acf: &str) -> Option<(Game, String)> {
     let get = |key| vdf_values(acf, key).into_iter().next().filter(|v| !v.is_empty());
     let id = get("appid").filter(|i| i.bytes().all(|b| b.is_ascii_digit()))?;
     let name = get("name").unwrap_or_default();
-    let dir = get("installdir")?;
+    // A folder of its own under "common": without one it isn't a game.
+    let dir = get("installdir")
+        .filter(|d| !d.contains([':', '/']) && d.split('\\').all(|p| !matches!(p, "" | "." | "..")))?;
     // Servers and tools, not games. 228980: Steamworks redistributables.
     if id == "228980" || contains_i(&name, "Dedicated Server") || contains_i(&name, "Steamworks Common") {
         return None;
@@ -807,14 +809,16 @@ fn url_part(s: &str) -> String {
         .collect()
 }
 /// The store's link that starts the game. None: start its program.
-fn store_link(g: &Game, args: &str) -> Option<String> {
+pub fn store_link(g: &Game, args: &str) -> Option<String> {
     match g.store {
         Store::Steam if g.steam_appid.is_empty() => None,
         Store::Steam if args.is_empty() => Some(format!("steam://rungameid/{}", g.steam_appid)),
         Store::Steam => Some(format!("steam://run/{}//{}/", g.steam_appid, url_part(args))),
         Store::Epic if args.is_empty() && !g.epic_app.is_empty() => Some(format!(
             "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch&silent=true",
-            g.epic_ns, g.epic_item, g.epic_app
+            url_part(&g.epic_ns),
+            url_part(&g.epic_item),
+            url_part(&g.epic_app)
         )),
         Store::Xbox => Some(g.epic_item.clone()),
         _ => None,

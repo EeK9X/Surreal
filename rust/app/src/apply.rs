@@ -64,7 +64,7 @@ fn is_setting(line: &str) -> bool {
     !t.is_empty() && !is_comment(t) && header(t).is_none()
 }
 /// Old files in the PC's own code page: its byte for a letter, or UTF-8 when it has none.
-fn ansi_bytes(text: &str) -> Vec<u8> {
+pub(crate) fn ansi_bytes(text: &str) -> Vec<u8> {
     let byte = |c: char| (0x80..=0xFFu8).find(|&b| decode_text(&[b]).0.chars().eq([c]));
     let mut out = Vec::new();
     for c in text.chars() {
@@ -667,7 +667,14 @@ fn leave_old_folder(g: &Game) -> Result<(), String> {
         take_out(&old, true)?;
         log_line(&format!("Settings folder changed: {} left as the game had it", old.config_dir));
     }
-    Ok(())
+    // What Surreal created or locked there says nothing about the files in the new one.
+    let mut rec = load_record(g)?;
+    for f in FILES {
+        rec.set("Created", f, None);
+        rec.set("Locked", f, None);
+    }
+    rec.set("Game", "ConfigDir", Some(&g.config_dir));
+    commit(&[Change::record(g, &rec)])
 }
 
 pub fn apply_game(g: &Game, s: &Selection, c: &Caps) -> Result<Applied, String> {

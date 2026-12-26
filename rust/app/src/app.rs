@@ -635,7 +635,7 @@ impl Main {
         }
         let Some(c) = &self.cur else { return };
         if !state::needs_live(c) {
-            return self.finish_apply(play);
+            return self.finish_apply(play, false);
         }
         let (g, s, e) = (c.game.clone(), c.selection.clone(), c.entries.clone());
         self.busy(
@@ -647,6 +647,7 @@ impl Main {
             let r = live_install(&g, &s, &e, &p.progress());
             p.post(move |m| {
                 m.busy = None;
+                let added = r.is_ok();
                 if let Err(e) = r {
                     if let Some(c) = &mut m.cur {
                         state::live_failed(c);
@@ -658,13 +659,13 @@ impl Main {
                         m.info("The in-game check couldn't be set up", &text);
                     }
                 }
-                m.finish_apply(play);
+                m.finish_apply(play, added);
             });
         });
     }
-    fn finish_apply(&mut self, play: bool) {
+    fn finish_apply(&mut self, play: bool, live_added: bool) {
         let Some(c) = &mut self.cur else { return };
-        match state::apply(c) {
+        match state::apply(c, live_added) {
             Err(e) => return self.info("Couldn't apply", &e),
             Ok(d) if d.note.is_empty() => self.good(d.text),
             Ok(d) => {

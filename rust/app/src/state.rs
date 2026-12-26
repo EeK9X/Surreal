@@ -510,9 +510,16 @@ pub struct Done {
     pub files: Vec<String>,
 }
 /// Writes the choices into the game. After an error too, `c` shows what is in the game now.
-pub fn apply(c: &mut Current) -> Result<Done, String> {
+/// `live_added`: the in-game check went in just before, for this Apply. When that fails, it comes out again.
+pub fn apply(c: &mut Current, live_added: bool) -> Result<Done, String> {
     not_shared(&c.game)?;
-    let r = apply_game(&c.game, &c.selection, &c.caps);
+    let mut r = apply_game(&c.game, &c.selection, &c.caps);
+    if live_added
+        && let Err(e) = &mut r
+        && let Err(more) = live_remove(&c.game)
+    {
+        *e += &format!("\n\n{more}");
+    }
     let mut noted = true;
     if r.is_ok() {
         noted = save_applied(&c.game, &c.selection, &all_picks(c));

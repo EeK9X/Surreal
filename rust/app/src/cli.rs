@@ -238,13 +238,17 @@ impl Cli<'_> {
     }
     fn apply(&self, mut c: Current) -> Outcome {
         self.choose(&mut c);
+        let mut added = false;
         if state::needs_live(&c) {
             match live_install(&c.game, &c.selection, &c.entries, &|_, _| {}) {
-                Ok(()) => self.say("live installed"),
+                Ok(()) => {
+                    added = true;
+                    self.say("live installed");
+                }
                 Err(e) => self.say(format!("live error {e}")),
             }
         }
-        let r = state::apply(&mut c);
+        let r = state::apply(&mut c, added);
         let code = i32::from(r.is_err());
         match r {
             Ok(d) => {
@@ -288,7 +292,7 @@ impl Cli<'_> {
         };
         state::mysetup_switch(&mut c, to)?;
         if to == Setup::Surreals {
-            state::apply(&mut c)?;
+            state::apply(&mut c, false)?;
         }
         self.done("switched")
     }
@@ -343,7 +347,9 @@ impl Cli<'_> {
     fn engine(&self, c: &Current) -> Outcome {
         let (g, n) = (&c.game, |b: bool| u8::from(b));
         self.say(format!("engine {}|{}|{}", engine_name(g), engine_label(g.engine), g.eng_ver));
-        self.say(format!("args {}", state::play_args(c)));
+        let args = state::play_args(c);
+        self.say(format!("args {args}"));
+        self.say(format!("uri {}", crate::games::store_link(g, &args).unwrap_or_default()));
         for f in ["Boot", "UserCfg", "Ishimura"] {
             let p = other_file_path(g, f);
             if !p.is_empty() {

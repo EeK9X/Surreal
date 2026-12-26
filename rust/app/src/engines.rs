@@ -405,7 +405,8 @@ pub fn other_file_path(g: &Game, file: &str) -> String {
     }
 }
 
-/// A text file as lines. Everything Surreal doesn't change (encoding, each line's own end, blank lines at the end, a
+/// A text file as lines. Except in UTF-16, a character stands for one byte of the file ([`TextFile::own`] turns text into
+/// that), so lines keep their bytes in any encoding, in the record of changes too. Everything Surreal doesn't change (encoding, each line's own end, blank lines at the end, a
 /// missing final line end) is kept, so undoing gives the file back byte for byte.
 struct TextFile {
     path: String,
@@ -419,14 +420,15 @@ struct TextFile {
 impl TextFile {
     /// An empty one when the file isn't there. One that is there but can't be read is an error, never "empty".
     fn load(path: &str) -> Result<TextFile, String> {
-        let existed = exists(path);
-        let (text, enc) = if existed {
-            decode_text(
-                &read_file(path)
-                    .ok_or_else(|| format!("Couldn't read {path}. Is the file open in another program?"))?,
-            )
-        } else {
-            Default::default()
+        let raw = apply::read_existing(path)?;
+        let existed = raw.is_some();
+        let raw = raw.unwrap_or_default();
+        if raw.starts_with(&[0xFE, 0xFF]) {
+            return Err(format!("{path} is in a text format Surreal can't write, so it leaves the file alone."));
+        }
+        let (text, enc) = match decode_text(&raw) {
+            (text, Enc::Utf16) => (text, Enc::Utf16),
+            (_, enc) => (as_chars(raw.strip_prefix(BOM).unwrap_or(&raw)), enc),
         };
         let crlf = text.contains("\r\n") || !text.contains('\n');
         let final_nl = text.is_empty() || text.ends_with('\n');
@@ -448,11 +450,29 @@ impl TextFile {
             text.push('\n');
         }
         let ro = is_readonly(&self.path);
-        let ok = is_dir(&parent_of(&self.path)) && write_file(&self.path, &encode_text(&text, self.enc));
+        let ok = is_dir(&parent_of(&self.path)) && write_file(&self.path, &self.bytes(&text));
         if ro {
             set_readonly(&self.path, true);
         }
         ok
+    }
+    fn bytes(&self, text: &str) -> Vec<u8> {
+        let mut raw = if self.enc == Enc::Utf8Bom { BOM.to_vec() } else { Vec::new() };
+        match self.enc {
+            Enc::Utf16 => encode_text(text, Enc::Utf16),
+            _ => {
+                raw.extend(text.chars().map(|c| c as u8));
+                raw
+            }
+        }
+    }
+    /// Text the way the lines hold it.
+    fn own(&self, text: &str) -> String {
+        match self.enc {
+            Enc::Utf16 => text.into(),
+            Enc::Ansi => as_chars(&apply::ansi_bytes(text)),
+            _ => as_chars(text.as_bytes()),
+        }
     }
     fn line(&self, text: &str) -> String {
         text.to_string() + if self.crlf { "\r" } else { "" }
@@ -503,6 +523,10 @@ impl TextFile {
         self.lines.drain(from..=at);
         true
     }
+}
+const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+fn as_chars(raw: &[u8]) -> String {
+    raw.iter().map(|&b| char::from(b)).collect()
 }
 fn blank(l: &str) -> bool {
     trim(l).is_empty()
@@ -686,17 +710,18 @@ fn write_entries(g: &Game, es: &[&Entry], record: &str) -> Result<Vec<String>, S
             note("", "", Kind::Created, "", "");
         }
         for e in es.iter().filter(|e| ieq(&e.file, f)) {
-            let section = if ieq(f, "Ishimura") { e.section.as_str() } else { "" };
-            let text = format!("{}{}{}", e.key, if ieq(f, "UserCfg") { " " } else { "=" }, e.value);
-            if let Some(i) = t.find(f, section, &e.key) {
+            let section = &if ieq(f, "Ishimura") { t.own(&e.section) } else { String::new() };
+            let (key, value) = (&t.own(&e.key), t.own(&e.value));
+            let text = format!("{key}{}{value}", if ieq(f, "UserCfg") { " " } else { "=" });
+            if let Some(i) = t.find(f, section, key) {
                 let (old, end) = t.lines[i].strip_suffix('\r').map_or((t.lines[i].as_str(), ""), |l| (l, "\r"));
-                note(section, &e.key, Kind::Line, old, &text);
+                note(section, key, Kind::Line, old, &text);
                 t.lines[i] = text + end;
             } else {
                 if t.insert(section, &text) {
                     note(section, "", Kind::Section, "", "");
                 }
-                note(section, &e.key, Kind::Added, "", &text);
+                note(section, key, Kind::Added, "", &text);
             }
         }
         files.push(t);
@@ -716,19 +741,35 @@ fn write_entries(g: &Game, es: &[&Entry], record: &str) -> Result<Vec<String>, S
     Ok(files.into_iter().map(|t| t.path).collect())
 }
 /// Takes Surreal's earlier lines out and writes the new ones. `backup` runs in between, when the files are the game's
-/// own, so restoring a backup never leaves lines without a record.
+/// own, so restoring a backup never leaves lines without a record. After an error the files and the record are as before.
 fn replace_entries(
     g: &Game,
     es: &[&Entry],
     backup: &dyn Fn() -> Result<String, String>,
 ) -> Result<Vec<String>, String> {
     let record = orig_path(g);
-    let mut touched = revert(g, &load_orig(&record))?;
-    if !save_orig(&record, &[]) {
-        return Err(NO_RECORD.into());
+    let mut before = Vec::new();
+    for p in [record.clone(), beside(g, "ishimurapatch.ini")]
+        .into_iter()
+        .chain(["Boot", "UserCfg"].map(|f| other_file_path(g, f)))
+        .filter(|p| !p.is_empty())
+    {
+        let raw = apply::read_existing(&p)?;
+        before.push(apply::Change::new(p, raw));
     }
-    backup()?;
-    touched.extend(write_entries(g, es, &record)?);
+    let replace = || {
+        let mut touched = revert(g, &load_orig(&record))?;
+        if !save_orig(&record, &[]) {
+            return Err(NO_RECORD.to_string());
+        }
+        backup()?;
+        touched.extend(write_entries(g, es, &record)?);
+        Ok(touched)
+    };
+    let touched = replace().map_err(|e| match apply::commit(&before) {
+        Ok(()) => e,
+        Err(more) => format!("{e}\n\n{more}"),
+    })?;
     Ok(files_of(touched.iter().map(String::as_str)).into_iter().map(Into::into).collect())
 }
 
