@@ -237,7 +237,8 @@ pub fn delete_file(p: &str) -> bool {
         return true;
     }
     set_readonly(p, false);
-    fs::remove_file(p).is_ok()
+    // A file that another program holds open can stay until that program closes it.
+    fs::remove_file(p).is_ok() && !exists(p)
 }
 /// Never follows links. True when it is gone.
 pub fn delete_tree(dir: &str) -> bool {
@@ -324,7 +325,7 @@ pub fn time_text(ft: u64) -> String {
     let ok = unsafe { FileTimeToLocalFileTime(&f, &mut l).is_ok() && FileTimeToSystemTime(&l, &mut t).is_ok() };
     const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     match M.get(t.wMonth.wrapping_sub(1) as usize) {
-        Some(m) if ok => format!("{} {m} {:02}:{:02}", t.wDay, t.wHour, t.wMinute),
+        Some(m) if ok => format!("{m} {}, {:02}:{:02}", t.wDay, t.wHour, t.wMinute),
         _ => "never".into(),
     }
 }

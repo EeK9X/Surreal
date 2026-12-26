@@ -1,5 +1,13 @@
 # Changes
 
+## 0.4.5
+
+Nothing to do in the apps.
+
+- `theme::set_palettes(Some(&PAIR))` changes the colors at any time, `None` brings the standard ones back; call `Host::apply_look` afterwards. `use_palettes` works as before.
+- An open text box takes the new colors at once when the look changes.
+- `kit.sh build` finds the exe when `CARGO_TARGET_DIR` is set.
+
 ## 0.4.4
 
 Nothing to do in the apps.

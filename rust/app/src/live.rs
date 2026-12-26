@@ -247,11 +247,11 @@ fn quiet(settings: &str) -> String {
     settings.split('\n').map(line).collect::<Vec<_>>().join("\n")
 }
 
+const MODS_TXT: &str = "ue4ss\\Mods\\mods.txt";
 /// Takes out the UE4SS copy Surreal added. Mods the user put in it stay, with the list that turns them on.
 /// False when a file is in use: then UE4SS.dll and the list stay, so the next try still knows the copy is Surreal's.
 fn remove_ue4ss(g: &Game) -> bool {
     const DLL: &str = "ue4ss\\UE4SS.dll";
-    const MODS_TXT: &str = "ue4ss\\Mods\\mods.txt";
     let own = own_dir(g);
     let mods = own.clone() + "Mods\\";
     let list = read_text(&(own.clone() + LIST));
@@ -277,11 +277,15 @@ fn remove_ue4ss(g: &Game) -> bool {
         return false;
     }
     let theirs = list_dirs(&mods, "*").len();
-    if theirs == 0 && (whole || listed(MODS_TXT)) {
+    let my_list = whole || listed(MODS_TXT);
+    write_mods_txt(&mods, my_list, None);
+    // Kept for the user's mods it turns on.
+    let empty = read_text(&(mods.clone() + "mods.txt")).lines().all(|l| trim(l).is_empty() || trim(l).starts_with(';'));
+    if my_list && (theirs == 0 || empty) {
         delete_file(&(g.bin_dir.clone() + MODS_TXT));
-    } else {
-        write_mods_txt(&mods, true, None);
-        log_line(&format!("In-game check removed from {}; {theirs} of your own mods kept in {mods}", g.name));
+    }
+    if theirs > 0 {
+        log_line(&format!("In-game check removed from {}; {theirs} other mods kept in {mods}", g.name));
     }
     if whole {
         // With what UE4SS made at runtime (logs, caches).
@@ -409,13 +413,17 @@ pub fn live_write_list(g: &Game, s: &Selection, e: &[Entry]) -> Result<(), Strin
     }
     let mods = st.ue4ss_dir.clone() + "Mods\\";
     if !write_file(&(mod_dir(&st) + "list.txt"), list_text(e).as_bytes())
-        || !write_mods_txt(&mods, st.ours, Some(s.console))
+        || !write_mods_txt(&mods, st.ours && my_list(g), Some(s.console))
     {
         return Err("Couldn't write Live mode's list in the game folder.".into());
     }
     Ok(())
 }
 
+/// The list of mods in Surreal's UE4SS copy came with it. A folder without UE4SS.dll can have one of the user's.
+fn my_list(g: &Game) -> bool {
+    read_text(&(own_dir(g) + LIST)).lines().any(|l| l == WHOLE || ieq(l, MODS_TXT))
+}
 fn dir_writable(dir: &str) -> bool {
     let p = join(dir, &format!("surreal-write-test-{}.tmp", std::process::id()));
     std::fs::File::create_new(&p).is_ok() && delete_file(&p)

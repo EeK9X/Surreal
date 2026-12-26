@@ -111,8 +111,8 @@ impl Cli<'_> {
             "--entries" => self.entries(select(command)?),
             "--apply" => self.apply(select(command)?),
             "--restore" => {
-                state::restore(&mut select(command)?)?;
-                self.done("restored")
+                let text = state::restore(&mut select(command)?)?;
+                self.done(format!("restored {}", one_line(&text)))
             }
             "--my-save" => self.done(format!("saved {}", state::mysetup_save(&mut select(command)?)?)),
             "--my-use" => self.my_use(select(command)?),

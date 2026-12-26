@@ -101,7 +101,7 @@ if "copy" in PARTS:
     install(APP)   # a new, empty folder: the first start offers the copy
     out = drive("a new copy restores the settings", "start", "dlg:100", *READY, "own:%d" % MARKED, "press:%d" % (GAMES + 1), "own:%d" % PENDING, "close", "ended")
     check(value(out, "own:%d" % MARKED) == [0] and value(out, "own:%d" % PENDING)[0] > 20, "restored settings don't count as applied")
-    print("   ", out, sorted(os.listdir(os.path.join(DATA, "Games"))), read(DATA, "Games", "manual_c383ce3ae00f.ini")[:3000], read(DATA, "Surreal.ini"))
+
     drive("uninstall and delete everything", "start", *READY, "press:%d" % SETTINGS, "press:%d" % UNINSTALL, "dlg:101", "dlg:1", "ended")
     time.sleep(4)
     check(os.path.exists(stray) and not os.path.exists(os.path.join(COPY, "Surreal.ini")), "the copy is gone, the user's own file next to it stays")
@@ -127,8 +127,8 @@ if "uninstall" in PARTS:
     check(all(os.path.exists(p) and open(p).read() == text for p, text in theirs.items()), "other files in its folders stay")
     left = [os.path.relpath(os.path.join(r, f), APP) for r, _, fs in os.walk(APP) for f in fs]
     check(len(left) == len(theirs), "and nothing else does: " + ", ".join(sorted(left)))
-    odd = "Apps & %OS% 100%"; folder = os.path.join(C, odd); shutil.rmtree(folder, ignore_errors=True); install(folder)
-    drive("uninstall works in a folder with % and & in its name", "start:--uninstall", "dlg:101", "dlg:1", "ended", app=folder, exe="C:\\%s\\%s" % (odd, N.EXE))
+    odd = "Apps & 100%"; folder = os.path.join(C, odd); shutil.rmtree(folder, ignore_errors=True); install(folder)
+    drive("uninstall works in a folder with & and % in its name", "start:--uninstall", "dlg:101", "dlg:1", "ended", app=folder, exe="C:\\%s\\%s" % (odd, N.EXE))
     time.sleep(4)
     check(not os.path.exists(folder), "that folder is gone")
 

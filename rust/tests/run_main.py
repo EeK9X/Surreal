@@ -27,7 +27,10 @@ H.check = lambda ok, what: print("SKIP " + what, flush=True) if what in SKIP els
 DRIVE = os.path.join(tempfile.mkdtemp(), "drive.exe")
 subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-o", DRIVE, os.path.join(HERE, "drive.c")], check=True)
 def uninstall(mode):
-    steps = ["dlg:100", "dlg:100"] if mode == "keep" else ["dlg:101"]   # keep: in the usual folder
+    steps = ["dlg:100" if mode == "keep" else "dlg:101"]
+    if mode == "keep":   # a copy is on already, so nothing asks for a folder
+        os.makedirs(os.path.join(PFX, "drive_c", "kept", N.COPY), exist_ok=True)
+        open(os.path.join(H.APP, "Data", "backup.txt"), "w").write("Path = C:\\kept\\" + N.COPY)
     r = subprocess.run(["timeout", "60", W, DRIVE, "C:\\%s\\%s" % (H.NAME, N.EXE), "start:--uninstall", *steps, "dlg:1", "ended"], cwd=H.APP, capture_output=True, text=True)
     if r.returncode: print("    uninstall:", "; ".join(r.stdout.split("\n")))
     for _ in range(60):

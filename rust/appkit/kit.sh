@@ -40,8 +40,9 @@ build)
     cargo build --release --locked --config "target.x86_64-pc-windows-gnu.rustflags=$flags" \
         --config "target.i686-pc-windows-gnu.rustflags=$flags" "$@"
     set --
-    for f in target/x86_64-pc-windows-gnu/release/*.exe target/x86_64-pc-windows-gnu/release/*.dll \
-        target/i686-pc-windows-gnu/release/*.exe target/i686-pc-windows-gnu/release/*.dll; do
+    out=${CARGO_TARGET_DIR:-target}
+    for f in "$out"/x86_64-pc-windows-gnu/release/*.exe "$out"/x86_64-pc-windows-gnu/release/*.dll \
+        "$out"/i686-pc-windows-gnu/release/*.exe "$out"/i686-pc-windows-gnu/release/*.dll; do
         [ ! -f "$f" ] || set -- "$@" "$f"
     done
     python3 -I "$here/check-exe.py" "$@"

@@ -94,7 +94,7 @@ pub static TWEAKS: &[Tweak] = &[
 
     // ---- Clarity
     Tweak { id: "ca", cat: Cat::Clarity, group: "Lens effects", title: "Chromatic aberration",
-        desc: "The red and blue color fringing towards the edges of the screen.",
+        desc: "The red and blue color fringing toward the edges of the screen.",
         min_ver: 400, pre: [1, 1, 1],
         choices: &[OWN, on("Off", "r.SceneColorFringeQuality=0\nr.SceneColorFringe.Max=0")], ..ANY },
     Tweak { id: "vignette", cat: Cat::Clarity, group: "Lens effects", title: "Vignette and film grain",
