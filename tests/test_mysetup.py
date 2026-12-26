@@ -103,6 +103,23 @@ check(st["matches"] == 1 and st["off"] == 0 and st["surreal"] == 0, "state: My s
 check(sha(dll) == dll_sha, "the DLSS mod file was never touched")
 
 # Add to Surreal.
+aside = os.path.join(games, HOL.replace(":", "_") + "_surreal"); was = {x: open(aside + x, "rb").read() for x in (".ini", ".custom.txt") if os.path.exists(aside + x)}
+open(aside + ".custom.txt", "wb").write(b"[Input:/Script/Engine.InputSettings]\r\nbX=1")
+o = run("--my-add", HOL, "--key", "r.Foliage.LODDistanceScale"); lines = o.split("custom ")[-1].strip().split("\\n")
+check(lines[0].startswith("r.Foliage.LODDistanceScale=") and lines[1:] == ["[Input:/Script/Engine.InputSettings]", "bX=1"] and "|added" in next(l for l in run("--my-state", HOL).splitlines() if "r.Foliage.LODDistanceScale" in l), "a line added next to Advanced lines of another section doesn't end up in that one")
+mine = os.path.join(games, HOL.replace(":", "_") + ".mysetup.Scalability.ini"); kept = rb(mine)
+open(mine, "ab").write(b"Odd=[1]\r\nOdd[0]=2\r\n")
+for k, l in (("Odd", "Odd=[1]"), ("Odd[0]", "Odd[0]=2")):
+    o = run("--my-add", HOL, "--key", k); s = run("--my-state", HOL); u = run("--my-add", HOL, "--key", k, "--remove")
+    check("[Scalability:FoliageQuality@3] " + l in o and any("|%s|" % k in r and r.endswith("|added") for r in s.splitlines()) and l not in u, "a line with brackets is added, shown as added and taken out again: " + l)
+open(mine, "wb").write(kept)
+o = run("--my-add", HOL, "--key", "r.Foliage.LODDistanceScale", "--remove"); lines = o.split("custom ")[-1].strip().split("\\n")
+check(lines == ["[Input:/Script/Engine.InputSettings]", "bX=1"], "Remove takes out that line only")
+open(aside + ".custom.txt", "wb").write(b"[SystemSettings]\r\nr.Foliage.LODDistanceScale=3\r\nr.Other=1")
+o = run("--my-add", HOL, "--key", "r.Foliage.LODDistanceScale", "--remove")
+check(o.split("custom ")[-1].strip() == "[SystemSettings]\\nr.Other=1", "also when it was typed under its own section header")
+os.remove(aside + ".custom.txt")
+for x, d in was.items(): open(aside + x, "wb").write(d)
 o = run("--my-add", HOL, "--key", "r.Foliage.LODDistanceScale")
 check("r.Foliage.LODDistanceScale=3" in o, "Add to Surreal puts the user's line into Advanced")
 st, rows = state(HOL)

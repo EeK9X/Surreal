@@ -111,6 +111,7 @@ struct Selection {
     bool device_profile = true;  // also write CVars into DeviceProfiles.ini (beats the game's device profile)
     bool console = false;        // unlock the in-game console (Live mode)
     wstr launch_args;            // extra launch options (-dx11 / -dx12 ...)
+    bool unread = false;         // the saved ones are there but couldn't be read: save_selection leaves them alone
 };
 
 struct Availability { bool shown = true, usable = true; wstr why; };
@@ -126,6 +127,10 @@ bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
 int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
 wstr game_file(const Game& g, const wstr& ext);  // Data\Games\<id><ext>
 wstr safe_id(const wstr& id);                    // the id as a file name
+bool game_named(const wstr& name);               // a file or folder Surreal named after a game's id
+std::vector<wstr> game_files_in(const wstr& dir);   // the ones in dir\Games. Another program can keep its own files there.
+bool is_custom_header(const wstr& line);         // an Advanced line that is only a [Section], not one with the section in front
+wstr add_lines(const wstr& custom, const wstr& more);   // Advanced lines, each under the section it had
 extern const wchar_t* const PROFILE_NAMES[P_CUSTOM + 1];
 void settings_changed();                         // mirrors settings to the optional backup folder (app.cpp)
 
@@ -181,7 +186,6 @@ struct MyState { bool surreal = false, mine_off = false, matches = false; };
 MyState mysetup_state(const Game& g, const MySetup& m);         // mine_off: "Game defaults" switched the saved lines off
 bool mysetup_use(const Game& g, bool mine, wstr& err);          // mine: the saved copy back; else the saved lines switched off. Run after restore_game.
 wstr couldnt_read(const wstr& path);                           // the message for a file that can't be read
-bool is_header(const wstr& line, wstr* name = nullptr);        // a [Section] line
 bool mysetup_put_back_previous(const Game& g, wstr& err);       // swaps the saved copy with the previous one
 enum CmpKind { CMP_DIFF, CMP_MINE, CMP_REC, CMP_SAME };
 struct CmpRow { int kind = CMP_SAME; wstr file, section, key, mine, rec, def, title; str tweak; bool cvar = false; };
@@ -220,6 +224,7 @@ bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& e
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err);
 bool live_remove(const Game& g, wstr& err);
 wstr ue4ss_cache_dir();
+void delete_ue4ss_cache();
 wstr live_report_path(const Game& g);
 bool read_live_caps(const Game& g, Caps& c);
 
@@ -242,8 +247,9 @@ bool presentmon_ensure(const std::function<void(const wstr&, double)>& progress,
 bool measure_capture(const Game& g, const wstr& csv, const std::function<void()>& started, wstr& err);   // elevated; blocks until done
 bool analyze_frames(const wstr& csv, const wstr& exe_name, double skip_seconds, Run& r, wstr& err);
 std::vector<Run> load_runs(const Game& g);                                 // oldest first
-void save_run(const Game& g, const Run& r);
+bool save_run(const Game& g, const Run& r);
 void clear_runs(const Game& g);
+void delete_presentmon();
 wstr run_compare(const std::vector<Run>& runs, int* better = nullptr);     // latest run against the last one with other settings; better: 1, -1, 0 mixed
 
 // ---------------------------------------------------------------- external tools
@@ -304,5 +310,6 @@ DWORD update_started_by(int argc, wchar_t** argv);            // the old copy's 
 void update_signal_started(DWORD old_pid);                    // the new copy: "my window is up"
 void update_wait_for(DWORD old_pid);                          // the new copy: wait for the old one to close
 wstr update_finish();                                         // removes the old files (or undoes an interrupted swap); returns the installed version
+void update_delete_files();                                   // what updates keep in Data, for uninstall
 std::vector<wstr> update_leftovers();                         // .old files an update may leave, for uninstall
 std::vector<wstr> surreal_docs();                              // the README and license files next to Surreal.exe that are its own

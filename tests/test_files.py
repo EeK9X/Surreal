@@ -149,6 +149,29 @@ for l in t.splitlines():
     elif "=" in l: at[l] = sec
 check([at.get(k) for k in ("A=1", "B=2", "r.Typed=1", "r.Late=3")] == [SEC, SEC, "[SystemSettings]", "[SystemSettings]"], "each under the section it was typed under")
 
+# ---- the player's own choices when their files can't be read for a moment (here: over Surreal's size limit), and what saves over them
+cust, sel = GF + ".custom.txt", GF + ".ini"
+hol(b""); run("--entries", HOL, "--custom", "r.Typed=1", "--pick", "ca=0")
+before = rb(sel)
+with open(cust, "r+b") as f: f.truncate((1 << 30) + 1)
+run("--entries", HOL, "--pick", "vignette=0"); o = apply(HOL)
+check(o.startswith("error") and os.path.exists(cust) and os.path.getsize(cust) == (1 << 30) + 1 and rb(sel) == before and not rb(ENG), "a click while the Advanced lines can't be read saves nothing over them")
+with open(cust, "r+b") as f: f.truncate(3 + len("r.Typed=1"))
+check("r.Typed=1" in run("--entries", HOL), "and they are back once the file can be read")
+runs = GF + ".runs.txt"; put(runs, b"history")
+with open(runs, "r+b") as f: f.truncate((1 << 30) + 1)
+csv = os.path.join(APP, "f.csv"); put(csv, b"Application,ProcessID,MsBetweenPresents\r\n" + b"Game.exe,1,16.0\r\n" * 400)
+o = run("--analyze", "C:\\" + NAME + "\\f.csv", "--exe", "Game.exe", "--game", HOL)
+check(o.startswith("frames") and os.path.getsize(runs) == (1 << 30) + 1, "nor do stutter results over the earlier ones")
+os.remove(runs)
+fresh(); un = add(r"C:\Games\Valley"); own = rb(boot); apply(un, "--pick", "u_gfxjobs=1"); applied = rb(boot); rec = os.path.join(DATA, "Games", un.replace(":", "_") + ".orig.txt"); had = rb(rec)
+with open(rec, "r+b") as f: f.truncate((1 << 30) + 1)
+o = apply(un, "--pick", "u_gfxjobs=2"); run("--uninstall-silent", "delete"); time.sleep(6)
+kept = os.path.exists(rec)
+if kept:
+    with open(rec, "r+b") as f: f.truncate(len(had))
+check(o.startswith("error") and rb(boot) == applied and kept and rb(rec) == had, "without the record of the game's own lines, Apply changes nothing and uninstall keeps it")
+
 # ---- the proof test, and Ishimura Patch's loader
 hol(b""); run("--proof", "on", "--game", HOL); apply(HOL, "--custom", "r.ScreenPercentage=70")
 t = rb(ENG).decode().replace("\r", "")
@@ -162,5 +185,13 @@ hol(); docs = ["README.txt", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "README.o
 for f in docs: put(os.path.join(APP, f), b"about something else")
 run("--list"); uninstall("delete")
 check(all(rb(os.path.join(APP, f)) == b"about something else" for f in docs), "uninstall leaves another program's README and license files")
+theirs = ["other.ini", "Games/save.dat", "Games/notes.txt", "Backups/2026/a.txt", "Cache/thumbs.db", "Cache/PresentMon/other.exe", "Cache/UE4SS/mine/a.txt", "Logs/other.log",
+          "Measure/other.csv", "Reports/other.txt", "update/other.zip", "update/new/a.txt", "settings.pre-update/other.ini", "Other/deep/a.txt"]
+for mode in ("keep", "delete"):
+    hol(b""); apply(HOL, "--live", "1"); un = add(r"C:\Games\Valley"); apply(un, "--pick", "u_gfxjobs=1")
+    for f in theirs: put(os.path.join(DATA, f), b"another program's")
+    for f in ("update.ini", "update/swapped.txt", "update/version.txt", "settings.pre-update/Surreal.ini", "settings.pre-update/Games/steam_1.ini", "Cache/PresentMon/PresentMon-2.6.0-x64.exe", "Logs/surreal.log.old", "Measure/run-1-1.csv", "Reports/steam_1.hidden-settings.txt"): put(os.path.join(DATA, f), b"")
+    was = len(tree(DATA)); uninstall(mode)
+    check(was > len(theirs) + 20 and tree(DATA) == sorted(theirs) and all(rb(os.path.join(DATA, f)) == b"another program's" for f in theirs), "uninstall (%s) takes only Surreal's own files out of a Data folder it shares" % mode)
 shutil.rmtree(APP)
 done()

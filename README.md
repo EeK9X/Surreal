@@ -109,7 +109,7 @@ Surreal's repository is public, so checking needs no account or sign-in. GitHub'
 
 ## Uninstall
 
-Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to keep your settings (copied to the backup folder) or delete everything. Surreal takes its lines out of every game it changed (including Unity's `boot.config`, Frostbite's `user.cfg` and Ishimura Patch's settings, and switches the patch's loader back if Surreal renamed it), unlocks those files, removes the in-game check from games, deletes its own files and removes itself. A shader cache moved by Rebuild shader cache is deleted with Surreal's Data folder; the game has already built a new one. It never deletes the folder you unzipped into unless the folder ends up empty. If a game's files can't be put back (for example because they're locked), Surreal says which ones and keeps its Data folder, which has the original lines and backups.
+Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to keep your settings (copied to the backup folder) or delete everything. Surreal takes its lines out of every game it changed (including Unity's `boot.config`, Frostbite's `user.cfg` and Ishimura Patch's settings, and switches the patch's loader back if Surreal renamed it), unlocks those files, removes the in-game check from games, deletes its own files and removes itself. A shader cache moved by Rebuild shader cache is deleted with Surreal's Data folder; the game has already built a new one. It never deletes the folder you unzipped into, or its `Data` folder, while there are files of other programs or your own in them. If a game's files can't be put back (for example because they're locked), Surreal says which ones and keeps its Data folder, which has the original lines and backups.
 
 ## Writes outside its folder
 
@@ -122,7 +122,7 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | `winmm.dll` renamed to `dinput8.dll` (Ishimura Patch's loader) | Dead Space's game folder | Only when you press Switch to EA app version | Switch back, or uninstall |
 | The game's shader cache, moved | RE Engine game folder to `Data\Backups` | Only when you press Rebuild shader cache | Put the old one back |
 | UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall. Mods you added to that UE4SS stay in `ue4ss\Mods` |
-| PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
+| PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\Surreal-PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
 | Settings backup | `%APPDATA%\Surreal Settings`, or `Surreal Settings` inside a chosen folder (1.8.3 and older: the chosen folder itself) | Only if you opt in, or when you uninstall and keep your settings | Uninstall with "delete everything", which deletes only Surreal's files there |
 | Update download, settings copy before an update | `Data\update`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |
 

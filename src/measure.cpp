@@ -80,7 +80,7 @@ static const wchar_t* PM_URL = L"https://github.com/GameTechDev/PresentMon/relea
 static const char* PM_SHA = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af";
 const int MEASURE_SECONDS = 60, MEASURE_LEAD = 10;
 
-static wstr pm_dir() { return g_data_dir + L"Cache\\PresentMon\\"; }
+static wstr pm_dir() { return g_data_dir + L"Cache\\Surreal-PresentMon\\"; }   // nothing else is ever put there
 static wstr pm_path() { return pm_dir() + L"PresentMon-" + PM_VER + L"-x64.exe"; }
 // Only the official file is ever run (it runs as administrator): checked when downloaded and again before every run.
 static bool pm_genuine(const wstr& p) { str hex; return is_file(p) && sha256_file(p, hex) && lowera(hex) == PM_SHA; }
@@ -101,6 +101,12 @@ bool presentmon_ensure(const std::function<void(const wstr&, double)>& progress,
     if (!MoveFileExW(part.c_str(), pm_path().c_str(), MOVEFILE_REPLACE_EXISTING)) { delete_file(part); err = L"Couldn't save PresentMon in Surreal's Data folder."; return false; }
     log_line(L"PresentMon downloaded and verified");
     return true;
+}
+void delete_presentmon() {
+    delete_tree(no_slash(pm_dir()));
+    wstr old = g_data_dir + L"Cache\\PresentMon\\";   // up to 1.8.6
+    delete_file(old + file_part(pm_path()));
+    RemoveDirectoryW(no_slash(old).c_str());
 }
 bool measure_capture(const Game& g, const wstr& csv, const std::function<void()>& started, wstr& err) {
     wstr pm = presentmon_exe();
@@ -237,7 +243,8 @@ std::vector<Run> load_runs(const Game& g) {
     }
     return v;
 }
-void save_run(const Game& g, const Run& r) {
+bool save_run(const Game& g, const Run& r) {
+    if (str raw; is_file(runs_file(g)) && !read_file(runs_file(g), raw)) return false;
     auto v = load_runs(g);
     v.push_back(r);
     if (v.size() > 20) v.erase(v.begin(), v.end() - 20);
@@ -246,8 +253,9 @@ void save_run(const Game& g, const Run& r) {
         o += fmt(L"%llu\t", x.when) + replace_all(x.label, L"\t", L" ") +
              fmt(L"\t%.2f\t%d\t%.2f\t%.2f\t%.2f\t%d\t%d\t%.3f\t%.2f\r\n", x.seconds, x.frames, x.avg_fps, x.low1, x.low01, x.stutters, x.freezes, x.stutter_pct, x.worst_ms);
     mkdirs(parent_of(runs_file(g)));
-    write_file(runs_file(g), encode_text(o, ENC_UTF8BOM));
+    bool ok = write_file(runs_file(g), encode_text(o, ENC_UTF8BOM));
     settings_changed();
+    return ok;
 }
 void clear_runs(const Game& g) { delete_file(runs_file(g)); settings_changed(); }
 wstr run_compare(const std::vector<Run>& runs, int* better) {
