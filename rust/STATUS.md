@@ -20,7 +20,7 @@ Same machine, Wine without a graphics card, nine games in the list. Only good fo
 
 | | 1.8.6 | Rust preview |
 |---|---|---|
-| Start to window, 100% / 300% (median of 10) | 0.80 / 1.31 s | 0.17 / 0.17 s |
+| Start to a drawn window, 100% / 300% (median of 9 or 10) | 0.89 / 1.59 s | 0.53 / 0.52 s |
 | Own memory with the window open, 100% / 300% | 174 / 209 MB | 16 / 48 MB |
 | Processor use when idle | 0% | 0% |
 | Program / zip | 1.56 / 0.76 MB | 1.46 / 0.77 MB |
