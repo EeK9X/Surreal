@@ -1,6 +1,6 @@
 {
-  "version": "1.8.6-rust.1",
-  "notes": "First preview of Surreal rebuilt in Rust. Tested on a simulated Windows only, not on a real PC yet.",
-  "zip": "Surreal-Rust-1.8.6-rust.1-portable.zip",
-  "sha256": "85c466450fe78080b881dd5be68fbb89932909d353cf62853339d2429aacd5f3"
+  "version": "1.8.7-rust.1",
+  "notes": "A game's saved choices and stutter results are kept when another program is using their file for a moment.\nUninstall deletes only the preview's own files in the Data folder. Unzipped into the normal Surreal's folder, the preview no longer uses that Data folder.\nAdvanced lines written with their section in front are kept when you switch between setups, and Add to Surreal's settings puts a line in the right section.\nAn update shows its progress next to the name at the top, and says so when it failed.",
+  "zip": "Surreal-Rust-1.8.7-rust.1-portable.zip",
+  "sha256": "8ff70269a7df36020a0a9453dcb9cb3114af79bbf56f26f52cc379641448aa83"
 }
