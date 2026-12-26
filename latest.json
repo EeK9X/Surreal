@@ -1,6 +1,6 @@
 {
-  "version": "1.8.7-rust.1",
-  "notes": "A game's saved choices and stutter results are kept when another program is using their file for a moment.\nUninstall deletes only the preview's own files in the Data folder. Unzipped into the normal Surreal's folder, the preview no longer uses that Data folder.\nAdvanced lines written with their section in front are kept when you switch between setups, and Add to Surreal's settings puts a line in the right section.\nAn update shows its progress next to the name at the top, and says so when it failed.",
-  "zip": "Surreal-Rust-1.8.7-rust.1-portable.zip",
-  "sha256": "8ff70269a7df36020a0a9453dcb9cb3114af79bbf56f26f52cc379641448aa83"
+  "version": "1.8.7-rust.2",
+  "notes": "- The settings copy keeps its files when the drive with Surreal's own folder is gone\n- Copy from Surreal: choices this version can't read at that moment stay as they are, and quotes in start-up options come over right\n- After Start fresh, Surreal doesn't ask about the older settings again\n- Settings: What's new stands next to the heading Updates",
+  "zip": "Surreal-Rust-1.8.7-rust.2-portable.zip",
+  "sha256": "a1a4b10d2e00cf11fc8be2d652bb6956ed9a8d24292ca74ca0f7b6810d930231"
 }
