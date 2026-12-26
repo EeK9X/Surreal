@@ -1,4 +1,5 @@
-Uninstall and updates delete only Surreal's own files in the Data folder, so files another program keeps there stay.
-A game's saved choices are kept when another program is using their file for a moment. The same goes for stutter results and the record Surreal uses to put a game's files back.
-Add to Surreal's settings puts a line in the right section when your Advanced lines end in a different one.
-PresentMon has its own folder now, so the first stutter check downloads it again (about 1 MB).
+Switching to My setup or Game's own stops, with a message, when Surreal can't save your current choices first. They used to be lost.
+Surreal tells you when a choice can't be saved, and tries again with the lines you typed.
+Switching offers to save changes you made to the settings files while Surreal was open.
+Start-up options typed after picking Game's own are kept when you switch.
+The Restore question says when your Advanced lines are cleared too.

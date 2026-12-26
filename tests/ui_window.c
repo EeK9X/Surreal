@@ -210,6 +210,11 @@ int wmain(int argc, wchar_t** argv) {
         CloseHandle(held);
         type(adv, L" "); Sleep(1500);
         check(saved_lines(dir, "r.One=1") && saved_lines(dir, "r.Two=2") && saved_lines(dir, "r.Three=3"), "lines saved before and typed while their file was in use are both kept");
+        held = CreateFileW(lines_file(dir), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        type(adv, L"\rr.Four=4"); Sleep(1500);
+        CloseHandle(held);
+        stop(h, pi); h = NULL;
+        check(saved_lines(dir, "r.Four=4"), "lines that couldn't be saved at first are saved when the window closes");
     } else check(0, "the window opens while another program has the saved lines open");
     if (h) stop(h, pi);
     printf("%d failed\n", fails);

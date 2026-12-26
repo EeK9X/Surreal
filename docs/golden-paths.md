@@ -18,7 +18,8 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | Restore gives every file back byte for byte, whatever its encoding and line ends | `run_tests.py`, `test_files.py` |
 | Apply that can't read, back up or write a file leaves all files as they were | `test_files.py` |
 | Your own lines and read-only files stay yours | `test_files.py`, `test_mysetup.py` |
-| Switching between Game's own, Surreal's settings and My setup loses nothing | `test_mysetup.py` |
+| Switching between Game's own, Surreal's settings and My setup loses nothing, also when your choices can't be saved first | `test_mysetup.py` |
+| Lines typed under Advanced are saved, and tried again when their file is in use | `test_ui.py` |
 | A backup goes back completely | `test_safety.py` |
 | Each engine's own files (boot.config, user.cfg, Ishimura Patch) go back the same way | `run_tests.py`, `test_files.py` |
 
