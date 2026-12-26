@@ -232,6 +232,8 @@ pub struct Selection {
     pub console: bool,
     /// Extra launch options (-dx11 / -dx12 ...).
     pub launch_args: String,
+    /// The saved ones are there but couldn't be read: nothing is saved or applied over them.
+    pub unread: bool,
 }
 impl Default for Selection {
     fn default() -> Selection {
@@ -244,6 +246,7 @@ impl Default for Selection {
             device_profile: true,
             console: false,
             launch_args: String::new(),
+            unread: false,
         }
     }
 }

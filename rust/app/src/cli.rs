@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::io::Write;
 
+use crate::app::INFO;
 use crate::apply::*;
 use crate::base::*;
 use crate::catalog::*;
@@ -30,10 +31,15 @@ pub fn run(args: &[String]) -> Option<i32> {
     if !args.iter().any(has) || cli.flag("--uninstall") {
         return None;
     }
-    if !cli.text("--data").is_empty() {
+    let own_folder = cli.text("--data").is_empty();
+    if !own_folder {
         set_data_dir(&full_path(cli.text("--data")));
     }
     cli.out = RefCell::new(Some(cli.text("--out")).filter(|p| !p.is_empty()).and_then(|p| File::create(p).ok()));
+    if own_folder && let Err(e) = take_data() {
+        cli.say(format!("error {e}"));
+        return Some(1);
+    }
     if !mkdirs(data_dir()) {
         cli.say(format!("error can't write to {}", data_dir()));
         return Some(1);
@@ -43,6 +49,23 @@ pub fn run(args: &[String]) -> Option<i32> {
         cli.say(format!("error {e}"));
         1
     }))
+}
+
+/// The window's own check for the Data folder next to the exe (`appkit::portable`): one without this version's note
+/// belongs to the normal Surreal or another program. The note goes into a new one, and the first window still asks its
+/// questions.
+fn take_data() -> Result<(), String> {
+    const NOTE: &str = "about this folder.txt";
+    let (dir, own) = (data_dir(), format!("Settings and data of {}. Uninstall in the app removes them.", INFO.id));
+    let note = dir.to_string() + NOTE;
+    if read_text(&note).contains(&own) {
+        return Ok(());
+    }
+    if !(list_files(dir, "*").is_empty() && list_dirs(dir, "*").is_empty()) {
+        return Err(format!("{dir} belongs to another program. Move Surreal-Rust.exe to a folder of its own"));
+    }
+    let text = format!("{own}\r\nThe questions of the first start are still to come.\r\n");
+    if write_file(&note, text.as_bytes()) { Ok(()) } else { Err(format!("can't write to {dir}")) }
 }
 
 impl Cli<'_> {
@@ -120,7 +143,7 @@ impl Cli<'_> {
             "--my-add" => {
                 let (mut c, key) = (select(command)?, self.text("--key"));
                 let rows: Vec<_> = c.compare.iter().filter(|r| key == "*" || ieq(&r.key, key)).cloned().collect();
-                state::mysetup_add(&mut c, &rows);
+                state::mysetup_add(&mut c, &rows)?;
                 self.done(format!("custom {}", one_line(&c.target.custom)))
             }
             "--restore-backup" => {
@@ -206,7 +229,7 @@ impl Cli<'_> {
     }
 
     /// Choices from the command line, saved like choices made in the window.
-    fn choose(&self, c: &mut Current) {
+    fn choose(&self, c: &mut Current) -> Result<(), String> {
         let s = &mut c.selection;
         if let Some(p) = self.get("--profile") {
             s.profile = Profile::from_number(atoi(p));
@@ -222,10 +245,10 @@ impl Cli<'_> {
         if let Some(lines) = self.get("--custom") {
             s.custom = lines.replace("\\n", "\n");
         }
-        state::save(c);
+        state::save(c)
     }
     fn entries(&self, mut c: Current) -> Outcome {
-        self.choose(&mut c);
+        self.choose(&mut c)?;
         for e in &c.entries {
             let startup = if e.startup { "|startup" } else { "" };
             self.say(format!("{}|{}|{}={}|{}{startup}", e.file, e.section, e.key, e.value, e.tweak));
@@ -237,7 +260,7 @@ impl Cli<'_> {
         self.done(format!("count {} pending {} profile {profile}", c.entries.len(), state::pending_count(&c)))
     }
     fn apply(&self, mut c: Current) -> Outcome {
-        self.choose(&mut c);
+        self.choose(&mut c)?;
         let mut added = false;
         if state::needs_live(&c) {
             match state::settle_game(&c.game).and_then(|()| live_install(&c.game, &c.selection, &c.entries, &|_, _| {}))

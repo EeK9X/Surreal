@@ -685,11 +685,13 @@ pub fn build_entries(g: &Game, s: &Selection, c: &Caps) -> (Vec<Entry>, String) 
 pub fn load_selection(g: &Game) -> Selection {
     let i = Ini::load(&game_file(g, ".ini"));
     let yes = |key, default| i.yes("Selection", key, default);
+    let custom = read_or_missing(&game_file(g, ".custom.txt"));
     Selection {
+        unread: i.is_unreadable() || custom.is_err(),
         profile: i.get("Selection", "Profile").parse().map_or(Profile::default(), Profile::from_number),
         // A number that makes no sense is the game's own value.
         pick: i.pairs("Picks").into_iter().map(|(k, v)| (k, usize::try_from(atoi(&v)).unwrap_or(0))).collect(),
-        custom: own_text(&game_file(g, ".custom.txt")),
+        custom: custom.ok().flatten().map_or(String::new(), |b| decode_text(&b).0),
         live: yes("Live", false),
         lock_file: yes("LockFile", true),
         device_profile: yes("DeviceProfile", true),
@@ -697,11 +699,11 @@ pub fn load_selection(g: &Game) -> Selection {
         launch_args: i.get("Selection", "LaunchArgs").into(),
     }
 }
-fn own_text(p: &str) -> String {
-    read_or_missing(p).ok().flatten().map_or(String::new(), |b| decode_text(&b).0)
-}
 /// One write; keeps what other parts store in the same file.
 pub fn save_selection(g: &Game, s: &Selection) {
+    if s.unread {
+        return;
+    }
     let mut i = Ini::load(&game_file(g, ".ini"));
     i.set("Selection", "Profile", Some(&(s.profile as i32).to_string()));
     i.set_yes("Selection", "Live", s.live);

@@ -141,6 +141,10 @@ fn needed(rel: &str) -> bool {
         ["mods.txt", "mods.json"].contains(&m) || m.starts_with("shared\\") || m.starts_with("consoleenablermod\\")
     })
 }
+/// What [`ensure_ue4ss`] keeps in `Data`.
+pub fn ue4ss_files() -> Vec<String> {
+    vec![format!("Cache\\UE4SS\\{UE4SS_VER}"), format!("Cache\\UE4SS\\{UE4SS_VER}.ok")]
+}
 /// The checked, unpacked UE4SS in Data\Cache; downloads it the first time.
 fn ensure_ue4ss(progress: Progress) -> Result<String, String> {
     let cache = data_dir().to_string() + "Cache\\UE4SS\\";

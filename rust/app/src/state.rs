@@ -98,6 +98,8 @@ pub struct Current {
     pub target: Selection,
     /// `target` is the copy kept aside while Game's own or My setup is in use.
     pub target_aside: bool,
+    /// The Advanced lines of `target`.
+    pub target_typed: Vec<Typed>,
     /// The user's own lines in the files now (before saving), and "Engine.ini, Scalability.ini".
     pub my_now: usize,
     pub my_now_files: String,
@@ -123,12 +125,42 @@ fn game_ini(g: &Game) -> Ini {
 
 // ---- select and refresh ----
 
+const UNREAD: &str =
+    "Surreal couldn't read this game's saved choices, so it changed nothing. Another program may be using the file.";
+
 pub fn load(game: Game) -> Current {
-    let mut c = Current { selection: load_selection(&game), running: game_running(&game), game, ..Current::default() };
+    let mut c = Current { running: game_running(&game), game, ..Current::default() };
     learn_caps(&mut c);
-    c.applied = load_applied(&c.game);
+    read_choices(&mut c);
     refresh(&mut c);
     c
+}
+fn read_choices(c: &mut Current) {
+    c.selection = load_selection(&c.game);
+    c.selection.unread |= read_or_missing(&game_file(&c.game, ".applied-custom.txt")).is_err();
+    c.applied = load_applied(&c.game);
+}
+/// An error when the saved choices couldn't be read when the game was selected: nothing may be saved or applied over
+/// them. Tries again, and keeps the lines typed since.
+pub fn choices_ready(c: &mut Current) -> Result<(), String> {
+    if !c.selection.unread {
+        return Ok(());
+    }
+    let was = c.selection.clone();
+    read_choices(c);
+    if c.selection.unread {
+        c.selection = was;
+        return Err(UNREAD.into());
+    }
+    c.selection.custom = add_typed(&c.selection.custom, &was.custom);
+    if !was.launch_args.is_empty() {
+        c.selection.launch_args = was.launch_args;
+    }
+    learn_caps(c);
+    save_selection(&c.game, &c.selection);
+    refresh(c);
+    Err("Surreal couldn't read this game's saved choices at first. They're here now, so make your last change again."
+        .into())
 }
 /// After the game closed: what it can do, from the in-game check or its log.
 pub fn learn_caps(c: &mut Current) {
@@ -173,6 +205,10 @@ pub fn refresh(c: &mut Current) {
     }
 }
 fn refresh_my_setup(c: &mut Current, ini: &Ini) {
+    read_my_setup(c, ini);
+    c.target_typed = if c.my.have { typed_lines(&c.game, &c.target.custom) } else { Vec::new() };
+}
+fn read_my_setup(c: &mut Current, ini: &Ini) {
     (c.my, c.my_state, c.compare) = Default::default();
     (c.my_now, c.target_aside) = (0, false);
     c.my_now_files.clear();
@@ -407,18 +443,22 @@ fn pending_options(c: &Current) -> usize {
     .filter(|&x| x)
     .count()
 }
-/// Saves the choices after the window changed `selection`.
-pub fn save(c: &mut Current) {
-    save_selection(&c.game, &c.selection);
+/// Saves the choices after the window changed `selection`. An error: the change wasn't kept.
+pub fn save(c: &mut Current) -> Result<(), String> {
+    let r = choices_ready(c);
+    if r.is_ok() {
+        save_selection(&c.game, &c.selection);
+    }
     refresh(c);
+    r
 }
-pub fn set_pick(c: &mut Current, t: &Tweak, choice: usize) {
+pub fn set_pick(c: &mut Current, t: &Tweak, choice: usize) -> Result<(), String> {
     // All of them, so the others stay as they are when the profile becomes Custom.
     let pick = TWEAKS.iter().map(|x| (x.id.to_string(), effective_choice(x, &c.selection, &c.game, &c.caps))).collect();
     c.selection.pick = pick;
     c.selection.pick.insert(t.id.into(), choice);
     c.selection.profile = detect_profile(&c.selection, &c.game, &c.caps);
-    save(c);
+    save(c)
 }
 /// Ask this before [`set_profile`]; the second button goes on.
 pub fn profile_question(c: &Current, p: Profile) -> Option<Question> {
@@ -428,16 +468,16 @@ pub fn profile_question(c: &Current, p: Profile) -> Option<Question> {
         question("Clear your Advanced lines too?", text.into(), &["Cancel", "Use Game's own"], Some(1))
     })
 }
-pub fn set_profile(c: &mut Current, p: Profile) {
+pub fn set_profile(c: &mut Current, p: Profile) -> Result<(), String> {
     c.selection.profile = p;
     c.selection.pick.clear();
     if p == Profile::Game {
         c.selection.custom.clear();
     }
-    save(c);
+    save(c)
 }
 /// Back to what was last applied. The text for the user.
-pub fn discard(c: &mut Current) -> &'static str {
+pub fn discard(c: &mut Current) -> Result<&'static str, String> {
     let (s, a) = (&mut c.selection, &c.applied);
     s.pick = TWEAKS.iter().map(|t| (t.id.to_string(), a.picks.get(t.id).copied().unwrap_or(0))).collect();
     s.live = a.live;
@@ -449,17 +489,17 @@ pub fn discard(c: &mut Current) -> &'static str {
     if s.profile != Profile::Custom {
         s.pick.clear();
     }
-    save(c);
-    "Back to what's in the game now."
+    save(c).map(|()| "Back to what's in the game now.")
 }
 /// None: the game has anti-cheat.
-pub fn toggle_live(c: &mut Current, on: bool) -> Option<&'static str> {
+pub fn toggle_live(c: &mut Current, on: bool) -> Option<Result<&'static str, String>> {
     if !c.game.anticheat.is_empty() {
         return None;
     }
     c.selection.live = on;
-    save(c);
-    Some(if on { "The in-game check turns on when you apply." } else { "The in-game check is removed when you apply." })
+    let text =
+        if on { "The in-game check turns on when you apply." } else { "The in-game check is removed when you apply." };
+    Some(save(c).map(|()| text))
 }
 
 // ---- apply ----
@@ -489,7 +529,7 @@ pub fn live_answer(c: &mut Current, turn_on: bool) {
     ini_write(&game_file(&c.game, ".ini"), "Selection", "LiveAsked", Some("1"));
     if turn_on {
         c.selection.live = true;
-        save(c);
+        _ = save(c); // Apply made sure the choices are read
     }
 }
 /// The game hasn't made its settings folder yet.
@@ -515,7 +555,7 @@ pub fn needs_live(c: &Current) -> bool {
 /// The in-game check couldn't be installed: it stays off and the other settings are applied as usual.
 pub fn live_failed(c: &mut Current) {
     c.selection.live = false;
-    save(c);
+    _ = save(c); // Apply made sure the choices are read
 }
 
 #[derive(Clone, Debug, Default)]
@@ -529,7 +569,8 @@ pub struct Done {
 /// Writes the choices into the game. After an error too, `c` shows what is in the game now.
 /// `live_added`: the in-game check went in just before, for this Apply. When that fails, it comes out again.
 pub fn apply(c: &mut Current, live_added: bool) -> Result<Done, String> {
-    let mut r = settle_game(&c.game).and_then(|()| apply_game(&c.game, &c.selection, &c.caps));
+    let mut r = if c.selection.unread { Err(UNREAD.into()) } else { settle_game(&c.game) }
+        .and_then(|()| apply_game(&c.game, &c.selection, &c.caps));
     if live_added
         && let Err(e) = &mut r
         && let Err(more) = live_remove(&c.game)
@@ -723,6 +764,9 @@ pub fn restore(c: &mut Current) -> Result<String, String> {
             Err(e)
         }
         Ok(r) => {
+            if c.selection.unread {
+                c.selection = load_selection(&c.game); // the start-up options and switches stay
+            }
             let s = &mut c.selection;
             (s.live, s.profile) = (false, Profile::Game);
             s.custom.clear();
@@ -782,9 +826,14 @@ fn keep_typed(g: &Game, now: &Selection) {
     }
     save_selection(&aside(g), &s);
 }
+/// Only a [Section], not a line with its section in front.
+fn is_custom_header(l: &str) -> bool {
+    let l = trim(l);
+    l.len() > 2 && l.starts_with('[') && l.find(']') == Some(l.len() - 1)
+}
 /// Each line goes under the section it was typed under: a [Section] line counts for all the lines after it.
 fn add_typed(to: &str, typed: &str) -> String {
-    let is_header = |l: &str| trim(l).starts_with('[');
+    let is_header = is_custom_header;
     let mut all = split_lines(to);
     let mut sec = String::new();
     for l in split_lines(typed) {
@@ -924,12 +973,16 @@ pub fn mysetup_switch(c: &mut Current, to: Setup) -> Result<String, String> {
         return Err("Close the game first.".into());
     }
     not_shared(&c.game)?;
+    choices_ready(c)?;
     if c.selection.profile == Profile::Game {
         keep_typed(&c.game, &c.selection);
     } else {
         save_selection(&aside(&c.game), &c.selection);
     }
     let back = surreal_settings(&c.game, &c.selection);
+    if back.unread {
+        return Err(UNREAD.into());
+    }
     // Surreal's lines and the in-game check come out, lines that were switched off come back on.
     let note = match restore_game(&c.game, true) {
         Ok(r) => r.note,
@@ -962,22 +1015,41 @@ pub fn mysetup_switch(c: &mut Current, to: Setup) -> Result<String, String> {
     })
 }
 
-fn custom_has(custom: &str, line: &str) -> bool {
-    custom.lines().any(|l| ieq(trim(l), line))
+/// An Advanced line with what it sets: nothing for a header, a comment or a line Surreal can't use.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Typed {
+    line: String,
+    sets: Vec<Entry>,
 }
-fn custom_with(custom: &str, line: &str) -> String {
-    match custom.trim_end_matches([' ', '\r', '\n']) {
-        "" => line.into(),
-        c => format!("{c}\n{line}"),
-    }
+fn typed_lines(g: &Game, custom: &str) -> Vec<Typed> {
+    let mut sec = String::new();
+    let read = |l: String| {
+        let mut sets = Vec::new();
+        if is_custom_header(&l) {
+            sec.clone_from(&l);
+        } else if !trim(&l).is_empty() {
+            parse_lines(&format!("{sec}\n{l}"), g, "custom", &mut sets);
+        }
+        Typed { line: l, sets }
+    };
+    split_lines(custom).into_iter().map(read).collect()
 }
-fn custom_without(custom: &str, line: &str) -> String {
-    let left: Vec<&str> = custom.lines().filter(|l| !ieq(trim(l), line)).collect();
-    if left.iter().all(|l| trim(l).is_empty()) { String::new() } else { left.join("\n") }
+/// The line does what this row does, however it is written: under a [Section] line or with the section in front.
+fn sets_row(t: &Typed, r: &CmpRow) -> bool {
+    let Some(e) = t.sets.first() else { return ieq(trim(&t.line), &mysetup_custom_line(r)) };
+    let (file, sec) = if r.cvar { ("Engine", "SystemSettings") } else { (&*r.file, &*r.section) };
+    ieq(&e.file, file) && ieq(&e.section, sec) && ieq(&e.key, &r.key) && ieq(&e.value, trim(&r.mine))
 }
 /// The row's own value is one of Surreal's Advanced lines already.
 pub fn mysetup_added(c: &Current, r: &CmpRow) -> bool {
-    custom_has(&c.target.custom, &mysetup_custom_line(r))
+    c.target_typed.iter().any(|t| sets_row(t, r))
+}
+fn target_ready(c: &mut Current) -> Result<(), String> {
+    choices_ready(c)?;
+    if c.target.unread {
+        refresh(c); // tries the kept-aside copy again
+    }
+    if c.target.unread { Err(UNREAD.into()) } else { Ok(()) }
 }
 /// The kept-aside choices, or the current ones (then Apply writes them).
 fn save_target(c: &mut Current) {
@@ -991,20 +1063,21 @@ fn save_target(c: &mut Current) {
     refresh(c);
 }
 /// "Add to Surreal": the rows' own values become Advanced lines. None: nothing to add.
-pub fn mysetup_add(c: &mut Current, rows: &[CmpRow]) -> Option<String> {
+pub fn mysetup_add(c: &mut Current, rows: &[CmpRow]) -> Result<Option<String>, String> {
+    target_ready(c)?;
     let mut n = 0;
     for r in rows {
         if matches!(r.kind, CmpKind::Diff | CmpKind::Mine) && !mysetup_added(c, r) {
-            c.target.custom = custom_with(&c.target.custom, &mysetup_custom_line(r));
+            c.target.custom = add_typed(&c.target.custom, &mysetup_custom_line(r));
             n += 1;
         }
     }
     if n == 0 {
-        return None;
+        return Ok(None);
     }
     let aside = c.target_aside;
     save_target(c);
-    Some(added_text(n, aside))
+    Ok(Some(added_text(n, aside)))
 }
 fn added_text(n: usize, aside: bool) -> String {
     let what = match n {
@@ -1017,10 +1090,12 @@ fn added_text(n: usize, aside: bool) -> String {
         " Apply to write them into the game."
     }
 }
-pub fn mysetup_remove(c: &mut Current, r: &CmpRow) -> &'static str {
-    c.target.custom = custom_without(&c.target.custom, &mysetup_custom_line(r));
+pub fn mysetup_remove(c: &mut Current, r: &CmpRow) -> Result<&'static str, String> {
+    target_ready(c)?;
+    let left: Vec<&str> = c.target_typed.iter().filter(|t| !sets_row(t, r)).map(|t| &*t.line).collect();
+    c.target.custom = if left.iter().all(|l| trim(l).is_empty()) { String::new() } else { left.join("\n") };
     save_target(c);
-    "Taken out of Surreal's settings."
+    Ok("Taken out of Surreal's settings.")
 }
 
 // ---- other engines ----
@@ -1065,7 +1140,7 @@ pub fn run_label(c: &Current) -> String {
 pub fn measure(g: &Game, label: &str, started: &dyn Fn(), wanted: &dyn Fn() -> bool) -> Result<Run, String> {
     let dir = data_dir().to_string() + "Measure\\";
     // Leftovers; one that a stopped PresentMon still writes just stays. That is why every run has a file of its own.
-    for f in list_files(&dir, "*.csv") {
+    for f in list_files(&dir, "run-*.csv") {
         delete_file(&(dir.clone() + &f));
     }
     let csv = format!("{dir}run-{}.csv", now_ft());
@@ -1077,8 +1152,11 @@ pub fn measure(g: &Game, label: &str, started: &dyn Fn(), wanted: &dyn Fn() -> b
     });
     delete_file(&csv);
     let run = Run { when: now_ft(), label: label.into(), ..r? };
-    if wanted() {
-        save_run(g, &run);
+    if wanted() && !save_run(g, &run) {
+        return Err(
+            "Measured, but Surreal couldn't save the result. Another program may be using its file of earlier results."
+                .into(),
+        );
     }
     Ok(run)
 }
@@ -1316,12 +1394,66 @@ mod tests {
 
     #[test]
     fn advanced_lines_are_added_once_and_taken_out() {
-        let c = custom_with("", "r.A=1");
-        let c = custom_with(&(c + "\r\n\r\n "), "[Scalability:X@3] b=2");
-        assert_eq!(c, "r.A=1\n[Scalability:X@3] b=2");
-        assert!(custom_has(&c, "R.a=1") && !custom_has(&c, "r.A=11"));
-        assert_eq!(custom_without("r.A=1\r\n; note\r\n R.A=1 \r\n", "r.A=1"), "; note");
-        assert_eq!(custom_without("\n r.A=1\n", "r.A=1"), "");
+        let _t = test_data();
+        let g = Game { engine: Engine::Unreal, ..game() };
+        let row = |cvar, file: &str, section: &str, key: &str, mine: &str| CmpRow {
+            kind: CmpKind::Mine,
+            cvar,
+            file: file.into(),
+            section: section.into(),
+            key: key.into(),
+            mine: mine.into(),
+            ..CmpRow::default()
+        };
+        let (a, x) = (row(true, "Engine", "SystemSettings", "r.A", "1"), row(false, "Input", "S", "b", "2"));
+        let mut c = Current { game: g, ..Current::default() };
+        c.selection.custom = "r.B=3\r\n[Input:S]\r\nc=4\r\n".into();
+        let set = |c: &mut Current, custom: &str| {
+            c.target.custom = custom.into();
+            c.target_typed = typed_lines(&c.game, custom);
+        };
+        // A setting doesn't end up in the section that happens to be last.
+        let text = add_typed(&c.selection.custom, &mysetup_custom_line(&a));
+        assert_eq!(text, "r.B=3\nr.A=1\n[Input:S]\nc=4");
+        set(&mut c, &text);
+        assert!(mysetup_added(&c, &a) && !mysetup_added(&c, &x));
+        // Under the wrong section it isn't there yet.
+        set(&mut c, "[Input:S]\nr.A=1\nb=2");
+        assert!(!mysetup_added(&c, &a) && mysetup_added(&c, &x));
+        set(&mut c, "[Input:S] b=2");
+        assert!(mysetup_added(&c, &x));
+        c.selection.custom = "[Input:S]\nc=4\nb=2".into();
+        refresh(&mut c);
+        c.target_typed = typed_lines(&c.game, &c.target.custom);
+        mysetup_remove(&mut c, &x).unwrap();
+        assert_eq!(load_selection(&c.game).custom, "[Input:S]\nc=4");
+    }
+
+    #[test]
+    fn choices_that_cant_be_read_are_never_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _t = test_data();
+        let g = game();
+        let mine = Selection { profile: Profile::Max, custom: "a.b=1".into(), ..Selection::default() };
+        save_selection(&g, &mine);
+        for ext in [".ini", ".custom.txt"] {
+            let p = game_file(&g, ext);
+            let before = read_file(&p);
+            let held = std::fs::File::options().read(true).share_mode(0).open(&p).unwrap();
+            let mut c = load(g.clone());
+            assert!(c.selection.unread);
+            assert_eq!(set_profile(&mut c, Profile::Recommended), Err(UNREAD.to_string()));
+            c.selection.custom = "typed=2".into();
+            assert!(save(&mut c).is_err() && apply(&mut c, false).is_err());
+            drop(held);
+            assert_eq!(read_file(&p), before);
+            // They come back, with what was typed; the next change is saved.
+            assert!(save(&mut c).is_err());
+            assert_eq!((c.selection.profile, c.selection.custom.as_str()), (Profile::Max, "a.b=1\ntyped=2"));
+            assert_eq!(set_profile(&mut c, Profile::Max), Ok(()));
+            assert_eq!(load_selection(&g).custom, "a.b=1\ntyped=2");
+            save_selection(&g, &mine);
+        }
     }
 
     #[test]
@@ -1356,6 +1488,8 @@ mod tests {
             ("", "r.A=1\r\n[S]\r\nb=2\r\n", "r.A=1\n[S]\nb=2"),
             ("r.A=1\n[S]\na=1\n", "r.A=1\nr.B=2\n[s]\nb=2\n a=1", "r.A=1\nr.B=2\n[S]\na=1\nb=2"),
             ("[S]\na=1\n\n[T]\nc=3", "r.B=2\n[S]\nb=2\n[U]\nd=4", "r.B=2\n[S]\na=1\nb=2\n\n[T]\nc=3\n[U]\nd=4"),
+            // The section in front of a line is no header.
+            ("r.A=1\n[S]\na=1", "[Engine:T] r.X=1\nr.Y=2", "r.A=1\n[Engine:T] r.X=1\nr.Y=2\n[S]\na=1"),
             ("[S]\n[T]\nc=3", "[S]\nb=2", "[S]\nb=2\n[T]\nc=3"),
         ] {
             assert_eq!(add_typed(to, typed), want, "{to:?} {typed:?}");

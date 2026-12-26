@@ -401,6 +401,10 @@ pub fn app_ini() -> String {
 pub fn safe_id(id: &str) -> String {
     id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
+/// A file or folder Surreal named after a game's id. Another program can keep its own next to them.
+pub fn game_named(name: &str) -> bool {
+    ["steam_", "epic_", "gog_", "xbox_", "ea_", "manual_"].iter().any(|p| starts_with_i(name, p))
+}
 /// Data\Games\<id><ext>, such as ".ini".
 pub fn game_file(g: &crate::types::Game, ext: &str) -> String {
     format!("{}Games\\{}{ext}", data_dir(), safe_id(&g.id))
@@ -463,6 +467,10 @@ impl Ini {
         let unreadable = raw.is_err();
         let (text, enc) = raw.ok().flatten().map(|b| decode_text(&b)).unwrap_or_default();
         Ini { path: path.into(), enc, unreadable, ..Ini::parse(&text) }
+    }
+    /// It is there, but another program holds it or the disk fails.
+    pub fn is_unreadable(&self) -> bool {
+        self.unreadable
     }
     pub fn parse(text: &str) -> Ini {
         let mut lines = split_lines(text);

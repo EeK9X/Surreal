@@ -63,9 +63,6 @@ pub static INFO: AppInfo = AppInfo {
     update_branch: "rust-builds",
 };
 
-/// Folders in `Data` that only this app fills. Gone at uninstall, once every game is back to its own settings.
-const OWN_FOLDERS: [&str; 5] = ["Backups", "Cache", "Logs", "Measure", "Reports"];
-
 pub fn hooks() -> Hooks {
     Hooks { valid, look, revert }
 }
@@ -83,19 +80,39 @@ fn theme_of(word: &str) -> Mode {
 }
 fn revert(home: &Home) -> Result<(), String> {
     state::undo_all()?;
-    let left: Vec<String> = OWN_FOLDERS
-        .iter()
-        .map(|d| home.data.join(d).to_string_lossy().into_owned())
-        .filter(|d| !delete_tree(d) && is_dir(d))
-        .collect();
+    let left = delete_own_data(&with_slash(&home.data.to_string_lossy()));
     if left.is_empty() {
         return Ok(());
     }
     let left: Vec<&str> = left.iter().map(String::as_str).collect();
     Err(format!(
-        "Every game is back to its own settings, but these folders are in use. Close what uses them and uninstall again:\n{}",
+        "Every game is back to its own settings, but these files are in use. Close what uses them and uninstall again:\n{}",
         state::bullets(&left)
     ))
+}
+
+/// Deletes what this app keeps in `Data` besides `data_files`, by name, and each folder once it is empty: another program
+/// in the same folder can use `Data` too. Returns what couldn't be deleted.
+fn delete_own_data(data: &str) -> Vec<String> {
+    let at = |rel: &str| format!("{data}{rel}\\");
+    let mut own = crate::live::ue4ss_files();
+    own.extend(
+        ["Cache\\engines.ini", "Cache\\Surreal-PresentMon", "Logs\\surreal.log", "Logs\\surreal.log.old"]
+            .map(String::from),
+    );
+    // Up to 1.8.6-rust.1.
+    own.push(format!("Cache\\PresentMon\\{}", crate::measure::PM_NAME));
+    let mut add = |dir: &str, names: Vec<String>, ours: fn(&str) -> bool| {
+        own.extend(names.into_iter().filter(|n| ours(n)).map(|n| format!("{dir}\\{n}")));
+    };
+    add("Backups", list_dirs(&at("Backups"), "*"), game_named);
+    add("Reports", list_files(&at("Reports"), "*"), game_named);
+    add("Measure", list_files(&at("Measure"), "run-*.csv"), |_| true);
+    let left = own.iter().map(|f| data.to_string() + f).filter(|p| !delete_tree(p) && exists(p)).collect();
+    for d in ["Backups", "Reports", "Measure", "Cache\\UE4SS", "Cache\\PresentMon", "Cache", "Logs"] {
+        _ = std::fs::remove_dir(data.to_string() + d); // only when it is empty
+    }
+    left
 }
 
 pub type Act = Box<dyn FnOnce(&mut Main)>;
@@ -392,7 +409,7 @@ impl App for Surreal {
 
 fn game_files() -> BTreeSet<String> {
     let dir = data_dir().to_string() + "Games\\";
-    ["*.ini", "*.txt"].iter().flat_map(|p| list_files(&dir, p)).collect()
+    ["*.ini", "*.txt"].iter().flat_map(|p| list_files(&dir, p)).filter(|f| game_named(f)).collect()
 }
 
 impl Main {
@@ -515,7 +532,14 @@ impl Main {
             && !self.gone
             && let Some(c) = &mut self.cur
         {
-            state::save(c);
+            let r = state::save(c);
+            self.kept(r);
+        }
+    }
+    /// A warning when a change couldn't be saved.
+    fn kept(&mut self, r: Result<(), String>) {
+        if let Err(e) = r {
+            self.warn(e);
         }
     }
 
@@ -613,30 +637,33 @@ impl Main {
         if q.is_none_or(|q| self.ask(&q) == Some(1))
             && let Some(c) = &mut self.cur
         {
-            state::set_profile(c, p);
+            let r = state::set_profile(c, p);
+            self.kept(r);
         }
     }
     pub fn pick(&mut self, t: &'static Tweak, choice: usize) {
         if let Some(c) = &mut self.cur {
-            state::set_pick(c, t, choice);
+            let r = state::set_pick(c, t, choice);
+            self.kept(r);
         }
     }
     pub fn discard(&mut self) {
         self.save_typed();
         if let Some(c) = &mut self.cur {
-            let t = state::discard(c);
-            self.good(t);
+            let r = state::discard(c);
+            self.tell(r.map(String::from));
         }
     }
     pub fn set_live(&mut self, on: bool) {
         if let Some(t) = self.cur.as_mut().and_then(|c| state::toggle_live(c, on)) {
-            self.good(t);
+            self.tell(t.map(String::from));
         }
     }
     pub fn edit(&mut self, f: impl FnOnce(&mut Selection)) {
         if let Some(c) = &mut self.cur {
             f(&mut c.selection);
-            state::save(c);
+            let r = state::save(c);
+            self.kept(r);
         }
     }
     /// For text boxes: saved after a short pause, and at once before anything else happens.
@@ -662,6 +689,9 @@ impl Main {
         }
         if self.open_now() {
             return self.warn("Close the game first. Settings take effect at the next start.");
+        }
+        if let Some(Err(e)) = self.cur.as_mut().map(state::choices_ready) {
+            return self.warn(e);
         }
         if let Some(q) = self.cur.as_ref().and_then(state::live_question) {
             let (Some(b), Some(c)) = (self.ask(&q), &mut self.cur) else { return };
@@ -992,8 +1022,10 @@ impl Main {
         self.save_typed();
         let Some(c) = &mut self.cur else { return };
         let rows: Vec<CmpRow> = rows.iter().filter_map(|&i| c.compare.get(i).cloned()).collect();
-        if let Some(t) = state::mysetup_add(c, &rows) {
-            self.good(t);
+        match state::mysetup_add(c, &rows) {
+            Ok(None) => {}
+            Ok(Some(t)) => self.good(t),
+            Err(e) => self.warn(e),
         }
     }
     pub fn my_remove(&mut self, i: usize) {
@@ -1001,7 +1033,7 @@ impl Main {
         let Some(c) = &mut self.cur else { return };
         if let Some(r) = c.compare.get(i).cloned() {
             let t = state::mysetup_remove(c, &r);
-            self.good(t);
+            self.tell(t.map(String::from));
         }
     }
 
@@ -1400,7 +1432,11 @@ fn import(data: &Path) -> Result<(usize, usize), String> {
     if ieq(&no_slash(data_dir()), &no_slash(&data.to_string_lossy())) {
         return Err("That's this version's own folder. Pick the Surreal.exe of the normal version.".into());
     }
+    let couldnt = |f: &str| format!("Surreal couldn't read {f}. Close the normal Surreal and try again.");
     let theirs = Ini::load(&from("Surreal.ini"));
+    if theirs.is_unreadable() {
+        return Err(couldnt("Surreal.ini"));
+    }
     app_edit(|mine| {
         for sec in ["ManualGames", "ManualNames", "ConfigFolders", "Tools"] {
             for (k, v) in theirs.pairs(sec) {
@@ -1418,6 +1454,9 @@ fn import(data: &Path) -> Result<(usize, usize), String> {
             continue;
         }
         let theirs = Ini::load(&(dir.clone() + &f));
+        if theirs.is_unreadable() {
+            return Err(couldnt(&f));
+        }
         if theirs.pairs("Selection").is_empty() {
             continue;
         }
@@ -1452,6 +1491,40 @@ mod tests {
         assert_eq!(look("[App]\r\nTheme=system\r\nTextSize=125"), (Mode::Windows, 125));
         assert_eq!(look("[App]\r\nTheme=nonsense\r\nTextSize=-3"), (Mode::Dark, 100));
         assert_eq!(look("[App]\r\nTheme=light\r\nTextSize=200"), (Mode::Light, 150));
+    }
+
+    #[test]
+    fn uninstall_leaves_what_others_keep_in_data() {
+        let _t = test_data();
+        let data = data_dir().to_string();
+        let ours = [
+            "Backups\\steam_1\\20260101-000000\\Engine.ini",
+            "Reports\\ea_2.hidden-settings.txt",
+            "Measure\\run-5.csv",
+            "Cache\\engines.ini",
+            "Cache\\Surreal-PresentMon\\x.exe",
+            "Logs\\surreal.log.old",
+        ];
+        let others = [
+            "Backups\\world\\a.sav",
+            "Reports\\week.txt",
+            "Measure\\mine.csv",
+            "Cache\\web.bin",
+            "Cache\\PresentMon\\notes.txt",
+            "Logs\\other.log",
+        ];
+        for f in ours.iter().chain(&others) {
+            write_file(&(data.clone() + f), b"x");
+        }
+        assert_eq!(delete_own_data(&data), Vec::<String>::new());
+        assert!(ours.iter().all(|f| !exists(&(data.clone() + f))));
+        assert!(others.iter().all(|f| exists(&(data.clone() + f))));
+        for f in others {
+            delete_file(&(data.clone() + f));
+        }
+        delete_tree(&(data.clone() + "Backups\\world"));
+        delete_own_data(&data);
+        assert!(list_dirs(&data, "*").iter().all(|d| d == "Games"), "{:?}", list_dirs(&data, "*"));
     }
 
     #[test]

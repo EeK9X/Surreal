@@ -21,14 +21,14 @@ use crate::types::*;
 pub const MEASURE_SECONDS: u32 = 60;
 pub const MEASURE_LEAD: u32 = 10;
 
-const PM_NAME: &str = "PresentMon-2.6.0-x64.exe";
+pub const PM_NAME: &str = "PresentMon-2.6.0-x64.exe";
 const PM_URL: &str = "https://github.com/GameTechDev/PresentMon/releases/download/v2.6.0/PresentMon-2.6.0-x64.exe";
 const PM_SHA: &str = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af";
 /// The file has about 1 MB.
 const PM_MAX: usize = 32 << 20;
 
 fn pm_dir() -> String {
-    data_dir().to_string() + "Cache\\PresentMon\\"
+    data_dir().to_string() + "Cache\\Surreal-PresentMon\\" // nothing else is ever put there
 }
 /// The copy in Data\Cache, empty until downloaded.
 pub fn presentmon_exe() -> String {
@@ -261,7 +261,11 @@ pub(crate) fn parse_run(line: &str) -> Option<Run> {
 pub fn load_runs(g: &Game) -> Vec<Run> {
     split_lines(&read_text(&runs_file(g))).iter().filter_map(|l| parse_run(l)).collect()
 }
-pub fn save_run(g: &Game, r: &Run) {
+/// False: it couldn't, or the earlier ones can't be read and stay as they are.
+pub fn save_run(g: &Game, r: &Run) -> bool {
+    if read_or_missing(&runs_file(g)).is_err() {
+        return false;
+    }
     let mut v = load_runs(g);
     v.push(r.clone());
     let text: String = v[v.len().saturating_sub(20)..]
@@ -283,10 +287,9 @@ pub fn save_run(g: &Game, r: &Run) {
             )
         })
         .collect();
-    if !write_file(&runs_file(g), &encode_text(&text, Enc::Utf8Bom)) {
-        log_line("Couldn't save the stutter check's result");
-    }
+    let ok = write_file(&runs_file(g), &encode_text(&text, Enc::Utf8Bom));
     settings_changed();
+    ok
 }
 pub fn clear_runs(g: &Game) {
     delete_file(&runs_file(g));

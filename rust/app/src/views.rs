@@ -283,9 +283,8 @@ impl View<'_> {
         self.ui.c.fill_round(rect(20.0, 18.0, 26.0, 26.0), 8.0, p.accent);
         self.icon(Icon::Spark, 33.0, 31.0, 15.0, p.on_accent);
         self.text("Surreal", rect(56.0, 16.0, 80.0, 30.0), Font::Heading, p.text);
-        if up.news().is_some() {
-            update::pill(self.ui, id::UPDATE_PILL, 136.0, 15.0, up);
-        } else {
+        // Also while it downloads, and when that failed.
+        if update::pill(self.ui, id::UPDATE_PILL, 136.0, 15.0, up) == 0.0 {
             self.ui.text(base::VERSION, rect(130.0, 16.0, r.w - 150.0, 30.0), Font::Small, p.text3, RIGHT);
         }
 
