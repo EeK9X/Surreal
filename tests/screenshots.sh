@@ -10,7 +10,7 @@ D="$P/drive_c/surreal"
 HERE=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$D"; mkdir -p "$D/shots" "$O"
 cp "$EXE" "$D/"
-rm -rf "$P/drive_c/users/$(id -un)/AppData/LocalLow/Pine Studio" "$P/drive_c/users/$(id -un)/AppData/Local/Hellblade2" "$P/drive_c/users/$(id -un)/AppData/Local/Oregon" "$P/drive_c/users/$(id -un)/AppData/Local/Arena" "$P/drive_c/users/$(id -un)/AppData/Local/End" "$P/drive_c/users/$(id -un)/AppData/Local/SwGame"
+rm -rf "$P/drive_c/users/$(id -un)/AppData/LocalLow/Pine Studio" "$P/drive_c/users/$(id -un)/AppData/Local/Hellblade2" "$P/drive_c/users/$(id -un)/AppData/Local/Oregon" "$P/drive_c/users/$(id -un)/AppData/Local/Arena" "$P/drive_c/users/$(id -un)/AppData/Local/End" "$P/drive_c/users/$(id -un)/AppData/Local/SwGame" "$P/drive_c/users/$(id -un)/AppData/Local/DeadIsland"
 export SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090"
 python3 "$HERE/make_fixtures.py" "$P" "$D/Data" >/dev/null
 cd "$D" || exit 1

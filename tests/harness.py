@@ -28,7 +28,7 @@ def put(p, data=b"mine"):
     open(p, "wb").write(data)
 def tree(d): return sorted(os.path.relpath(os.path.join(r, f), d).replace(os.sep, "/") for r, _, fs in os.walk(d) for f in fs)
 def fresh(ini=""):   # a new copy of Surreal, and every game as installed
-    for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
+    for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame", "DeadIsland"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
     shutil.rmtree(APP, ignore_errors=True); os.makedirs(APP)
     shutil.copy(EXE, APP)
     subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, DATA], check=True, stdout=subprocess.DEVNULL)

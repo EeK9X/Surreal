@@ -32,7 +32,7 @@ def state(g):
 
 shutil.rmtree(APP, ignore_errors=True); os.makedirs(APP)
 shutil.copy(EXE, APP)
-for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
+for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame", "DeadIsland"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
 subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, os.path.join(APP, "Data")], check=True, stdout=subprocess.DEVNULL)
 open(os.path.join(APP, "Data", "Surreal.ini"), "wb").write(b"[App]\r\nFirstRunDone=1\r\n")
 HOL = "manual:8def512991de"

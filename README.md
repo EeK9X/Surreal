@@ -62,7 +62,7 @@ The one exception is optional: on first run Surreal asks whether to keep a backu
 
 For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub and checked against the official file) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat. If a game update adds anti-cheat later, Surreal tells you and takes the check out when you next press Apply or Play.
 
-Some games get fixes made just for them, shown first on the Stutter tab under "Fixes for this game". The first is Star Wars Jedi: Survivor's hidden camera and animation stutter fix that Digital Foundry found. It only works inside the running game, so turn on the in-game check (or use UUU).
+Some games get fixes made just for them. Star Wars Jedi: Survivor has the hidden camera and animation stutter fix that Digital Foundry found, on the Stutter tab under "Fixes for this game". Dead Island 2 has a fix for grass and trees that lose detail a short way ahead, on the Quality tab. The Jedi fix only works inside the running game, so turn on the in-game check (or use UUU).
 
 ## My setup
 
