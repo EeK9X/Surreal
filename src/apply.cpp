@@ -388,6 +388,7 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
         if (on && ls.installed) live_write_list(g, s, es, le);
         else if (!on && ls.present()) live_remove(g, le);
         r.error = le;
+        if (!set_movies(g, effective_choice(TWEAKS[tweak_index("intros")], s, g, c) > 0, le)) r.error += (r.error.empty() ? L"" : L"\n\n") + le;
     }
     for (auto& e : es) if (!ieq(e.file, L"DeviceProfiles")) ++r.count;
     wstr sig = L"1", when = fmt(L"%llu", now_ft());   // Signature: only whether it's there counts
@@ -403,6 +404,8 @@ ApplyResult restore_game(const Game& g) {
     ApplyResult r;
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
+    if (!set_movies(g, false, r.error)) { r.ok = false; return r; }
+    if (!game_hdr_back(g)) { r.ok = false; r.error = L"Surreal couldn't put the game's own HDR setting back."; return r; }
     if (!leave_old_folder(g, r.error) || !take_out(g, r.files, r.error)) { r.ok = false; r.files.clear(); return r; }
     if (LiveState ls = live_state(g); ls.present()) { wstr e; if (!live_remove(g, e)) r.error = e; }
     ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);

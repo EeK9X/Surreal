@@ -297,8 +297,8 @@ static wstr this_pc_text() {
     add(fmt(L"%d Hz", hz));
     return L" (" + o + L")";
 }
-static int cat_of_tab(int t) { return t == TAB_UPSCALER ? C_UPSCALER : t >= TAB_STUTTER && t <= TAB_INPUT ? t - TAB_STUTTER : -1; }
-static int tab_of_cat(int c) { return c == C_UPSCALER ? TAB_UPSCALER : TAB_STUTTER + c; }
+static int cat_of_tab(int t) { return t == TAB_UPSCALER ? C_UPSCALER : t == TAB_IMPROVE ? C_IMPROVE : t >= TAB_STUTTER && t <= TAB_INPUT ? t - TAB_STUTTER : -1; }
+static int tab_of_cat(int c) { return c == C_UPSCALER ? TAB_UPSCALER : c == C_IMPROVE ? TAB_IMPROVE : TAB_STUTTER + c; }
 static void go_tab(int t) { ui.defer([t] { A.tab = t; A.body_scroll = 0; }); }
 static int active_count(int cat) {
     Game* g = G(); if (!g) return 0;
@@ -318,12 +318,12 @@ static void play_button(R pr) {
 }
 static float play_w() { return btn_w(pending_count() > 0 ? L"Apply & Play" : L"Play", true); }
 static float g_tabs_y = 0;   // where the tab strip sits in the scrolled content
-static const wchar_t* TAB_NAMES[] = { L"Overview", L"Stutter", L"Clarity", L"Quality", L"Lighting", L"Input and startup", L"Verify", L"Tools", L"Advanced", L"My setup", L"Upscaler", L"HDR" };
+static const wchar_t* TAB_NAMES[] = { L"Overview", L"Stutter", L"Clarity", L"Quality", L"Lighting", L"Input lag", L"Verify", L"Tools", L"Advanced", L"My setup", L"Upscaler", L"HDR", L"Improvements" };
 // The strip shows groups; a group with several pages has a page switch under the strip.
 struct TabGroup { const wchar_t* name; std::vector<int> pages; };
 static const TabGroup GROUPS[] = {
     { L"Overview", { TAB_OVERVIEW } }, { L"Performance", { TAB_STUTTER, TAB_INPUT } }, { L"Graphics", { TAB_QUALITY, TAB_CLARITY, TAB_LIGHTING } },
-    { L"Upscaler", { TAB_UPSCALER } }, { L"HDR", { TAB_HDR } }, { L"Verify", { TAB_VERIFY } }, { L"More", { TAB_MYSETUP, TAB_TOOLS, TAB_ADVANCED } },
+    { L"Upscaler", { TAB_UPSCALER } }, { L"HDR", { TAB_HDR } }, { L"Improvements", { TAB_IMPROVE } }, { L"Verify", { TAB_VERIFY } }, { L"More", { TAB_MYSETUP, TAB_TOOLS, TAB_ADVANCED } },
 };
 static std::vector<int> pages_shown(const TabGroup& gr) {
     std::vector<int> out;
@@ -792,7 +792,7 @@ static void draw_overview(float x, float y0, float w, float& y) {
         { C_QUALITY, I_SPARK, L"changed", L"Shadows, distance and detail" },
         { C_UPSCALER, I_TOOL, L"changed", L"DLSS, FSR, XeSS and their quality" },
         { C_LIGHTING, I_SUN, L"changed", L"Ray tracing and reflections" },
-        { C_INPUT, I_TARGET, L"on", L"Mouse, startup and frame cap" },
+        { C_INPUT, I_TARGET, L"on", L"Mouse and frame-rate cap" },
     };
     int cols = w >= 960 ? 6 : 3;
     float gap = 12, cwid = (w - gap * (cols - 1)) / cols;
@@ -1308,7 +1308,6 @@ static void draw_upscaler(float x, float y0, float w, float& y) {
         if (upscaling_picked()) {
             bool clicked = false;
             if (!g.anticheat.empty()) y += banner(x, y, w, 2, L"The game's menu can overrule this", L"Pick the same there. The in-game check isn't available with anti-cheat.") + 24;
-            else if (!live_allowed(g)) y += banner(x, y, w, 2, L"Pick the upscaler in the game's menu", L"The menu wins over the choice here, and the in-game check doesn't work in this game.") + 24;
             else if (!A.s.live) y += banner(x, y, w, 2, L"The game's menu can overrule this", L"The in-game check holds your choice while you play.", L"Turn on", uid("hold"), &clicked) + 24;
             else y += banner(x, y, w, 1, L"Held in the game", L"The in-game check sets your choice each time you play, whatever the menu says.") + 24;
             if (clicked) ui.defer([] { toggle_live(true); });
@@ -1377,12 +1376,19 @@ static void draw_hdr(float x, float y0, float w, float& y) {
     }
     if (hd.supported || A.hdr_play) {
         const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off after the game.";
-        h = option_h(w, sb, L"");
+        const wchar_t* gb = L"Switches HDR on in the game's own settings before it starts. RenoDX pages say if it's needed.";
+        bool two = A.hdr_play && A.game_hdr != T_UNKNOWN;
+        float h1 = option_h(w, sb, L"");
+        h = h1 + (two ? option_h(w, gb, L"") : 0);
         card(R(x, y, w, h));
         bool clk = false;
-        option_row(R(x, y, w, h), L"Turn on for this game", sb, A.hdr_play, uid("hdrplay"), !A.busy, clk, L"", true);
+        option_row(R(x, y, w, h1), L"Turn on for this game", sb, A.hdr_play, uid("hdrplay"), !A.busy, clk, L"", !two);
         pill(x + 20 + ui.text_w(L"Turn on for this game", F_BODY_B) + 10, y + 16, L"Experimental", T.warn, T.warn_bg);
         if (clk) ui.defer([] { toggle_hdr_switch(); });
+        if (two) {
+            option_row(R(x, y + h1, w, h - h1), L"The game's own HDR too", gb, A.game_hdr_play, uid("gamehdr"), !A.busy, clk, L"", true);
+            if (clk) ui.defer([] { toggle_game_hdr(); });
+        }
         y += h + 12;
     }
     // This game's own side of it

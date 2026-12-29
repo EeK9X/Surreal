@@ -34,6 +34,9 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | A game's program that can't be read for a moment (an update) never drops the saved upscaler | `test_presets.py` |
 | An upscaler picked in Surreal is offered to, and held by, the in-game check, so the game's menu can't win | `test_presets.py` |
 | DLSSX runs only once it's been picked, only for the selected game, and its errors are shown | `test_presets.py` |
+| Improvements never change the preset and stay when switching it | `test_presets.py` |
+| Dead Island 2's logo videos are renamed only when asked, and always come back | `test_presets.py` |
+| The game's own HDR is switched only with its switch on, and put back | `test_presets.py` |
 | HDR stays on while the game is still starting, however long Windows takes | `test_presets.py`, `ui_play.c` |
 | After HDR, Windows' color management is switched off and on again if it was on, and never left off | `test_presets.py` |
 | The in-game check is never put into a game it crashes (Dead Island 2) | `test_presets.py` |

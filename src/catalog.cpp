@@ -211,15 +211,15 @@ const Tweak TWEAKS[] = {
 { "mouse", C_INPUT, L"Latency", L"Mouse smoothing and acceleration",
   L"Off means the camera turns exactly as far as you move.",
   400, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"Off", L"[Input:/Script/Engine.InputSettings]bEnableMouseSmoothing=False\n[Input:/Script/Engine.InputSettings]bViewAccelerationEnabled=False" }, END_CH } },
-{ "fpscap", C_INPUT, L"Startup and display", L"Frame-rate cap",
+{ "fpscap", C_INPUT, L"Frame rate", L"Frame-rate cap",
   L"Below refresh suits G-Sync and FreeSync; uncapping can break some games' physics.",
   400, 9999, 0, F_RISKY | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Uncapped", L"t.MaxFPS=0\n[Engine:/Script/Engine.Engine]bSmoothFrameRate=False\n[Engine:/Script/Engine.Engine]bUseFixedFrameRate=False" }, { L"Below refresh", L"t.MaxFPS={CAP}" }, END_CH } },
-{ "intros", C_INPUT, L"Startup and display", L"Intro videos",
+{ "intros", C_IMPROVE, L"Startup and display", L"Intro videos",
   L"Skips the logo videos at startup.",
-  400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Skip", L"[Game:/Script/MoviePlayer.MoviePlayerSettings]bWaitForMoviesToComplete=False\n[Game:/Script/MoviePlayer.MoviePlayerSettings]bMoviesAreSkippable=True\n[Game:/Script/MoviePlayer.MoviePlayerSettings]!StartupMovies=ClearArray" }, END_CH } },
-{ "ultrawide", C_INPUT, L"Startup and display", L"Ultrawide field of view",
+  400, 9999, 0, F_OWN, { 0, 1, 1 }, { GAME_OWN, { L"Skip", L"[Game:/Script/MoviePlayer.MoviePlayerSettings]bWaitForMoviesToComplete=False\n[Game:/Script/MoviePlayer.MoviePlayerSettings]bMoviesAreSkippable=True\n[Game:/Script/MoviePlayer.MoviePlayerSettings]!StartupMovies=ClearArray" }, END_CH } },
+{ "ultrawide", C_IMPROVE, L"Startup and display", L"Ultrawide field of view",
   L"Widens the view on ultrawide screens instead of cropping it.",
-  400, 9999, 0, F_ULTRAWIDE, { 1, 1, 1 }, { GAME_OWN, { L"Widen", L"[Engine:/Script/Engine.LocalPlayer]AspectRatioAxisConstraint=AspectRatio_MaintainYFOV" }, END_CH } },
+  400, 9999, 0, F_OWN | F_ULTRAWIDE, { 1, 1, 1 }, { GAME_OWN, { L"Widen", L"[Engine:/Script/Engine.LocalPlayer]AspectRatioAxisConstraint=AspectRatio_MaintainYFOV" }, END_CH } },
 // ======================================================== Unity (boot.config in <Game>_Data, and the player's documented launch options)
 { "u_gfxjobs", C_STUTTER, L"Processor load", L"Use more processor cores for drawing",
   L"Helps when the processor is the limit; turn it off if the game won't start.",
@@ -261,7 +261,7 @@ const int TWEAK_COUNT = sizeof(TWEAKS) / sizeof(TWEAKS[0]);
 
 const wchar_t* const PROFILE_NAMES[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom", L"Least stutter" };
 const wchar_t* cat_name(int c) {
-    switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input and startup"; case C_UPSCALER: return L"Upscaler"; }
+    switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input lag"; case C_UPSCALER: return L"Upscaler"; case C_IMPROVE: return L"Improvements"; }
     return L"";
 }
 bool tweak_for_game(const Tweak& t, const Game& g) {
@@ -350,6 +350,7 @@ bool choice_usable(const Tweak& t, int ch, const Game& g) { return ch == 0 || !(
 static void upscaling_available(const Tweak& t, const Game& g, Availability& a) {
     bool model = !strcmp(t.id, "dlssmodel");
     if (model && !(rtx_gpu() && game_has_file(g, L"nvngx_dlss.dll"))) { a.shown = false; a.usable = false; return; }
+    if (!model && ieq(g.project, L"DeadIsland")) { a.usable = false; a.why = L"Pick it in the game's menu. This game ignores the choice here."; return; }
     bool any = false;
     for (int i = 1; i < t.count() && program_has(g, PN_READABLE); ++i) any = any || choice_usable(t, i, g);
     if (any) {
@@ -359,6 +360,7 @@ static void upscaling_available(const Tweak& t, const Game& g, Availability& a) 
     a.usable = false;
     a.why = !program_tried(g) ? L"Checking which upscalers this game has..."
           : !program_has(g, PN_READABLE) ? L"Surreal can't read this game's upscalers. Use the game's own menu."
+          : model && !program_has(g, PN_DLSS) ? L"DLSS comes from a mod here. Use DLSSX below or the mod's own menu."
           : model ? L"This game's DLSS is too old for this. DLSSX or the NVIDIA app can."
           : L"This game has no upscaler Surreal can set. Use the game's own menu.";
 }
@@ -423,6 +425,7 @@ int preset_choice(const Tweak& t, int profile, const Game& g, const Caps& c) {
     Availability a = tweak_available(t, g, c);
     if (!a.usable) return 0;
     if ((t.flags & F_ULTRAWIDE) && !is_ultrawide()) return 0;
+    if (!strcmp(t.id, "intros") && has_movies(g)) return 0;   // renames the game's files: only when asked
     if ((t.needs & N_VRAM12) && !a.why.empty()) return 0;
     if (!strcmp(t.id, "is_suballoc")) { unsigned long long vr = gpu_vram_mb(nullptr); return vr >= 7000 && vr < 12800 ? 1 : 0; }
     if (!strcmp(t.id, "fb_ahead") && !ishimura_game(g)) return 0;   // the 3-frame fix is known for Dead Space only
@@ -442,11 +445,11 @@ int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Ca
     return ch;
 }
 void keep_own_picks(Selection& s) {
-    for (int i = 0; i < TWEAK_COUNT; ++i) if (!(TWEAKS[i].flags & F_KEEP)) s.pick.erase(TWEAKS[i].id);
+    for (int i = 0; i < TWEAK_COUNT; ++i) if (!(TWEAKS[i].flags & (F_KEEP | F_OWN))) s.pick.erase(TWEAKS[i].id);
 }
 int detect_profile(const Selection& s, const Game& g, const Caps& c) {
     auto matches = [&](int p) {
-        for (int i = 0; i < TWEAK_COUNT; ++i) if ((p == P_GAME || !(TWEAKS[i].flags & F_KEEP)) && effective_choice(TWEAKS[i], s, g, c) != preset_choice(TWEAKS[i], p, g, c)) return false;
+        for (int i = 0; i < TWEAK_COUNT; ++i) if ((p == P_GAME || !(TWEAKS[i].flags & (F_KEEP | F_OWN))) && effective_choice(TWEAKS[i], s, g, c) != preset_choice(TWEAKS[i], p, g, c)) return false;
         return s.custom.empty() || p == P_CUSTOM;
     };
     if (!g.unreal()) {   // other engines offer Game's own and Recommended only

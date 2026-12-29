@@ -3,7 +3,7 @@
 #include "surreal.h"
 #include "ui.h"
 
-enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_UPSCALER, TAB_HDR };   // grouped in GROUPS (views.cpp); numbers kept for --tab
+enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_UPSCALER, TAB_HDR, TAB_IMPROVE };   // grouped in GROUPS (views.cpp); numbers kept for --tab
 enum BtnKind { K_PRIMARY, K_SECONDARY, K_GHOST, K_DANGER };
 enum GameStatus { GS_NONE, GS_APPLIED, GS_VERIFIED, GS_WARN };
 
@@ -76,7 +76,7 @@ struct AppState {
     std::vector<Upscaler> upscalers;
     HdrState hdr;                   // Windows HDR on the main screen
     bool hdr_busy = false;          // it's being switched
-    bool hdr_play = false, renodx = false;   // for the selected game: the HDR switch; RenoDX is in its folder
+    bool hdr_play = false, game_hdr_play = false, renodx = false;   // for the selected game: the HDR switches; RenoDX is in its folder
     Tri game_hdr = T_UNKNOWN;       // the game's own HDR setting
     // other engines (refreshed with the rest in refresh_derived)
     Ishimura ish;
@@ -161,6 +161,7 @@ void clear_runs_flow();
 void game_settings_flow();
 void rescan_upscalers();
 void toggle_hdr_switch();
+void toggle_game_hdr();
 void turn_hdr(bool on);           // Windows HDR now
 void reset_colors();              // Windows' color management off and on again
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)

@@ -66,7 +66,7 @@ Turning depth of field off also removes it from cutscenes. If distant characters
 | Performance | 50% | 1080p |
 | Ultra | 33% | 720p |
 
-The game's own menu usually wins over settings files, because it sets the upscaler while the game runs. The in-game check holds your choice there instead. The menu may still show the old name. It isn't available in games with anti-cheat or in Dead Island 2, where its helper crashes: pick the same choice in the game's menu.
+The game's own menu usually wins over settings files, because it sets the upscaler while the game runs. The in-game check holds your choice there instead. The menu may still show the old name. It isn't available in games with anti-cheat or in Dead Island 2, where its helper crashes. There, pick the upscaler in the game's menu.
 
 **DLSS model**: K suits Native, Quality and Balanced, M is made for Performance and L for Ultra. M and L are slower on RTX 20 and 30 cards. If OptiScaler is in the game, keep one of the game's own upscalers on here and pick the final one in OptiScaler's menu.
 
@@ -96,9 +96,18 @@ Turn on Windows HDR before the game starts. A game or mod that starts without it
 
 **Colors dull after HDR?** If "Automatically manage color for apps" is on in Windows' display settings, Windows can stop using it when HDR goes off, while still showing it as on. Surreal switches it off and on again after it turns HDR off. If HDR went off some other way, press **Fix colors**. Needs Windows 11 24H2 or later.
 
+**The game's own HDR too** sets the switch the game's display menu uses, just before the game starts. It's there when the game keeps that switch in its settings file. Turning it off puts the old value back.
+
 RenoDX is a free mod that adds or improves HDR. Its page for each game says whether the game's own HDR should be on or off.
 
-## Input and startup
+## Improvements
+
+These are your own choices: they never change the preset, and they stay when you switch presets.
+
+- **Intro videos** skips the logos at startup. Dead Island 2 ignores the usual setting, so there Surreal renames three videos in `DeadIsland\Content\Movies`. Game's own, Restore and uninstalling Surreal name them back. If the game doesn't start afterwards, choose Game's own and Apply.
+- **Ultrawide field of view** shows more at the sides on ultrawide screens. On other screens it changes nothing.
+
+## Input lag
 
 - **Frame-rate cap, Uncapped** removes the engine's cap and smoothing. Some games tie physics or animation to it. **Below refresh** caps at 3 under your screen's refresh rate.
 - **Fullscreen mode** (Unity): exclusive fullscreen gives the game the screen to itself. Unity games remember the last mode, so to go back choose Game's own here and change it in the game's display menu.

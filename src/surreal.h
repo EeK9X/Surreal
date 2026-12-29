@@ -62,7 +62,7 @@ wstr launch_uri(const Game& g, const wstr& args);   // through the game's store;
 wstr launch_game(const Game& g, const wstr& args);   // returns an error text, empty on success
 
 // ---------------------------------------------------------------- tweak catalog
-enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_UPSCALER, C_COUNT };
+enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_UPSCALER, C_IMPROVE, C_COUNT };
 enum Need : unsigned { N_RT = 1, N_LUMEN = 2, N_NANITE = 4, N_HWRT_LUMEN = 8, N_NO_LUMEN = 16, N_DX12 = 32,
                       N_DLSS_RR = 64,      // the game ships DLSS Ray Reconstruction and this PC has an NVIDIA card
                       N_VRAM12 = 128,      // not preset below 12 GB of graphics memory (shown with a warning)
@@ -74,6 +74,7 @@ enum TFlag : unsigned { F_COSTLY = 1, F_EXPERIMENTAL = 2, F_MENU = 4, F_ULTRAWID
                         F_LAG = 64,        // adds some input lag
                         F_DLSS = 128,      // needs DLSS chosen in the game's menu
                         F_KEEP = 512,      // the user's own choice: presets leave it alone, and it stays when switching between them
+                        F_OWN = 1024,      // like F_KEEP for presets, but they still have a default for it: picking another one doesn't make the preset Custom
                         F_ARGS = 256 };    // a launch option: only when the game is started from Surreal
 enum Profile { P_GAME, P_FIXES, P_RECOMMENDED, P_MAX, P_CUSTOM, P_STUTTER, P_COUNT };   // saved as numbers: new ones go last
 
@@ -134,7 +135,7 @@ bool save_selection(const Game& g, const Selection& s);   // false: not all of i
 Caps load_caps(const Game& g);
 void save_caps(const Game& g, const Caps& c);
 int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Caps& c);
-void keep_own_picks(Selection& s);               // drops the picks a preset replaces, keeps the F_KEEP ones
+void keep_own_picks(Selection& s);               // drops the picks a preset replaces, keeps the F_KEEP and F_OWN ones
 int detect_profile(const Selection& s, const Game& g, const Caps& c);   // P_CUSTOM when picks differ from every preset
 bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
 int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
@@ -262,6 +263,15 @@ bool colors_reset();                            // Windows' color management off
 bool colors_waiting();                          // that's still to be done for a screen after HDR
 bool colors_finish();                           // does it. False: not everywhere, for example a screen isn't connected
 void hdr_play_failed(const wstr& before);        // the game didn't start: back to what hdr_waiting_for said before Play
+// Improvements outside the settings files (improve.cpp)
+bool has_movies(const Game& g);                 // intro videos that only go away by renaming them
+bool movies_off(const Game& g);                 // Surreal renamed them
+bool set_movies(const Game& g, bool off, wstr& err);
+bool game_hdr_switch(const Game& g);            // turn the game's own HDR on before Play, with Windows HDR
+bool set_game_hdr_switch(const Game& g, bool on);
+bool game_hdr_changed(const Game& g);
+void game_hdr_before_play(const Game& g);
+bool game_hdr_back(const Game& g);              // what it was before Surreal
 Tri game_hdr(const Game& g);                     // the game's own HDR switch, from its settings file
 bool renodx_installed(const Game& g);
 
