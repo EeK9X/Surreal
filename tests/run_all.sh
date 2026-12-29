@@ -37,6 +37,7 @@ V=$(awk '/define SURREAL_VER_(MAJOR|MINOR|PATCH) /{v=v (v==""?"":".") $3} END{pr
 fail=0
 for t in "tests/run_tests.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_mysetup.py $W $WINEPREFIX build/Surreal.exe" \
+         "tests/test_presets.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_safety.py $W $WINEPREFIX build/Surreal.exe $T/Surreal-9.9.9.exe $T/presentmon.exe" \
          "tests/test_files.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_games.py $W $WINEPREFIX build/Surreal.exe" \

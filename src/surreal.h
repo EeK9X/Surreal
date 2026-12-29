@@ -44,6 +44,15 @@ int game_group(const Game& g);   // sidebar group: 0 UE5, 1 UE4, 2 Unity, 3 Fros
 std::vector<Game> scan_games(const std::function<void(const wstr&)>& progress);
 bool game_from_path(const wstr& exe_or_folder, Game& g, wstr& why);   // manual add
 void detect_engine(Game& g);
+// Upscaler settings compiled into the game's program. Reading it takes a moment the first time, so the window does that on another thread.
+enum ProgramName { PN_READABLE, PN_DLSS, PN_DLSS_QUALITY, PN_DLSS_QUALITY_SCALE, PN_DLAA, PN_DLSS_PRESET, PN_MODEL_K, PN_MODEL_L, PN_MODEL_M,
+                   PN_FSR4, PN_FSR, PN_FSR3, PN_FSR2, PN_XESS, PN_XESS_SCALE, PN_COUNT };
+bool program_known(const Game& g);               // already read (never reads it)
+bool program_tried(const Game& g);               // read, or couldn't be
+bool program_has(const Game& g, int name);       // false until it's read
+void program_read(const Game& g);                // reads it unless that's done; blocks
+wstr menu_setting(const Game& g, const wchar_t* key);   // from GameUserSettings.ini, whatever the section: games put their own class name there
+int menu_fps_cap(const Game& g);                 // the frame-rate limit set in the game's own menu, 0 if none; read again after 2 s
 void resolve_config(Game& g);
 wstr find_config_written_since(const Game& g, unsigned long long since);   // watches for the game creating its config folder
 wstr detect_anticheat(const wstr& root, const wstr& bin_dir);
@@ -64,8 +73,9 @@ enum TFlag : unsigned { F_COSTLY = 1, F_EXPERIMENTAL = 2, F_MENU = 4, F_ULTRAWID
                         F_LIVE = 32,       // only takes effect when set in the running game (in-game check or UUU)
                         F_LAG = 64,        // adds some input lag
                         F_DLSS = 128,      // needs DLSS chosen in the game's menu
+                        F_KEEP = 512,      // the user's own choice: presets leave it alone, and it stays when switching between them
                         F_ARGS = 256 };    // a launch option: only when the game is started from Surreal
-enum Profile { P_GAME, P_FIXES, P_RECOMMENDED, P_MAX, P_CUSTOM };
+enum Profile { P_GAME, P_FIXES, P_RECOMMENDED, P_MAX, P_CUSTOM, P_STUTTER, P_COUNT };   // saved as numbers: new ones go last
 
 struct Choice { const wchar_t* label; const wchar_t* lines; };
 struct Tweak {
@@ -76,7 +86,7 @@ struct Tweak {
     const wchar_t* desc;
     int min_ver, max_ver;      // 0 / 9999 = any
     unsigned needs, flags;
-    int pre[3];                // choice index for Fixes only, Recommended, Max quality
+    int pre[3];                // choice index for Fixes only, Recommended, Max quality (Least stutter: stutter_choice)
     Choice ch[6];              // ch[0] is always the game's own value (no lines)
     const wchar_t* only = nullptr;   // game-specific: "steam:1774580|project:SwGame|exe:Name.exe" (null: every game)
     int engine = E_UNREAL;           // the engine the lines are for
@@ -87,6 +97,8 @@ extern const int TWEAK_COUNT;
 const wchar_t* cat_name(int c);
 int tweak_index(const char* id);
 bool tweak_for_game(const Tweak& t, const Game& g);
+wstr choice_lines(const Tweak& t, int ch, const Game& g);     // what a choice writes for this game; empty: nothing, so it isn't offered
+bool choice_usable(const Tweak& t, int ch, const Game& g);
 
 // Capabilities, learned from Live mode's probe or the game's log
 struct Caps {
@@ -122,6 +134,7 @@ bool save_selection(const Game& g, const Selection& s);   // false: not all of i
 Caps load_caps(const Game& g);
 void save_caps(const Game& g, const Caps& c);
 int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Caps& c);
+void keep_own_picks(Selection& s);               // drops the picks a preset replaces, keeps the F_KEEP ones
 int detect_profile(const Selection& s, const Game& g, const Caps& c);   // P_CUSTOM when picks differ from every preset
 bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
 int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
@@ -131,7 +144,7 @@ bool game_named(const wstr& name);               // a file or folder Surreal nam
 std::vector<wstr> game_files_in(const wstr& dir);   // the ones in dir\Games. Another program can keep its own files there.
 bool is_custom_header(const wstr& line);         // an Advanced line that is only a [Section], not one with the section in front
 wstr add_lines(const wstr& custom, const wstr& more);   // Advanced lines, each under the section it had
-extern const wchar_t* const PROFILE_NAMES[P_CUSTOM + 1];
+extern const wchar_t* const PROFILE_NAMES[P_COUNT];
 void settings_changed();                         // mirrors settings to the optional backup folder (app.cpp)
 
 // ---------------------------------------------------------------- apply engine
@@ -233,6 +246,18 @@ struct Upscaler { wstr what, file, version, path; };
 std::vector<Upscaler> game_upscalers(const Game& g, bool rescan = false);   // cached per game
 bool game_has_file(const Game& g, const wchar_t* file_name);               // from the same scan
 bool nvidia_gpu();
+
+// ---------------------------------------------------------------- Windows HDR (hdr.cpp)
+struct HdrState { bool supported = false, on = false; wstr screen; };
+HdrState hdr_state();                            // the main screen
+bool hdr_switch(const Game& g);                  // turn Windows HDR on for this game (Experimental, off by default)
+bool set_hdr_switch(const Game& g, bool on);
+bool hdr_before_play(const Game& g);             // false: it's wanted but couldn't be turned on
+wstr hdr_waiting_for();                          // the program Surreal turned HDR on for; empty: nothing to put back
+bool hdr_put_back();                             // off again, if Surreal turned it on
+void hdr_play_failed(const wstr& before);        // the game didn't start: back to what hdr_waiting_for said before Play
+Tri game_hdr(const Game& g);                     // the game's own HDR switch, from its settings file
+bool renodx_installed(const Game& g);
 
 // ---------------------------------------------------------------- stutter measurement (PresentMon, MIT, Intel; downloaded once)
 struct Run {

@@ -73,6 +73,9 @@ struct AppState {
     wstr measuring_id;              // game being measured
     ULONGLONG measure_t0 = 0, measure_ms = 0;
     std::vector<Upscaler> upscalers;
+    HdrState hdr;                   // Windows HDR on the main screen
+    bool hdr_play = false, renodx = false;   // for the selected game: the HDR switch; RenoDX is in its folder
+    Tri game_hdr = T_UNKNOWN;       // the game's own HDR setting
     // other engines (refreshed with the rest in refresh_derived)
     Ishimura ish;
     UnityLog ulog;
@@ -146,6 +149,7 @@ void measure_stop();
 void clear_runs_flow();
 void game_settings_flow();
 void rescan_upscalers();
+void toggle_hdr_switch();
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)
 void ishimura_switch_flow();
 void rebuild_cache_flow();

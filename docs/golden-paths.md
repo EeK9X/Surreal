@@ -24,6 +24,17 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | A backup goes back completely | `test_safety.py` |
 | Each engine's own files (boot.config, user.cfg, Ishimura Patch) go back the same way | `run_tests.py`, `test_files.py` |
 
+## Presets, upscalers and HDR
+
+| It works when | Checked by |
+|---|---|
+| Only upscalers built into the game are offered, with the numbers that game's version uses, and never two on at once | `test_presets.py` |
+| An upscaler choice stays when switching presets, and presets never change it | `test_presets.py` |
+| Least stutter fits the PC's graphics memory, processor, memory, screen and the game's own frame-rate limit | `test_presets.py` |
+| A game's program that can't be read for a moment (an update) never drops the saved upscaler | `test_presets.py` |
+| A game that doesn't start, or one without the switch, leaves HDR as the last game needs it | `test_presets.py` |
+| Windows HDR is turned on only with the switch on, and goes off again only if Surreal turned it on, also after Surreal was closed or uninstalled | `test_presets.py` |
+
 ## In-game check
 
 | It works when | Checked by |
