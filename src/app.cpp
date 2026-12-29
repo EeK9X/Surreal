@@ -50,7 +50,7 @@ int pending_count() {
     int n = 0;
     for (int i = 0; i < TWEAK_COUNT; ++i) if (tweak_changed(TWEAKS[i])) ++n;
     if (trim(A.s.custom) != trim(A.applied_custom)) ++n;
-    if (g->anticheat.empty() ? A.s.live != A.applied_live : A.live_left) ++n;
+    if (live_allowed(*g) ? A.s.live != A.applied_live : A.live_left) ++n;
     if (A.applied_ever && A.s.lock_file != A.applied_lock) ++n;
     if (A.applied_ever && A.s.device_profile != A.applied_dp) ++n;
     if (A.applied_ever && A.s.live && A.s.console != A.applied_console) ++n;
@@ -96,10 +96,10 @@ static Selection unstash_surreal(const Game& g);
 void refresh_derived() {
     Game* g = G();
     if (!g) return;
-    if (!g->anticheat.empty()) A.s.live = false;
+    if (!live_allowed(*g)) A.s.live = false;
     A.ls = live_state(*g);
     A.live_err = live_problem(A.ls);
-    A.live_left = !g->anticheat.empty() && A.ls.present();
+    A.live_left = !live_allowed(*g) && A.ls.present();
     A.surreal_lines = has_surreal_blocks(*g);
     A.proof_on = proof_test_on(*g);
     A.backups = list_backups(*g);
@@ -220,7 +220,7 @@ void select_game(int i) {
     find_upscalers(g);
     refresh_derived();
     find_tools();
-    if (A.live_left) show_toast(g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
+    if (A.live_left) show_toast(g.anticheat.empty() ? L"The in-game check crashes " + g.name + L". Press Apply to take it out." : g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
 }
 void set_pick(const Tweak& t, int choice) {
     Game* g = G(); if (!g) return;
@@ -298,7 +298,7 @@ void do_apply(bool play_after) {
     auto go = [play_after]() {
         Game* g = G();
         LiveState ls = live_state(*g);
-        if (g->unreal() && A.s.live && g->anticheat.empty() && !ls.installed) {
+        if (g->unreal() && A.s.live && live_allowed(*g) && !ls.installed) {
             g_http_cancel = false;
             show_progress(L"Turning on in-game check", L"Surreal downloads a free helper (UE4SS) into the game folder once.");
             Game copy = *g; Selection s = A.s; std::vector<Entry> es = A.entries;
@@ -320,7 +320,7 @@ void do_apply(bool play_after) {
         finish_apply(play_after);
     };
     // A fix that only works inside the running game, or an upscaler that the game's menu would win over, with the in-game check off: offer it once per game.
-    if (g->unreal() && !A.s.live && g->anticheat.empty() && ini_read(game_file(*g, L".ini"), L"Selection", L"LiveAsked") != L"1") {
+    if (g->unreal() && !A.s.live && live_allowed(*g) && ini_read(game_file(*g, L".ini"), L"Selection", L"LiveAsked") != L"1") {
         const Tweak* need = nullptr;
         for (int i = 0; i < TWEAK_COUNT && !need; ++i) if ((TWEAKS[i].flags & (F_LIVE | F_KEEP)) && effective_choice(TWEAKS[i], A.s, *g, A.caps) > 0) need = &TWEAKS[i];
         if (need) {
@@ -357,9 +357,13 @@ static unsigned long long g_launched_ft = 0;   // when Surreal last started a ga
 static wstr g_launched_ft_id;
 static bool start_game(const Game& g) {
     wstr e;
-    if (A.live_left) {   // never start a game with anti-cheat with Surreal's mod still in it
-        if (!live_remove(g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + g.name + L" has anti-cheat now, so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return false; }
+    if (A.live_left) {   // never start a game with anti-cheat, or one it crashes, with Surreal's mod still in it
+        if (!live_remove(g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + (g.anticheat.empty() ? L"It crashes " + g.name : g.name + L" has anti-cheat now") + L", so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return false; }
         refresh_derived();
+    }
+    if (!env(L"SURREAL_TEST_SLOW_START").empty()) {   // tests: Windows can take seconds to start a game, and runs Surreal's timer meanwhile
+        MSG m; ULONGLONG t0 = GetTickCount64();
+        while (GetTickCount64() - t0 < 3000) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); Sleep(10); }
     }
     e = launch_game(g, play_args(g));
     if (!e.empty()) show_toast(e, 2);
@@ -370,6 +374,7 @@ static bool start_game(const Game& g) {
 // as soon as the game isn't running.
 static ULONGLONG g_hdr_play = 0, g_hdr_seen = 0;
 static bool hdr_game_starting() { return g_hdr_play && !g_hdr_seen && GetTickCount64() - g_hdr_play < 30 * 60000; }
+static bool g_starting = false;   // the game is being started: Windows can run Surreal's timer meanwhile, which would take HDR for a leftover
 static bool g_close_after_hdr = false;   // the window was closed meanwhile
 // Changes Windows HDR away from the window's thread: a screen can take seconds to switch.
 static void hdr_job(const std::function<bool()>& work, const std::function<void(bool)>& done) {
@@ -381,12 +386,16 @@ static void hdr_job(const std::function<bool()>& work, const std::function<void(
     }).detach();
 }
 static void watch_hdr() {
-    if (A.hdr_busy) return;
+    if (A.hdr_busy || g_starting) return;
     static ULONGLONG retry = 0;
     static bool told = false;
     wstr exe = hdr_waiting_for();
-    if (exe.empty()) { retry = 0; told = false; return; }
     ULONGLONG now = GetTickCount64();
+    if (exe.empty()) {
+        told = false;
+        if (colors_waiting() && now >= retry) { retry = now + 30000; hdr_job([] { return colors_reset(); }, [](bool) {}); }
+        return;
+    }
     if (find_process(exe)) { g_hdr_seen = now; return; }
     if (hdr_game_starting() || (g_hdr_seen && now - g_hdr_seen < 10000) || now < retry) return;
     hdr_job([] { return hdr_put_back(); }, [](bool ok) {
@@ -401,6 +410,12 @@ void turn_hdr(bool on) {
         else show_toast(L"Windows didn't switch HDR. Try it in Windows' display settings.", 2);
     });
 }
+void reset_colors() {
+    hdr_job([] { return colors_reset(); }, [](bool ok) {
+        if (ok) show_toast(L"Windows' color management was switched off and on again.");
+        else show_toast(L"Windows didn't switch it. Try it in Windows' display settings, under Color profile.", 2);
+    });
+}
 void toggle_hdr_switch() {
     Game* g = G(); if (!g) return;
     if (!set_hdr_switch(*g, !A.hdr_play)) show_toast(UNSAVED, 2);
@@ -408,13 +423,16 @@ void toggle_hdr_switch() {
 }
 static void play_now(const wstr& before) {   // before: what hdr_waiting_for said before HDR was changed for this start
     Game* g = G(); if (!g) return;
-    if (!start_game(*g)) { hdr_job([before] { hdr_play_failed(before); return true; }, [](bool) {}); return; }
+    g_starting = true;
+    bool started = start_game(*g);
+    g_starting = false;
+    if (!started) { hdr_job([before] { hdr_play_failed(before); return true; }, [](bool) {}); return; }
     if (ieq(hdr_waiting_for(), file_part(g->exe))) { g_hdr_play = GetTickCount64(); g_hdr_seen = 0; }
     g_launched_id = g->id; g_launched_running = false; g_watch_started = GetTickCount64(); g_launched_ft = now_ft(); g_launched_ft_id = g->id;
     show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
 }
 void do_play() {
-    Game* g = G(); if (!g || A.busy || A.hdr_busy) return;
+    Game* g = G(); if (!g || A.busy || A.hdr_busy || g_starting) return;
     wstr before = hdr_waiting_for();
     bool want = hdr_switch(*g);
     if ((!want && before.empty()) || (want && hdr_state().on)) { hdr_before_play(*g); play_now(before); return; }
@@ -626,7 +644,7 @@ void copy_uuu_commands() {
 
 // ---------------------------------------------------------------- Live mode, proof test, restore
 void toggle_live(bool on) {
-    Game* g = G(); if (!g || !g->anticheat.empty()) return;
+    Game* g = G(); if (!g || !live_allowed(*g)) return;
     A.s.live = on;
     if (save_sel()) show_toast(on ? L"The in-game check turns on when you apply." : L"The in-game check is removed when you apply.");
 }
@@ -1597,6 +1615,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE:
         if (A.busy) return 0;
+        if (g_starting) return 0;
         if (A.hdr_busy) { g_close_after_hdr = true; return 0; }
         save_typed();
         if (wstr exe = hdr_waiting_for(); !exe.empty() && !hdr_game_starting() && !find_process(exe)) hdr_put_back();
@@ -1728,7 +1747,7 @@ static int cli(int argc, wchar_t** argv) {
         int i = game_arg(L"--apply"); if (i < 0) return 1;
         prep(i);
         bool live_added = false;
-        if (A.s.live && !live_state(*G()).installed && G()->anticheat.empty()) {
+        if (A.s.live && !live_state(*G()).installed && live_allowed(*G())) {
             wstr e;
             live_added = live_install(*G(), A.s, A.entries, nullptr, e);
             out(live_added ? L"live installed" : L"live error " + e);
@@ -1824,6 +1843,7 @@ static int cli(int argc, wchar_t** argv) {
         for (auto& row : r.rows) out(row.name + L"|" + row.wanted + L"|" + row.got + fmt(L"|%d|", row.stat) + row.note);
         out(L"caps rt=" + tri_s(A.caps.rt) + L" lumen=" + tri_s(A.caps.lumen_gi) + L" hwlumen=" + tri_s(A.caps.hw_lumen) + L" nanite=" + tri_s(A.caps.nanite) + L" readback=" + tri_s(A.caps.readback) + L" source=" + A.caps.source);
         out(fmt(L"pending %d status %d", pending_count(), A.status[i]));
+        out(L"helper " + A.live_err);
         return 0;
     }
     if (!arg(L"--engine").empty()) {   // --engine <id>: what Surreal found for a non-Unreal game

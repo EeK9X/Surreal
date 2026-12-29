@@ -34,7 +34,10 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | A game's program that can't be read for a moment (an update) never drops the saved upscaler | `test_presets.py` |
 | An upscaler picked in Surreal is offered to, and held by, the in-game check, so the game's menu can't win | `test_presets.py` |
 | DLSSX runs only once it's been picked, only for the selected game, and its errors are shown | `test_presets.py` |
-| HDR also turns on for screens that switch late or only listen to Windows' older call | `test_presets.py` |
+| HDR stays on while the game is still starting, however long Windows takes | `test_presets.py`, `ui_play.c` |
+| After HDR, Windows' color management is switched off and on again if it was on, and never left off | `test_presets.py` |
+| The in-game check is never put into a game it crashes (Dead Island 2) | `test_presets.py` |
+| HDR also turns on for screens that switch late, and a screen that never switches is reported | `test_presets.py` |
 | A game that doesn't start, or one without the switch, leaves HDR as the last game needs it | `test_presets.py` |
 | Windows HDR is turned on only with the switch on, and goes off again only if Surreal turned it on, also after Surreal was closed or uninstalled | `test_presets.py` |
 
@@ -45,6 +48,7 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | Nothing is loaded into a game with anti-cheat, also when an update adds it later | `run_tests.py`, `test_safety.py` |
 | Only the official UE4SS file is used | `test_safety.py` |
 | Turning it off takes out what Surreal added and nothing else | `test_files.py`, `test_safety.py` |
+| A crash of the helper inside the game is shown, with what to do | `run_tests.py` |
 | The mod changes and reports settings inside the game | `test_lua_mod.py` |
 
 ## Stutter check

@@ -1,6 +1,8 @@
-HDR: Windows HDR now turns on before the game starts, also on screens that take a moment to switch.
-The upscaler and its quality can be held inside the game, so the game's own menu no longer wins.
-Upscaler and HDR have their own tabs. HDR has a button to turn it on or off right away.
+HDR: Windows HDR no longer goes off again while the game is still starting.
+Colors no longer stay dull after HDR goes off, if Windows manages color for your apps.
+The upscaler and its quality can be held inside the game, so the game's own menu no longer wins (not in Dead Island 2).
+Dead Island 2: the in-game check is off, because its helper crashes the game.
+A simpler menu: fewer tabs, with Upscaler and HDR on their own. HDR has a button to turn it on or off right away.
 DLSSX: update a game's DLSS files and pick its DLSS model and quality from Surreal.
 Shorter texts, and a guide with the details behind the Guide link on every tab.
 The round arrow icons are drawn right.

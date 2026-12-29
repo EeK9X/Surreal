@@ -93,12 +93,17 @@ menu("0.000000", "False")
 check("t.MaxFPS=141" in lines(DI, "--profile", "5"), "no cap in the menu: Surreal's")
 
 # ---- the game's own menu wins over files, so Apply offers to hold an upscaler inside the game
-o = run("--shot", r"C:\surreal-presets\s.png", "--game", DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2", "--dialog", "apply")
+o = run("--shot", r"C:\surreal-presets\s.png", "--game", JD, "--profile", "0", "--pick", "upscaler=2,upscalemode=2", "--dialog", "apply")
 check("dialog Turn on the in-game check too?" in o and "menu" in o, "Apply with an upscaler picked offers the in-game check")
+def held(folder):
+    f = [os.path.join(d, "list.txt") for d, _, f in os.walk(os.path.join(C, "Games", folder)) if "list.txt" in f]
+    return open(f[0]).read() if f else ""
+run("--apply", JD, "--profile", "3", "--pick", "upscaler=2,upscalemode=2", "--live", "1")
+check("S\tr.FidelityFX.FSR3.Enabled\t1" in held("Jedi") and "S\tr.FidelityFX.FSR3.QualityMode\t1" in held("Jedi"), "the in-game check holds the upscaler and its quality")
+run("--restore", JD)
+o = run("--shot", r"C:\surreal-presets\s.png", "--game", DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2", "--dialog", "apply")
 run("--apply", DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2", "--live", "1")
-held = [os.path.join(d, "list.txt") for d, _, f in os.walk(os.path.join(C, "Games", "DeadIsland2")) if "list.txt" in f]
-held = open(held[0]).read() if held else ""
-check("S\tr.FidelityFX.FSR2.Enabled\t1" in held and "S\tr.FidelityFX.FSR2.QualityMode\t1" in held, "the in-game check holds the upscaler and its quality")
+check("in-game check too" not in o and not held("DeadIsland2"), "Dead Island 2, which the helper crashes, never gets it")
 run("--restore", DI)
 
 # ---- DLSSX, with a stand-in that answers like version 2.8.3
@@ -149,13 +154,22 @@ hdr("on"); o = hdr("play")
 check(screen() == "1" and "waiting=DeadIsland-Win64-Shipping.exe" in o, "with the switch on, Play turns HDR on and notes it")
 o = hdr("closed")
 check(screen() == "0" and "waiting= " in o, "after the game it goes off again, also from another Surreal")
-for mode, what in ("late", "a screen that switches a second after Windows says yes"), ("ignored", "a screen that only listens to the older call"):
-    screen("0"); os.environ["SURREAL_TEST_HDR_MODE"] = mode; o = hdr("play")
-    check(screen() == "1" and "ok=1" in o and "waiting=DeadIsland" in o, "HDR stays on for " + what)
-    o = hdr("closed")
-    check(screen() == "0" and "waiting= " in o, "and goes off again")
+screen("0"); os.environ["SURREAL_TEST_HDR_MODE"] = "late"; o = hdr("play")
+check(screen() == "1" and "ok=1" in o and "waiting=DeadIsland" in o, "HDR stays on for a screen that switches a second after Windows says yes")
+o = hdr("closed")
+check(screen() == "0" and "waiting= " in o, "and goes off again")
+open(scr + ".colors", "w").write("1")
+hdr("play"); check(open(scr + ".colors").read() == "1", "turning HDR on leaves Windows' color management alone")
+hdr("closed"); check(open(scr + ".colors").read() == "101", "after HDR it's switched off and on again, so colors aren't left dull")
+note = os.path.join(APP, "Data", "colors.ini"); check(not os.path.exists(note), "with nothing left to finish")
+open(scr + ".colors", "w").write("10"); open(note, "w").write("[Colors]\r\nScreen=test\r\n")
+hdr("closed"); check(open(scr + ".colors").read() == "101" and not os.path.exists(note), "stopped halfway: it's switched on again later")
+open(scr + ".colors", "w").write("0")
+hdr("play"); hdr("closed"); check(open(scr + ".colors").read() == "0", "color management the user has off stays off")
+os.environ["SURREAL_TEST_HDR_MODE"] = "ignored"; o = hdr("play")
+check(screen() == "0" and "ok=0" in o and "waiting= " in o, "a screen that never switches is reported, with nothing left noted")
 del os.environ["SURREAL_TEST_HDR_MODE"]
-check("Windows HDR on, newer call" in open(os.path.join(APP, "Data", "Logs", "surreal.log"), encoding="utf-8", errors="ignore").read(), "Windows' answers are in the log")
+check("Windows HDR on: answer 0, no change" in open(os.path.join(APP, "Data", "Logs", "surreal.log"), encoding="utf-8", errors="ignore").read(), "Windows' answers are in the log")
 hdr("play"); hdr("now"); check(screen() == "0", "the HDR tab's button turns it off"); o = hdr("now")
 check(screen() == "1" and "waiting= " in o, "HDR turned on by hand isn't turned off after a game")
 screen("1"); hdr("play"); hdr("closed")
@@ -173,6 +187,19 @@ p = subprocess.Popen([W, os.path.join(APP, "Surreal.exe")], cwd=APP, stdout=subp
 end = time.time() + 40
 while screen() != "0" and time.time() < end: time.sleep(0.5)
 check(screen() == "0", "opening Surreal turns off HDR left on by the last one")
+subprocess.run([W, "taskkill", "/f", "/im", "Surreal.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); p.wait(30)
+# Play in the window: Windows can run Surreal's timer while it starts the game, and HDR must stay on then.
+def build(src, out): subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode" if "wmain" in open(src).read() else "-O2", "-o", out, src, "-lgdi32"], check=True)
+quick = os.path.join(APP, "quick.c"); open(quick, "w").write("int main(void) { return 0; }\n")
+build(quick, os.path.join(C, "Games", "Hellblade2", "Hellblade2.exe")); build(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_play.c"), os.path.join(APP, "ui_play.exe"))
+hdr("on", HB); screen("0")   # the first game in the list, which the window opens with
+log = os.path.join(APP, "Data", "Logs", "surreal.log"); open(log, "w").close()
+p = subprocess.Popen([W, os.path.join(APP, "Surreal.exe")], cwd=APP, env={**os.environ, "SURREAL_TEST_SLOW_START": "1"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+subprocess.run([W, os.path.join(APP, "ui_play.exe")], cwd=APP, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(7)
+said = open(log, encoding="utf-8", errors="ignore").read()
+check("Windows HDR on" in said, "Play turns HDR on")
+check(screen() == "1" and "Windows HDR off" not in said, "HDR stays on while the game is still starting")
+if screen() != "1": print("  log: " + said.replace("\n", " | "))
 subprocess.run([W, "taskkill", "/f", "/im", "Surreal.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); p.wait(30)
 os.remove(scr); o = hdr("play")
 check("ok=0" in o and "waiting= " in o, "a screen without HDR: nothing changed, nothing noted")

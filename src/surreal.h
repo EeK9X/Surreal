@@ -231,6 +231,7 @@ struct LiveState {
     bool present() const { return installed || ours; }   // something of Surreal's to take out
 };
 LiveState live_state(const Game& g);
+bool live_allowed(const Game& g);                // false: anti-cheat, or a game the helper crashes
 wstr live_problem(const LiveState& s);           // from UE4SS.log: why it didn't start, empty if it did
 // Downloads (or reuses) UE4SS, installs it with Surreal's mod. progress(text, fraction)
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err);
@@ -249,7 +250,7 @@ bool game_has_file(const Game& g, const wchar_t* file_name);               // fr
 bool nvidia_gpu();
 
 // ---------------------------------------------------------------- Windows HDR (hdr.cpp)
-struct HdrState { bool supported = false, on = false; wstr screen; };
+struct HdrState { bool supported = false, on = false, colors = false; wstr screen; };   // colors: Windows manages color for apps
 HdrState hdr_state();                            // the main screen
 bool hdr_switch(const Game& g);                  // turn Windows HDR on for this game (Experimental, off by default)
 bool set_hdr_switch(const Game& g, bool on);
@@ -257,6 +258,8 @@ bool hdr_turn(bool on);                          // now, by hand. This and the n
 bool hdr_before_play(const Game& g);             // false: it's wanted but couldn't be turned on
 wstr hdr_waiting_for();                          // the program Surreal turned HDR on for; empty: nothing to put back
 bool hdr_put_back();                             // off again, if Surreal turned it on
+bool colors_reset();                            // Windows' color management off and on again: it can stop working after HDR. Waits, like the ones above
+bool colors_waiting();                          // Surreal was stopped between that off and on
 void hdr_play_failed(const wstr& before);        // the game didn't start: back to what hdr_waiting_for said before Play
 Tri game_hdr(const Game& g);                     // the game's own HDR switch, from its settings file
 bool renodx_installed(const Game& g);

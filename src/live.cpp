@@ -150,8 +150,13 @@ LiveState live_state(const Game& g) {
     s.installed = s.ue4ss && is_file(mod_dir(s) + L"Scripts\\main.lua");
     return s;
 }
-// Why the helper didn't start, from UE4SS.log. Read again only when the log changed. For the window's thread.
+// Dead Island 2's engine is changed so much that UE4SS 4.0.0 looks for functions in the wrong places and crashes while starting.
+bool live_allowed(const Game& g) { return g.anticheat.empty() && !ieq(g.project, L"DeadIsland"); }
+// Why the helper didn't start, or that it crashed the game. The log is read again only when it changed. For the window's thread.
 wstr live_problem(const LiveState& s) {
+    // UE4SS leaves a crash_*.dmp next to itself. One from before the last Apply is an old story.
+    if (s.installed) for (auto& f : list_dir(s.ue4ss_dir, L"crash_*.dmp"))
+        if (file_time(s.ue4ss_dir + f) > file_time(mod_dir(s) + L"Scripts\\main.lua")) return L"it crashed with the game. Switch this off and press Apply.";
     static wstr path, found; static unsigned long long when = 0, size = 0;
     wstr p = s.ue4ss_dir + L"UE4SS.log";
     if (s.ue4ss_dir.empty() || !is_file(p)) return wstr();
@@ -359,6 +364,7 @@ static bool remove_ours(const Game& g) {
 }
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err) {
     if (!g.anticheat.empty()) { err = L"Live mode isn't available for games with anti-cheat (" + g.anticheat + L")."; return false; }
+    if (!live_allowed(g)) { err = L"The in-game check isn't available for this game: its helper (UE4SS) crashes it."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
     if (!dir_writable(g.bin_dir)) { err = L"Surreal can't write to the game's folder (" + g.bin_dir + L"). Run Surreal as administrator, or move the game."; return false; }
     if (!settle_folder(g, err)) return false;   // so uninstall knows about it, whatever happens next

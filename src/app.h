@@ -3,7 +3,7 @@
 #include "surreal.h"
 #include "ui.h"
 
-enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_UPSCALER, TAB_HDR };   // drawn in tab_order (views.cpp); numbers kept for --tab
+enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_UPSCALER, TAB_HDR };   // grouped in GROUPS (views.cpp); numbers kept for --tab
 enum BtnKind { K_PRIMARY, K_SECONDARY, K_GHOST, K_DANGER };
 enum GameStatus { GS_NONE, GS_APPLIED, GS_VERIFIED, GS_WARN };
 
@@ -162,6 +162,7 @@ void game_settings_flow();
 void rescan_upscalers();
 void toggle_hdr_switch();
 void turn_hdr(bool on);           // Windows HDR now
+void reset_colors();              // Windows' color management off and on again
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)
 void ishimura_switch_flow();
 void rebuild_cache_flow();

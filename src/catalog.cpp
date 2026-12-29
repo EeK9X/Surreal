@@ -261,7 +261,7 @@ const int TWEAK_COUNT = sizeof(TWEAKS) / sizeof(TWEAKS[0]);
 
 const wchar_t* const PROFILE_NAMES[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom", L"Least stutter" };
 const wchar_t* cat_name(int c) {
-    switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input lag"; case C_UPSCALER: return L"Upscaler"; }
+    switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input and startup"; case C_UPSCALER: return L"Upscaler"; }
     return L"";
 }
 bool tweak_for_game(const Tweak& t, const Game& g) {

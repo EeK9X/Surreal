@@ -383,7 +383,7 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     // A game update can add anti-cheat later: then the in-game check comes out, whatever the setting says.
     {
         LiveState ls = live_state(g);
-        bool on = s.live && g.anticheat.empty();
+        bool on = s.live && live_allowed(g);
         wstr le;
         if (on && ls.installed) live_write_list(g, s, es, le);
         else if (!on && ls.present()) live_remove(g, le);

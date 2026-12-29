@@ -318,34 +318,109 @@ static void play_button(R pr) {
 }
 static float play_w() { return btn_w(pending_count() > 0 ? L"Apply & Play" : L"Play", true); }
 static float g_tabs_y = 0;   // where the tab strip sits in the scrolled content
-static const int TAB_ORDER[] = { TAB_OVERVIEW, TAB_MYSETUP, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_UPSCALER, TAB_LIGHTING, TAB_HDR, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED };
-static const wchar_t* TAB_NAMES[] = { L"Overview", L"Stutter", L"Clarity", L"Quality", L"Lighting", L"Input lag", L"Verify", L"Tools", L"Advanced", L"My setup", L"Upscaler", L"HDR" };
-static void draw_tabs(float x0, float w, float y) {
-    float tbx = x0 + PAD;
-    ui.line(x0, y + 43.5f, x0 + w, y + 43.5f, T.border);
-    auto setting = [](int t) { return cat_of_tab(t) >= 0 || t == TAB_HDR; };
-    int first_set = -1, n = 0;
-    float need = 0;
-    for (int t : TAB_ORDER) {
-        if (!tab_shown(t)) continue;
-        if (first_set < 0 && setting(t)) first_set = t;
-        need += ui.text_w(TAB_NAMES[t], F_BODY_B) + (t == first_set || t == TAB_VERIFY ? 10 : 0);
-        ++n;
+static const wchar_t* TAB_NAMES[] = { L"Overview", L"Stutter", L"Clarity", L"Quality", L"Lighting", L"Input and startup", L"Verify", L"Tools", L"Advanced", L"My setup", L"Upscaler", L"HDR" };
+// The strip shows groups; a group with several pages has a page switch under the strip.
+struct TabGroup { const wchar_t* name; std::vector<int> pages; };
+static const TabGroup GROUPS[] = {
+    { L"Overview", { TAB_OVERVIEW } }, { L"Performance", { TAB_STUTTER, TAB_INPUT } }, { L"Graphics", { TAB_QUALITY, TAB_CLARITY, TAB_LIGHTING } },
+    { L"Upscaler", { TAB_UPSCALER } }, { L"HDR", { TAB_HDR } }, { L"Verify", { TAB_VERIFY } }, { L"More", { TAB_MYSETUP, TAB_TOOLS, TAB_ADVANCED } },
+};
+static std::vector<int> pages_shown(const TabGroup& gr) {
+    std::vector<int> out;
+    for (int t : gr.pages) if (tab_shown(t)) out.push_back(t);
+    return out;
+}
+static void guide_link(float right, float y) {   // the guide's section for this page
+    float gw = ui.text_w(L"Guide", F_SMALL_B) + 18;
+    if (link(uid("guide"), right - gw, y, L"Guide", F_SMALL_B)) {
+        wstr part = lower(TAB_NAMES[A.tab]);
+        ui.defer([part] { if (!open_shell(GUIDE_URL + replace_all(part, L" ", L"-"))) show_toast(L"Couldn't open the browser.", 2); });
     }
-    float pad = std::max(4.f, std::min(12.f, (w - 2 * PAD - need) / (2 * std::max(n, 1))));   // narrow windows: tighter, so every tab fits
-    for (int t : TAB_ORDER) {
-        if (!tab_shown(t)) continue;
-        if (t == first_set || t == TAB_VERIFY) { ui.line(tbx + 4, y + 14, tbx + 4, y + 30, T.border2); tbx += 10; }
-        float w1 = ui.text_w(TAB_NAMES[t], F_BODY_B);
+}
+static void draw_tabs(float x0, float w, float y) {
+    static int last[std::size(GROUPS)] = {};   // the page each group was left on
+    const float pad = 12;
+    float tbx = x0 + PAD - pad;   // the first name lines up with the content
+    ui.line(x0, y + 43.5f, x0 + w, y + 43.5f, T.border);
+    for (int i = 0; i < (int)std::size(GROUPS); ++i) {
+        std::vector<int> pages = pages_shown(GROUPS[i]);
+        if (pages.empty()) continue;
+        bool on = false, changed = false;
+        for (int t : pages) { on = on || A.tab == t; changed = changed || (cat_of_tab(t) >= 0 && cat_changed(cat_of_tab(t))); }
+        if (on) last[i] = A.tab;
+        const wchar_t* name = pages.size() == 1 ? TAB_NAMES[pages[0]] : GROUPS[i].name;
+        float w1 = ui.text_w(name, F_BODY_B);
         R tr(tbx, y, w1 + pad * 2, 44);
-        int id = uid("tab", t), cat = cat_of_tab(t);
-        bool hot = ui.hit(id, tr), on = A.tab == t;
-        ui.text(R(tr.x + pad, y, w1 + 2, 44), TAB_NAMES[t], F_BODY_B, on ? T.text : hot ? mix(T.text, T.text2, 0.4f) : T.text2);
-        if (cat >= 0 && cat_changed(cat)) ui.circle(tr.x + pad + w1 + 2, y + 14, 2.5f, T.acc);
+        int id = uid("tab", i);
+        bool hot = ui.hit(id, tr);
+        ui.text(R(tr.x + pad, y, w1 + 2, 44), name, F_BODY_B, on ? T.text : hot ? mix(T.text, T.text2, 0.4f) : T.text2);
+        if (changed) ui.circle(tr.x + pad + w1 + 4, y + 14, 2.5f, T.acc);
         if (on) ui.fill(R(tr.x + pad - 2, y + 41, tr.w - pad * 2 + 4, 3), T.acc, 1.5f);
-        if (ui.take_click(id)) { int k = t; ui.defer([k] { A.tab = k; A.body_scroll = std::min(A.body_scroll, g_tabs_y - 56); if (A.body_scroll < 0) A.body_scroll = 0; }); }
+        if (ui.take_click(id)) {
+            int k = std::find(pages.begin(), pages.end(), last[i]) != pages.end() ? last[i] : pages[0];
+            ui.defer([k] { A.tab = k; A.body_scroll = std::max(0.f, std::min(A.body_scroll, g_tabs_y - 56)); });
+        }
         tbx += tr.w;
     }
+    guide_link(x0 + w - PAD, y + 12);
+}
+static float draw_pages(float x, float y) {   // the page switch of the group in use
+    for (auto& gr : GROUPS) {
+        std::vector<int> pages = pages_shown(gr);
+        auto at = std::find(pages.begin(), pages.end(), A.tab);
+        if (at == pages.end() || pages.size() < 2) continue;
+        std::vector<wstr> labels;
+        for (int t : pages) labels.push_back(TAB_NAMES[t]);
+        int c = segmented(uid("page"), R(x, y, seg_w(labels), SEG_H), labels, (int)(at - pages.begin()));
+        if (c >= 0) go_tab(pages[c]);
+        return y + SEG_H + 20;
+    }
+    return y;
+}
+static float draw_presets(float x, float y, float w) {
+    Game& g = *G();
+    // profile bar, then its description on its own line (other engines: Game's own and Recommended; none without fixes)
+    auto profile_text = [&](const wstr& d) {
+        float dw = std::min(w, 1040.f), dh = std::min(ui.text_h(d, F_SMALL, dw), 34.f);
+        ui.text(R(x, y + SEG_H + 8, dw, dh + 2), d, F_SMALL, T.text2, A_LEFT, true);
+        return SEG_H + 8 + dh + 20;
+    };
+    if (g.unreal()) {
+        int prof = detect_profile(A.s, g, A.caps);
+        std::vector<int> shown = { P_GAME, P_FIXES, P_STUTTER, P_RECOMMENDED, P_MAX };
+        if (prof == P_CUSTOM) shown.push_back(P_CUSTOM);
+        std::vector<wstr> labels;
+        for (int p : shown) labels.push_back(PROFILE_NAMES[p]);
+        int at = (int)(std::find(shown.begin(), shown.end(), prof) - shown.begin());
+        float sw = seg_w(labels, 3);
+        int c = segmented(uid("profile"), R(x, y, sw, SEG_H), labels, at, !A.busy, 3);
+        if (c >= 0 && c != at && shown[c] != P_CUSTOM) ui.defer([p = shown[c]] { set_profile(p); });
+        static const wchar_t* pdesc[] = {
+            L"The game exactly as it shipped.",
+            L"Stutter fixes and the effects most people turn off. Visuals otherwise unchanged.",
+            L"Fixes plus quality and lighting upgrades worth their cost.",
+            L"Everything at its highest, past the game's own menus. Costs frame rate.",
+            L"Your own mix. Pick a profile to start again from it.",
+        };
+        wstr pd = prof == P_STUTTER ? L"Stutter fixes picked for this PC" + this_pc_text() + L"." : wstr(pdesc[prof]);
+        if (prof == P_GAME && A.my.have && !A.mys.surreal) pd = A.mys.mine_off ? L"The game's own settings. Your saved lines are switched off: see My setup." : L"My setup is in the game. Pick a profile to use Surreal's instead.";
+        else if (prof == P_GAME && A.my_now > 0) pd = L"The game's own settings plus your own lines. My setup can save them.";
+        y += profile_text(pd);
+    } else if (engine_has_tweaks(g)) {
+        int prof = detect_profile(A.s, g, A.caps);
+        int seg = prof == P_GAME ? 0 : prof == P_CUSTOM ? 2 : 1;
+        std::vector<wstr> labels = { L"Game's own", L"Recommended" };
+        if (prof == P_CUSTOM) labels.push_back(L"Custom");
+        float sw = seg_w(labels, 1);
+        int c = segmented(uid("profile"), R(x, y, sw, SEG_H), labels, seg, !A.busy, 1);
+        if (c >= 0 && c <= 1 && c != seg) { int p = c == 0 ? P_GAME : P_RECOMMENDED; ui.defer([p] { set_profile(p); }); }
+        wstr d = prof == P_GAME ? L"The game exactly as it shipped."
+               : prof == P_CUSTOM ? L"Your own mix. Pick a profile to start again from it."
+               : g.engine == E_UNITY ? L"Stutter and input-lag fixes. Visuals unchanged. Experimental options stay off."
+               : L"Smoother frame pacing and an even frame-rate cap. Visuals unchanged except motion blur off.";
+        y += profile_text(d);
+    }
+    return y;
 }
 static float draw_header(float x0, float w) {
     Game& g = *G();
@@ -371,63 +446,14 @@ static float draw_header(float x0, float w) {
     wstr meta = g.unreal() ? L"Unreal Engine " + g.ver_text() + (g.ver_guessed ? L" (estimated)" : L"") : g.engine_name();
     if (!g.store_text().empty()) meta += dot + g.store_text();
     meta += g.anticheat.empty() ? dot + wstr(L"No anti-cheat") : dot + g.anticheat;
-    if (g.unreal()) meta += g.config_confirmed ? dot + wstr(L"Settings folder found") : dot + wstr(L"Settings folder not confirmed");
+    if (g.unreal()) meta += g.config_confirmed ? wstr() : dot + wstr(L"Settings folder not confirmed");
     else if (g.engine == E_UNITY) meta += dot + wstr(is_file(g.data_dir + L"boot.config") ? L"Settings file found" : is_dir(g.data_dir) ? L"Data folder found" : L"Data folder not found");
     else if (ishimura_game(g)) meta += dot + wstr(A.ish.installed ? L"Ishimura Patch installed" : L"Ishimura Patch not installed");
     else if (!engine_has_tweaks(g)) meta += dot + wstr(L"Stutter check only");
     ui.text(R(tx, HERO - 40, tw, 20), meta, F_SMALL, T.text2);
-    // profile bar, then its description on its own line (other engines: Game's own and Recommended; none without fixes)
-    float y = HERO + 16;
-    auto profile_text = [&](const wstr& d) {
-        float dw = std::min(w - 2 * PAD, 1040.f), dh = std::min(ui.text_h(d, F_SMALL, dw), 34.f);
-        ui.text(R(tx, y + SEG_H + 8, dw, dh + 2), d, F_SMALL, T.text2, A_LEFT, true);
-        return SEG_H + 8 + dh + 12;
-    };
-    if (g.unreal()) {
-        int prof = detect_profile(A.s, g, A.caps);
-        std::vector<int> shown = { P_GAME, P_FIXES, P_STUTTER, P_RECOMMENDED, P_MAX };
-        if (prof == P_CUSTOM) shown.push_back(P_CUSTOM);
-        std::vector<wstr> labels;
-        for (int p : shown) labels.push_back(PROFILE_NAMES[p]);
-        int at = (int)(std::find(shown.begin(), shown.end(), prof) - shown.begin());
-        float sw = seg_w(labels, 3);
-        int c = segmented(uid("profile"), R(tx, y, sw, SEG_H), labels, at, !A.busy, 3);
-        if (c >= 0 && c != at && shown[c] != P_CUSTOM) ui.defer([p = shown[c]] { set_profile(p); });
-        static const wchar_t* pdesc[] = {
-            L"The game exactly as it shipped.",
-            L"Stutter fixes and the effects most people turn off. Visuals otherwise unchanged.",
-            L"Fixes plus quality and lighting upgrades worth their cost.",
-            L"Everything at its highest, past the game's own menus. Costs frame rate.",
-            L"Your own mix. Pick a profile to start again from it.",
-        };
-        wstr pd = prof == P_STUTTER ? L"Stutter fixes picked for this PC" + this_pc_text() + L". Upgrades that cost frame rate stay off." : wstr(pdesc[prof]);
-        if (prof == P_GAME && A.my.have && !A.mys.surreal) pd = A.mys.mine_off ? L"The game's own settings. Your saved lines are switched off: see My setup." : L"My setup is in the game. Pick a profile to use Surreal's instead.";
-        else if (prof == P_GAME && A.my_now > 0) pd = L"The game's own settings plus your own lines. My setup can save them.";
-        y += profile_text(pd);
-    } else if (engine_has_tweaks(g)) {
-        int prof = detect_profile(A.s, g, A.caps);
-        int seg = prof == P_GAME ? 0 : prof == P_CUSTOM ? 2 : 1;
-        std::vector<wstr> labels = { L"Game's own", L"Recommended" };
-        if (prof == P_CUSTOM) labels.push_back(L"Custom");
-        float sw = seg_w(labels, 1);
-        int c = segmented(uid("profile"), R(tx, y, sw, SEG_H), labels, seg, !A.busy, 1);
-        if (c >= 0 && c <= 1 && c != seg) { int p = c == 0 ? P_GAME : P_RECOMMENDED; ui.defer([p] { set_profile(p); }); }
-        wstr d = prof == P_GAME ? L"The game exactly as it shipped."
-               : prof == P_CUSTOM ? L"Your own mix. Pick a profile to start again from it."
-               : g.engine == E_UNITY ? L"Stutter and input-lag fixes. Visuals unchanged. Experimental options stay off."
-               : L"Smoother frame pacing and an even frame-rate cap. Visuals unchanged except motion blur off.";
-        y += profile_text(d);
-    }
-    // The guide's section for this tab, top right.
-    float gw = ui.text_w(L"Guide", F_SMALL_B) + 18;
-    if (link(uid("guide"), x0 + w - PAD - gw, HERO + 21, L"Guide", F_SMALL_B)) {
-        wstr part = lower(TAB_NAMES[A.tab]);
-        ui.defer([part] { if (!open_shell(GUIDE_URL + replace_all(part, L" ", L"-"))) show_toast(L"Couldn't open the browser.", 2); });
-    }
-    if (!g.unreal() && !engine_has_tweaks(g)) y += 32;
-    g_tabs_y = y;
-    draw_tabs(x0, w, y);
-    return y + 44;
+    g_tabs_y = HERO + 8;
+    draw_tabs(x0, w, g_tabs_y);
+    return draw_pages(tx, g_tabs_y + 44 + 24);
 }
 // Shown once the hero scrolls away: a compact bar with the title and Play, and the tab strip under it.
 static float draw_sticky(float x0, float w) {
@@ -819,7 +845,7 @@ static void draw_overview(float x, float y0, float w, float& y) {
           L"The game's last settings layer. Beats its presets and menus.", A.applied_ever ? (A.report.ini_intact ? 1 : 2) : 0);
     layer(I_SHIELD, L"Second settings layer" + wstr(A.s.device_profile ? L"" : L" (off)"),
           L"For games that set the same values themselves.", A.s.device_profile && A.applied_ever ? 1 : 0);
-    wstr live_d = !g.anticheat.empty() ? L"Not available with anti-cheat." : ls.installed ? (A.live_err.empty() ? L"Sets every value inside the game and reads it back." : L"The helper reported a problem: " + A.live_err)
+    wstr live_d = !g.anticheat.empty() ? L"Not available with anti-cheat." : !live_allowed(g) ? L"Not available: its helper crashes this game." : ls.installed ? (A.live_err.empty() ? L"Sets every value inside the game and reads it back." : L"The helper reported a problem: " + A.live_err)
                                    : L"Off. Turn it on under Verify.";
     layer(I_TARGET, L"In-game check" + wstr(ls.installed ? L" (on)" : L""), live_d, ls.installed ? (A.live_err.empty() ? 1 : 2) : 0);
     y += hh + 12;
@@ -936,8 +962,9 @@ static void draw_verify(float x, float y0, float w, float& y) {
     const LiveState& ls = A.ls;
     wstr note;
     if (!g.anticheat.empty()) note = L"Not available: " + g.anticheat + L" is in this game, and loading anything into it could get you banned." + wstr(A.live_left ? L" It's still in the game from before: press Apply to take it out." : L"");
+    else if (!live_allowed(g)) note = L"Not available: the helper (UE4SS) crashes this game." + wstr(A.live_left ? L" It's still in the game from before: press Apply to take it out." : L"");
     else if (ls.ue4ss && !ls.ours) note = L"This game already has the helper (UE4SS); Surreal only adds its own small mod.";
-    if (!A.live_err.empty()) note = L"The helper reported: " + A.live_err;
+    if (live_allowed(g) && !A.live_err.empty()) note = L"The helper reported: " + A.live_err;
     caps_label(x + 4, y, L"How Surreal makes sure");
     y += 24;
     wstr b1 = L"Holds every value in the running game. Downloads a free helper (UE4SS, 9 MB) once.";
@@ -946,7 +973,7 @@ static void draw_verify(float x, float y0, float w, float& y) {
     float h1 = option_h(w, b1, note), h2 = option_h(w, b2, L""), h3 = option_h(w, b3, L"");
     card(R(x, y, w, h1 + h2 + h3));
     bool clk = false;
-    option_row(R(x, y, w, h1), L"In-game check", b1, A.s.live, uid("live"), g.anticheat.empty() && !A.busy, clk, note, false);
+    option_row(R(x, y, w, h1), L"In-game check", b1, A.s.live, uid("live"), live_allowed(g) && !A.busy, clk, note, false);
     if (clk) { bool v = !A.s.live; ui.defer([v] { toggle_live(v); }); }
     option_row(R(x, y + h1, w, h2), L"Lock the settings file", b2, A.s.lock_file, uid("lock"), !A.busy, clk, L"", false);
     if (clk) ui.defer([] { A.s.lock_file = !A.s.lock_file; save_sel(); });
@@ -1281,6 +1308,7 @@ static void draw_upscaler(float x, float y0, float w, float& y) {
         if (upscaling_picked()) {
             bool clicked = false;
             if (!g.anticheat.empty()) y += banner(x, y, w, 2, L"The game's menu can overrule this", L"Pick the same there. The in-game check isn't available with anti-cheat.") + 24;
+            else if (!live_allowed(g)) y += banner(x, y, w, 2, L"Pick the upscaler in the game's menu", L"The menu wins over the choice here, and the in-game check doesn't work in this game.") + 24;
             else if (!A.s.live) y += banner(x, y, w, 2, L"The game's menu can overrule this", L"The in-game check holds your choice while you play.", L"Turn on", uid("hold"), &clicked) + 24;
             else y += banner(x, y, w, 1, L"Held in the game", L"The in-game check sets your choice each time you play, whatever the menu says.") + 24;
             if (clicked) ui.defer([] { toggle_live(true); });
@@ -1342,6 +1370,11 @@ static void draw_hdr(float x, float y0, float w, float& y) {
     }
     if (button(uid("hdropen"), R(bx, by, btn_w(L"Open display settings", false), 36), L"Open display settings", K_SECONDARY)) ui.defer([] { open_shell(L"ms-settings:display"); });
     y += h + 12;
+    if (hd.colors && !hd.on) {
+        bool clicked = false;
+        y += banner(x, y, w, 0, L"Colors dull after HDR?", L"Windows can lose its color management when HDR goes off. This switches it off and on again.", L"Fix colors", uid("colors"), &clicked) + 12;
+        if (clicked) ui.defer([] { reset_colors(); });
+    }
     if (hd.supported || A.hdr_play) {
         const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off after the game.";
         h = option_h(w, sb, L"");
@@ -1894,11 +1927,11 @@ void draw_app() {
         A.body_scroll = std::max(0.f, std::min(A.body_scroll, A.body_max));
         ui.push_clip(view);
         ui.translate(0, -A.body_scroll);
-        float y = draw_header(x0, w) + 24;
+        float y = draw_header(x0, w);
         float cw = std::min(w - 2 * PAD, 1040.f), cx = x0 + PAD;
         float end = y;
         switch (A.tab) {
-        case TAB_OVERVIEW: draw_overview(cx, y, cw, end); break;
+        case TAB_OVERVIEW: draw_overview(cx, draw_presets(cx, y, cw), cw, end); break;
         case TAB_UPSCALER: draw_upscaler(cx, y, cw, end); break;
         case TAB_HDR: draw_hdr(cx, y, cw, end); break;
         case TAB_VERIFY: draw_verify(cx, y, cw, end); break;
