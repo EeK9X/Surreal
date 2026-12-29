@@ -83,7 +83,7 @@ DlssxGame dlssx_look(const wstr& exe, const Game& g) {
         else if (starts_with_i(l, L"scale: ")) d.scale = l.substr(7);
         else if (starts_with_i(l, L"dll: ")) d.dll = l.substr(5);
     }
-    dlssx_run(exe, g, L"--list {game}", files, err);
+    if (!dlssx_run(exe, g, L"--list {game}", files, err)) d.blocked = true;   // it couldn't say whether the game has anti-cheat
     for (auto& l : files) {
         if (starts_with_i(l, L"dll: ") && l.find(L" backup ") != wstr::npos) d.originals = true;
         else if (starts_with_i(l, L"flag: ")) d.blocked = true;

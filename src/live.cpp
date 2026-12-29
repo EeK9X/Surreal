@@ -105,6 +105,7 @@ local function pass()
         local want = num(it.value)
         local got = read(it.name)
         if first then it.before = got end
+        if want ~= nil and same(got, want) then it.tries = 0 end   -- it held: the game changing it again later is a new start
         if it.kind == "S" and want ~= nil and not same(got, want) and it.tries < 5 then
             exec(it.name .. " " .. it.value)
             it.tries = it.tries + 1
@@ -295,6 +296,21 @@ static bool write_mods_txt(const wstr& dir, bool own, bool include, bool console
     } else if (t.blank()) return delete_file(t.path);
     return t.bytes() == before || write_file(t.path, t.bytes());
 }
+static const char* PAUSED = "#proof# ";
+// The proof test shows the settings file's 25% resolution, so the mod must not set its own over it meanwhile.
+bool live_pause_scale(const Game& g, bool pause) {
+    LiveState st = live_state(g);
+    wstr f = mod_dir(st) + L"list.txt", err;
+    TextFile t;
+    if (!st.installed || !is_file(f)) return true;
+    if (!t.load(f, err)) return false;
+    wstr mark = widen(PAUSED);
+    for (auto& l : t.lines) {
+        if (starts_with_i(l, mark)) l = l.substr(mark.size());
+        if (pause && l.find(L"\tr.ScreenPercentage\t") == 1) l = mark + l;
+    }
+    return write_file(f, t.bytes());
+}
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err) {
     LiveState st = live_state(g);
     if (!st.installed) { err = L"Live mode isn't installed in this game."; return false; }
@@ -303,6 +319,7 @@ bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>
         if (ieq(e.file, L"DeviceProfiles")) continue;
         bool engine_cvar = ieq(e.file, L"Engine") && (ieq(e.section, L"SystemSettings") || ieq(e.section, L"ConsoleVariables")) && e.key.find(L'.') != wstr::npos;
         if (!engine_cvar) continue;
+        if (ieq(e.key, L"r.ScreenPercentage") && proof_test_on(g)) o += PAUSED;
         o += narrow((e.cvar && !e.startup ? L"S\t" : L"V\t") + e.key + L"\t" + e.value) + "\n";
     }
     if (!write_file(mod_dir(st) + L"list.txt", o)) { err = L"Couldn't write Live mode's list in the game folder."; return false; }

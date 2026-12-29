@@ -287,7 +287,9 @@ static void finish_apply(bool play_after, bool live_added = false) {
                       + L" Start-up options work when you start the game with Play here.";
     if (!r.error.empty()) show_dialog(L"Applied, with a note", r.error, { L"OK" }, 0, nullptr);
     else show_toast(msg);
-    if (play_after) do_play();
+    if (!play_after) return;
+    if (A.dlg) A.dlg->done = [](int) { do_play(); };   // a note to read first
+    else do_play();
 }
 void do_apply(bool play_after) {
     Game* g = G(); if (!g || A.busy) return;
@@ -368,13 +370,14 @@ static bool start_game(const Game& g) {
 // as soon as the game isn't running.
 static ULONGLONG g_hdr_play = 0, g_hdr_seen = 0;
 static bool hdr_game_starting() { return g_hdr_play && !g_hdr_seen && GetTickCount64() - g_hdr_play < 30 * 60000; }
+static bool g_close_after_hdr = false;   // the window was closed meanwhile
 // Changes Windows HDR away from the window's thread: a screen can take seconds to switch.
 static void hdr_job(const std::function<bool()>& work, const std::function<void(bool)>& done) {
     if (A.hdr_busy) return;
     A.hdr_busy = true;
     std::thread([work, done] {
         bool ok = work();
-        post_ui([ok, done] { A.hdr_busy = false; A.hdr = hdr_state(); done(ok); invalidate(); });
+        post_ui([ok, done] { A.hdr_busy = false; A.hdr = hdr_state(); done(ok); invalidate(); if (g_close_after_hdr) PostMessageW(A.hwnd, WM_CLOSE, 0, 0); });
     }).detach();
 }
 static void watch_hdr() {
@@ -572,30 +575,34 @@ void pick_uuu_client() {
     set_uuu_client(p); settings_changed(); find_tools();
 }
 // DLSSX (EeK's own app) runs as a separate program, away from the window's thread. note: what to show when it worked.
-static void dlssx_job(const std::vector<wstr>& commands, const wstr& note) {
-    Game* g = G(); if (!g || A.dlssx.empty() || A.dlssx_busy) return;
-    A.dlssx_busy = true;
+// files: it changes the game's files, so nothing else may happen meanwhile.
+static void dlssx_job(const std::vector<wstr>& commands, const wstr& note, bool files = false) {
+    Game* g = G(); if (!g || A.dlssx.empty()) return;
+    if (A.dlssx_busy) { show_toast(L"DLSSX is still busy. Try again in a moment.", 2); return; }
+    if (files && game_running(*g)) { A.running = true; show_toast(L"Close the game first.", 2); return; }
+    A.dlssx_busy = true; A.dlssx_stale = false;
+    if (files) { show_progress(L"Changing DLSS files", L"DLSSX is working on this game's files."); A.dlg->cancelable = false; }
     invalidate();
-    std::thread([g = *g, exe = A.dlssx, commands, note] {
+    std::thread([g = *g, exe = A.dlssx, commands, note, files] {
         wstr err; std::vector<wstr> lines;
         for (auto& c : commands) if (err.empty()) dlssx_run(exe, g, c, lines, err);
         DlssxGame now = dlssx_look(exe, g);
-        post_ui([err, note, now] {
+        post_ui([err, note, now, files] {
+            if (files) end_progress();
             A.dlssx_busy = false; A.dlssx_now = now;
-            if (!err.empty()) show_dialog(L"DLSSX couldn't do that", err, { L"OK" }, 0, nullptr);
+            if (!err.empty()) show_toast(err, 2);
             else if (!note.empty()) { show_toast(note); if (G()) { A.upscalers = game_upscalers(*G(), true); refresh_derived(); } }
             invalidate();
         });
     }).detach();
 }
-void dlssx_look_if_needed() { if (!A.dlssx.empty() && !A.dlssx_old && G() && A.dlssx_now.id != G()->id) dlssx_job({}, L""); }
+void dlssx_look_if_needed() { if (!A.dlssx.empty() && !A.dlssx_old && G() && !A.dlssx_busy && (A.dlssx_stale || A.dlssx_now.id != G()->id)) dlssx_job({}, L""); }
 void dlssx_set(const wchar_t* option, const wstr& value) { dlssx_job({ wstr(L"--driver {game} ") + option + L" \"" + value + L"\"" }, L"Saved in the NVIDIA driver. It works from the game's next start."); }
 void dlssx_files_flow(bool update) {
     Game* g = G(); if (!g) return;
-    if (game_running(*g)) { A.running = true; show_toast(L"Close the game first.", 2); return; }
-    if (!update) { dlssx_job({ L"--restore {game}" }, L"The game's original DLSS files are back."); return; }
+    if (!update) { dlssx_job({ L"--restore {game}" }, L"The game's original DLSS files are back.", true); return; }
     show_dialog(L"Update this game's DLSS files?", L"DLSSX replaces them with the newest ones in its library and keeps the originals.\n\nDon't do this in a game with online anti-cheat: it can get you banned.",
-                { L"Cancel", L"Update DLSS files" }, 1, [](int b) { if (b == 1) dlssx_job({ L"--swap {game}" }, L"DLSSX is done. Look at the versions below."); });
+                { L"Cancel", L"Update DLSS files" }, 1, [](int b) { if (b == 1) dlssx_job({ L"--swap {game}" }, L"DLSSX is done. Look at the versions below.", true); });
 }
 void pick_dlssx() {
     wstr p = pick(false, L"Find DLSSX.exe", L"DLSSX.exe", L"DLSSX.exe");
@@ -865,6 +872,7 @@ bool tab_shown(int tab) {
     Game* g = G();
     if (tab == TAB_MYSETUP) return g && g->unreal();
     if (!g || g->unreal()) return true;
+    if (tab == TAB_TOOLS) return engine_has_tweaks(*g) || g->engine == E_RE;   // nothing there for the others
     if (tab >= TAB_STUTTER && tab <= TAB_INPUT) return tab_count_for(*g, tab - TAB_STUTTER) > 0;
     return true;
 }
@@ -1019,7 +1027,7 @@ void game_settings_flow() {
 }
 void rescan_upscalers() {
     Game* g = G(); if (!g) return;
-    A.upscalers = game_upscalers(*g, true);
+    A.upscalers = game_upscalers(*g, true); A.dlssx_stale = true;
     refresh_derived();   // Ray Reconstruction rows depend on what was found
     show_toast(A.upscalers.empty() ? L"Still no DLSS, FSR or XeSS files in the game folder." : fmt(L"Found %d.", (int)A.upscalers.size()));
 }
@@ -1490,7 +1498,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         SetTimer(h, TM_TICK, 1500, nullptr);
         return 0;
     }
-    case WM_ACTIVATE: if (LOWORD(wp) != WA_INACTIVE) find_tools(); break;
+    case WM_ACTIVATE: if (LOWORD(wp) != WA_INACTIVE) { find_tools(); A.dlssx_stale = true; } break;   // back from DLSSX, for example
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); paint(); return 0; }
     case WM_SIZE:
@@ -1588,7 +1596,8 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CLOSE:
-        if (A.busy || A.hdr_busy) return 0;
+        if (A.busy) return 0;
+        if (A.hdr_busy) { g_close_after_hdr = true; return 0; }
         save_typed();
         if (wstr exe = hdr_waiting_for(); !exe.empty() && !hdr_game_starting() && !find_process(exe)) hdr_put_back();
         { WINDOWPLACEMENT wpl = { sizeof(wpl) }; GetWindowPlacement(h, &wpl);   // where it was, not its size

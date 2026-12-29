@@ -430,7 +430,9 @@ bool proof_test(const Game& g, bool on, wstr& err) {
         if (!on && t.blank() && ini_read(gf, L"Created", f) == L"1") { c.gone = true; c.now.clear(); }
         changes.push_back(c);
     }
-    return (!on || make_backup(g, err)) && commit(changes, err);
+    if ((on && !make_backup(g, err)) || !commit(changes, err)) return false;
+    if (!live_pause_scale(g, on)) { err = L"Couldn't write the in-game check's list in the game folder."; return false; }
+    return true;
 }
 
 // ---------------------------------------------------------------- verification

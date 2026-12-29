@@ -32,6 +32,7 @@ int wmain(int argc, wchar_t** argv) {
         if (!wcscmp(mode, L"--restore")) swapped = 0;
         fprintf(o, "dll: SR %s nvngx_dlss.dll\r\n%s", swapped ? "310.5.0.0 backup 3.7.0.0" : "3.7.0.0", bad ? "error: Can't write to the game's folder. (admin)\r\n" : "ok: 1\r\n");
     }
+    if (refuse == 2 && !wcscmp(mode, L"--list")) return 1;
     fclose(o);
     f = _wfopen(path, L"w");
     fwprintf(f, L"%ls\n%ls\n%ls\n%d %d", preset, scale, dll, swapped, refuse);

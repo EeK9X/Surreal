@@ -95,6 +95,7 @@ struct AppState {
     wstr dlssx, dlssx_version;      // DLSSX.exe picked by the user
     bool dlssx_old = false;         // too old to work with
     bool dlssx_busy = false;        // it's running for Surreal
+    bool dlssx_stale = false;       // ask again: it may have changed something meanwhile
     DlssxGame dlssx_now;            // what it said about the selected game
     bool uuu_dump = false;          // UUU left a dump next to the game
     bool live_left = false;         // the game has anti-cheat now, but the in-game check is still in it

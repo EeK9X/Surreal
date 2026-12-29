@@ -313,7 +313,7 @@ static bool cat_changed(int cat) {
 }
 static void play_button(R pr) {
     bool pend = pending_count() > 0;
-    bool ok_play = !A.running && !A.busy;
+    bool ok_play = !A.running && !A.busy && !A.hdr_busy;
     if (button(uid("play"), pr, A.running ? L"Running" : pend ? L"Apply & Play" : L"Play", K_PRIMARY, I_PLAY, ok_play)) ui.defer([pend] { if (pend) do_apply(true); else do_play(); });
 }
 static float play_w() { return btn_w(pending_count() > 0 ? L"Apply & Play" : L"Play", true); }
@@ -374,7 +374,7 @@ static float draw_header(float x0, float w) {
     if (g.unreal()) meta += g.config_confirmed ? dot + wstr(L"Settings folder found") : dot + wstr(L"Settings folder not confirmed");
     else if (g.engine == E_UNITY) meta += dot + wstr(is_file(g.data_dir + L"boot.config") ? L"Settings file found" : is_dir(g.data_dir) ? L"Data folder found" : L"Data folder not found");
     else if (ishimura_game(g)) meta += dot + wstr(A.ish.installed ? L"Ishimura Patch installed" : L"Ishimura Patch not installed");
-    else if (!engine_has_tweaks(g)) meta += dot + wstr(L"Stutter check and tools only");
+    else if (!engine_has_tweaks(g)) meta += dot + wstr(L"Stutter check only");
     ui.text(R(tx, HERO - 40, tw, 20), meta, F_SMALL, T.text2);
     // profile bar, then its description on its own line (other engines: Game's own and Recommended; none without fixes)
     float y = HERO + 16;
@@ -742,7 +742,7 @@ static void draw_overview_other(float x, float y0, float w, float& y) {
         ws.push_back({ I_FOLDER, A.applied_ever ? 1 : 0, L"user.cfg next to the game", L"Newer games may ignore it: run the proof test under Verify." });
         if (A.ish.installed) ws.push_back({ I_TOOL, A.applied_ever ? 1 : 0, L"Ishimura Patch's settings file", L"Only the options you pick change. Restore puts them back." });
     } else {
-        ws.push_back({ I_SHIELD, 0, L"Nothing in the game is changed", L"Surreal can measure its stutter and point you to tools." });
+        ws.push_back({ I_SHIELD, 0, L"Nothing in the game is changed", L"Surreal can measure its stutter." });
     }
     fh = 16 + 26;
     for (auto& f : ws) fh += fact_h(iw, f.d);

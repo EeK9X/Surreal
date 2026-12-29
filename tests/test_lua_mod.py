@@ -64,6 +64,9 @@ g.loop()
 rep = open(os.path.join(mod, "report.txt")).read().splitlines()
 rows = {l.split("\t")[1]: l.split("\t") for l in rep if l.startswith("R\t")}
 check(rows["r.SceneColorFringeQuality"][4] == "reasserted" and g.cvars["r.SceneColorFringeQuality"] == 0, "drifted value is set again")
+for _ in range(8):   # the game's menu keeps changing it, with the value holding in between
+    g.cvars["r.SceneColorFringeQuality"] = 1; g.loop(); g.loop()
+check(g.cvars["r.SceneColorFringeQuality"] == 0, "a value the game changes again and again is still held")
 for _ in range(10): g.loop()
 locked = [c for c in g.executed.values() if c.startswith("r.Cheat.Locked")]
 check(len(locked) <= 5, "gives up re-setting a value after 5 tries (%d)" % len(locked))

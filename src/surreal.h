@@ -235,6 +235,7 @@ wstr live_problem(const LiveState& s);           // from UE4SS.log: why it didn'
 // Downloads (or reuses) UE4SS, installs it with Surreal's mod. progress(text, fraction)
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err);
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err);
+bool live_pause_scale(const Game& g, bool pause);   // for the proof test
 bool live_remove(const Game& g, wstr& err);
 wstr ue4ss_cache_dir();
 void delete_ue4ss_cache();

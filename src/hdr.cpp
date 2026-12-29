@@ -64,9 +64,10 @@ static LONG ask(const Screen& s, bool on, bool newer) {   // Windows' answer to 
     return DisplayConfigSetDeviceInfo(&r.header);
 }
 // Windows says yes before the screen has switched, so this waits for the change and tries the older call if the newer one did nothing.
-static bool set_on(const Screen& s, bool on) {
+// always: asks even when it already looks right, to undo a change that may still be on its way.
+static bool set_on(const Screen& s, bool on, bool always) {
     bool sup;
-    if (is_on(s, sup) == on) return true;
+    if (!always && is_on(s, sup) == on) return true;
     for (bool newer : { true, false }) {
         ULONGLONG t0 = GetTickCount64();
         LONG r = ask(s, on, newer);
@@ -82,8 +83,8 @@ HdrState hdr_state() {
     for (auto& s : screens()) if (s.main) { h.on = is_on(s, h.supported); h.screen = s.path; break; }
     return h;
 }
-static bool set_screen(const wstr& path, bool on) {
-    for (auto& s : screens()) if (ieq(s.path, path)) return set_on(s, on);
+static bool set_screen(const wstr& path, bool on, bool always = false) {
+    for (auto& s : screens()) if (ieq(s.path, path)) return set_on(s, on, always);
     log_line(L"Windows HDR: the screen isn't connected");
     return false;
 }
@@ -114,7 +115,7 @@ bool hdr_before_play(const Game& g) {
     // Written down first, so it's undone even if Surreal or Windows stops in between.
     if (!h.supported || !ini_write(note_file(), L"HDR", L"Screen", &h.screen) || !ini_write(note_file(), L"HDR", L"Exe", &exe)) return false;
     if (set_screen(h.screen, true)) return true;
-    hdr_put_back();
+    if (set_screen(h.screen, false, true)) delete_file(note_file());
     return false;
 }
 void hdr_play_failed(const wstr& before) {
