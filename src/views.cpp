@@ -1234,7 +1234,7 @@ static void draw_dlssx(float x, float& y, float w) {
     wstr body = !found ? L"Updates DLSS files and picks DLSS models for games that can't do it themselves."
               : A.dlssx_old ? wstr(L"This copy is ") + A.dlssx_version + L". Surreal needs " + DLSSX_MIN + L" or newer: update it in DLSSX."
               : known && !d.error.empty() ? d.error
-              : wstr(L"These are NVIDIA driver settings for this game. They win over the choices above.");
+              : wstr(L"NVIDIA driver settings for this game, which win over the choices above.");
     float ix = x + 60, iw = w - 80, bh = ui.text_h(body, F_SMALL, iw);
     bool rows = ready && !(known && !d.error.empty());
     float h = 16 + 24 + bh + 14 + (rows ? 3 * 40 + 8 : 0) + 36 + 18;
