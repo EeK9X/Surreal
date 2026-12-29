@@ -285,6 +285,18 @@ static void draw_sidebar() {
 }
 
 // ---------------------------------------------------------------- header, profile bar, tabs
+// " (NVIDIA GeForce RTX 4090 24 GB, 8 cores, 32 GB memory, 144 Hz)": what Least stutter goes by.
+static wstr this_pc_text() {
+    wstr o, gpu = gpu_name();
+    auto add = [&](const wstr& s) { o += (o.empty() ? L"" : L", ") + s; };
+    unsigned long long vram = gpu_vram_mb(nullptr), ram = ram_mb();
+    if (!gpu.empty()) add(gpu + (vram ? fmt(L" %llu GB", (vram + 512) / 1024) : wstr()));
+    if (cpu_cores()) add(fmt(L"%d cores", cpu_cores()));
+    if (ram) add(fmt(L"%llu GB memory", (ram + 1023) / 1024));
+    static const int hz = refresh_rate();
+    add(fmt(L"%d Hz", hz));
+    return L" (" + o + L")";
+}
 static int cat_of_tab(int t) { return t >= TAB_STUTTER && t <= TAB_INPUT ? t - TAB_STUTTER : -1; }
 static int active_count(int cat) {
     Game* g = G(); if (!g) return 0;
@@ -380,11 +392,14 @@ static float draw_header(float x0, float w) {
     };
     if (g.unreal()) {
         int prof = detect_profile(A.s, g, A.caps);
-        std::vector<wstr> labels = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality" };
-        if (prof == P_CUSTOM) labels.push_back(L"Custom");
-        float sw = seg_w(labels, 2);
-        int c = segmented(uid("profile"), R(tx, y, sw, SEG_H), labels, prof, !A.busy, 2);
-        if (c >= 0 && c <= P_MAX && c != prof) ui.defer([c] { set_profile(c); });
+        std::vector<int> shown = { P_GAME, P_FIXES, P_STUTTER, P_RECOMMENDED, P_MAX };
+        if (prof == P_CUSTOM) shown.push_back(P_CUSTOM);
+        std::vector<wstr> labels;
+        for (int p : shown) labels.push_back(PROFILE_NAMES[p]);
+        int at = (int)(std::find(shown.begin(), shown.end(), prof) - shown.begin());
+        float sw = seg_w(labels, 3);
+        int c = segmented(uid("profile"), R(tx, y, sw, SEG_H), labels, at, !A.busy, 3);
+        if (c >= 0 && c != at && shown[c] != P_CUSTOM) ui.defer([p = shown[c]] { set_profile(p); });
         static const wchar_t* pdesc[] = {
             L"The game exactly as it shipped.",
             L"Stutter fixes and the effects most people turn off. Visuals otherwise unchanged.",
@@ -392,7 +407,7 @@ static float draw_header(float x0, float w) {
             L"Everything at its highest, including settings past the game's menus. Costs frame rate.",
             L"Your own mix. Pick a profile to start again from it.",
         };
-        wstr pd = pdesc[prof];
+        wstr pd = prof == P_STUTTER ? L"Stutter fixes picked for this PC" + this_pc_text() + L". Upgrades that cost frame rate stay off." : wstr(pdesc[prof]);
         if (prof == P_GAME && A.my.have && !A.mys.surreal) pd = A.mys.mine_off ? L"The game's own settings. Your saved lines are switched off: see My setup." : L"My setup is in the game. Pick a profile to use Surreal's settings instead.";
         else if (prof == P_GAME && A.my_now > 0) pd = L"The game's own settings plus the lines already in its files. My setup can save and compare them.";
         y += profile_text(pd);
@@ -444,7 +459,9 @@ static wstr flags_note(const Tweak& t) {
     if (t.flags & F_ARGS) n += L"Only works when you start the game with Play here. ";
     return trim(n);
 }
-static std::vector<wstr> choice_labels(const Tweak& t) { std::vector<wstr> l; for (int i = 0; i < t.count(); ++i) l.push_back(t.ch[i].label); return l; }
+// The choices this game can use; the others aren't drawn.
+static std::vector<int> choices_shown(const Tweak& t) { std::vector<int> v; for (int i = 0; i < t.count(); ++i) if (choice_usable(t, i, *G())) v.push_back(i); return v; }
+static std::vector<wstr> choice_labels(const Tweak& t) { std::vector<wstr> l; for (int i : choices_shown(t)) l.push_back(t.ch[i].label); return l; }
 static bool use_toggle(const Tweak& t) { return t.count() == 2 && ieq(t.ch[1].label, L"On"); }
 static float ctrl_w(const Tweak& t) { return use_toggle(t) ? 40 : seg_w(choice_labels(t)); }
 static float row_h(const Tweak& t, float w, const Availability& a) {
@@ -487,8 +504,10 @@ static void draw_row(const Tweak& t, R r, bool last) {
     if (use_toggle(t)) {
         if (toggle(uid(t.id), R(cx, r.cy() - 10, 40, 20), ch > 0, usable)) { const Tweak* tp = &t; int v = ch > 0 ? 0 : 1; ui.defer([tp, v] { set_pick(*tp, v); }); }
     } else {
-        int c = segmented(uid(t.id), R(cx, r.cy() - SEG_H / 2, cw, SEG_H), choice_labels(t), usable ? ch : 0, usable);
-        if (c >= 0 && c != ch) { const Tweak* tp = &t; ui.defer([tp, c] { set_pick(*tp, c); }); }
+        auto shown = choices_shown(t);
+        int at = usable ? (int)(std::find(shown.begin(), shown.end(), ch) - shown.begin()) : 0;
+        int c = segmented(uid(t.id), R(cx, r.cy() - SEG_H / 2, cw, SEG_H), choice_labels(t), at, usable);
+        if (c >= 0 && c != at) { const Tweak* tp = &t; ui.defer([tp, ch = shown[c]] { set_pick(*tp, ch); }); }
     }
     if (!last) ui.line(r.x + 20, r.b() - 0.5f, r.r() - 20, r.b() - 0.5f, T.border);
 }
@@ -1141,7 +1160,7 @@ static void draw_tools(float x, float y0, float w, float& y) {
     // upscalers and frame generation the game ships
     {
         const auto& ups = A.upscalers;
-        wstr intro = ups.empty() ? (g.unreal() ? L"No DLSS, FSR or XeSS files in the game folder. The game may use Unreal's own upscaler (TSR)." : L"No DLSS, FSR or XeSS files in the game folder. The game may use its own upscaler.")
+        wstr intro = ups.empty() ? (choice_usable(TWEAKS[tweak_index("upscalemode")], 3, g) ? L"No separate DLSS, FSR or XeSS files in the game folder. The Quality tab has the upscalers built into the game." : g.unreal() ? L"No DLSS, FSR or XeSS files in the game folder. The game may use Unreal's own upscaler (TSR)." : L"No DLSS, FSR or XeSS files in the game folder. The game may use its own upscaler.")
                                  : L"What the game folder ships, with each file's version.";
         float tw = w - 80;
         float ih = ui.text_h(intro, F_SMALL, tw);
@@ -1172,6 +1191,27 @@ static void draw_tools(float x, float y0, float w, float& y) {
         }
         if (button(uid("upsagain"), R(x + 60, y + h - 54, btn_w(L"Look again", true), 36), L"Look again", K_SECONDARY, I_REFRESH)) ui.defer([] { rescan_upscalers(); });
         y += h + 12;
+    }
+    // Windows HDR
+    {
+        const HdrState& hd = A.hdr;
+        wstr body = !hd.supported ? L"Windows reports no HDR on your main screen."
+                  : hd.on ? L"Windows HDR is on for your main screen."
+                  : L"Windows HDR is off for your main screen. Turn it on before you start the game: a game or mod that starts without it stays in SDR.";
+        if (A.game_hdr != T_UNKNOWN) body += A.game_hdr == T_YES ? L" The game's settings file says its own HDR is on." : L" The game's settings file says its own HDR is off.";
+        if (A.renodx) body += L"\nRenoDX is in this game. It needs Windows HDR. Its page says whether the game's own HDR should be on or off.";
+        h = tool_card(x, y, w, I_SPARK, L"HDR", !hd.supported ? L"NOT AVAILABLE" : hd.on ? L"ON" : L"OFF", !hd.supported ? 0 : hd.on ? 1 : A.renodx ? 2 : 0, body);
+        if (button(uid("hdropen"), R(x + 60, y + h - 54, btn_w(L"Open display settings", false), 36), L"Open display settings", K_SECONDARY)) ui.defer([] { open_shell(L"ms-settings:display"); });
+        y += h + 12;
+        if (hd.supported || A.hdr_play) {
+            wstr sb = L"Experimental. Turns Windows HDR on for your main screen when you press Play here, and off again when the game closes if it was off before. The screen goes black for a moment. If you close Surreal while playing, HDR goes off the next time you open it.";
+            h = 16 + 24 + ui.text_h(sb, F_SMALL, w - 112) + 16;
+            card(R(x, y, w, h));
+            bool clk = false;
+            option_row(R(x, y, w, h), L"Turn on Windows HDR for this game", sb, A.hdr_play, uid("hdrplay"), !A.busy, clk, L"", true);
+            if (clk) ui.defer([] { toggle_hdr_switch(); });
+            y += h + 12;
+        }
     }
     if (!g.unreal()) {
         if (engine_has_tweaks(g)) {
@@ -1275,7 +1315,7 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
     else if (!A.mys.surreal && A.mys.matches) sel = 1;
     else if (A.mys.surreal) pillt = L"Surreal's settings plus your lines";
     else pillt = L"Changed since you saved it";
-    wstr surreal_name = PROFILE_NAMES[std::max(0, std::min(A.cmp_profile, (int)P_CUSTOM))];
+    wstr surreal_name = PROFILE_NAMES[A.cmp_profile];
     wstr desc = sel == 0 ? L"The game's own settings. Your lines and Surreal's are switched off."
               : sel == 1 ? L"Your saved files, exactly as they were. Surreal adds nothing."
               : sel == 2 ? L"The game's own settings plus Surreal's " + surreal_name + L" profile."

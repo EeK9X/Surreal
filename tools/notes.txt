@@ -1,1 +1,4 @@
-Dead Island 2 has its own setting for grass and trees far away, on the Quality tab. It leaves fire, gas and other effects alone.
+Pick the upscaler (DLSS, FSR, XeSS or Unreal's own), its quality and the DLSS model on the Quality tab. Your choice stays when you switch presets, so Max quality can keep your upscaler on.
+New preset, Least stutter: stutter fixes picked for your graphics card, processor, memory and screen.
+The Tools tab shows whether Windows HDR and the game's own HDR are on, and finds RenoDX.
+Experimental, off by default: Surreal can turn Windows HDR on when you press Play and off again after the game. Turn it on per game under Tools, HDR.

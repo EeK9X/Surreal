@@ -56,13 +56,34 @@ The one exception is optional: on first run Surreal asks whether to keep a backu
 ## How to use it
 
 1. Pick a game on the left. Steam, Epic Games, GOG, the Xbox app and the EA app are found automatically. Use Add game for anything else: pick the game's program file (.exe).
-2. Choose a profile: Fixes only, Recommended or Max quality. Fine-tune any tab if you want.
+2. Choose a profile: Fixes only, Least stutter, Recommended or Max quality. Fine-tune any tab if you want.
 3. Press Apply (or Apply & Play).
 4. Start the game once and close it. Surreal checks what took effect and shows it on the Verify tab.
 
 For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub and checked against the official file) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat. If a game update adds anti-cheat later, Surreal tells you and takes the check out when you next press Apply or Play.
 
 Some games get fixes made just for them. Star Wars Jedi: Survivor has the hidden camera and animation stutter fix that Digital Foundry found, on the Stutter tab under "Fixes for this game". Dead Island 2 has a fix for grass and trees that lose detail a short way ahead, on the Quality tab. The Jedi fix only works inside the running game, so turn on the in-game check (or use UUU).
+
+## Upscalers
+
+The Quality tab can set the game's upscaler (DLSS, FSR, XeSS or Unreal's own), how much it upscales, and the DLSS model (K, L or M). Surreal reads the game's program to see which ones are built in and lists only those. Your choice stays when you switch profiles; Game's own clears it.
+
+DLSS needs an RTX card. The model choice needs a game with a recent DLSS version. If OptiScaler is in the game, keep one of the game's own upscalers on here and pick the final one in OptiScaler's menu.
+
+## Least stutter
+
+This profile turns on the stutter fixes and leaves out upgrades that cost frame rate. It also looks at your PC:
+
+- Less than 8 GB of graphics memory: smaller shadow maps.
+- Up to 4 processor cores: a slightly shorter view distance.
+- Less than 16 GB of memory: leaves out the two fixes that keep more in memory.
+- A screen of 100 Hz or more: a frame-rate cap 3 under the refresh rate, unless the game's menu already has a lower one.
+
+## HDR
+
+Tools shows whether Windows HDR is on for your main screen, what the game's settings file says about its own HDR, and whether RenoDX is installed. RenoDX needs Windows HDR on before the game starts.
+
+There is also an experimental switch per game, off by default. It turns Windows HDR on when you press Play in Surreal and off again when the game closes. If HDR was already on, Surreal leaves it on. If you close Surreal while playing, HDR goes off the next time you open it.
 
 ## My setup
 
@@ -122,6 +143,7 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | `winmm.dll` renamed to `dinput8.dll` (Ishimura Patch's loader) | Dead Space's game folder | Only when you press Switch to EA app version | Switch back, or uninstall |
 | The game's shader cache, moved | RE Engine game folder to `Data\Backups` | Only when you press Rebuild shader cache | Put the old one back |
 | UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall. Mods you added to that UE4SS stay in `ue4ss\Mods` |
+| Windows HDR on the main screen | A Windows display setting | Only with the experimental switch on, when you press Play | Surreal, when the game closes, the next time it opens, or at uninstall |
 | PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\Surreal-PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
 | Settings backup | `%APPDATA%\Surreal Settings`, or `Surreal Settings` inside a chosen folder (1.8.3 and older: the chosen folder itself) | Only if you opt in, or when you uninstall and keep your settings | Uninstall with "delete everything", which deletes only Surreal's files there |
 | Update download, settings copy before an update | `Data\update`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |

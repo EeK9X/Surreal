@@ -89,6 +89,8 @@ std::vector<wstr> reg_subkeys(HKEY root, const wstr& key, bool wow64_32 = false)
 wstr exe_dir();                                           // Surreal's own folder (from the module path)
 wstr env(const wchar_t* name);
 unsigned long long gpu_vram_mb(wstr* name);
+unsigned long long ram_mb();                              // installed memory, 0 if unknown
+int cpu_cores();                                          // physical cores, 0 if unknown
 wstr gpu_name();                                          // the main graphics card ("NVIDIA GeForce RTX 4090"), cached
 wstr file_version(const wstr& path);                      // "310.2.1.0", empty if none
 bool ultrawide_display();

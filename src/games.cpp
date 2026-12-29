@@ -2,6 +2,7 @@
 #include "surreal.h"
 #include <algorithm>
 #include <cwctype>
+#include <mutex>
 
 wstr Game::store_text() const {
     switch (store) { case ST_STEAM: return L"Steam"; case ST_EPIC: return L"Epic Games"; case ST_GOG: return L"GOG"; case ST_XBOX: return L"Xbox app"; case ST_EA: return L"EA app"; default: return L""; }
@@ -62,22 +63,31 @@ static bool looks_unreal(const wstr& root) {
 }
 
 // ---------------------------------------------------------------- engine version
-// "++UE5+Release-5.3" (UTF-16) is compiled into nearly every Unreal executable. Cached per exe build.
-static bool build_string(const wstr& exe, int& major, int& minor, bool& readable) {
-    readable = false;
+// Reads the program in parts and calls look(part, length, stop) until it returns true: only strings starting before stop are looked
+// at, so one that may be cut off at the end comes again with the next part. False: the file can't be read right now.
+static bool read_program(const wstr& exe, const std::function<bool(const char*, size_t, size_t)>& look) {
     HANDLE f = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (f == INVALID_HANDLE_VALUE) return false;
-    readable = true;
     std::vector<char> buf(4 << 20);
     size_t kept = 0; DWORD got;
+    bool ok = true;
+    for (bool more = true; more; ) {
+        if (!ReadFile(f, buf.data() + kept, (DWORD)(buf.size() - kept), &got, nullptr)) { got = 0; ok = false; }
+        more = got > 0;
+        size_t len = kept + got, tail = more ? 160 : 8;
+        if (look(buf.data(), len, len > tail ? len - tail : 0)) break;
+        kept = std::min<size_t>(len, 160);
+        memmove(buf.data(), buf.data() + len - kept, kept);
+    }
+    CloseHandle(f);
+    return ok;
+}
+// "++UE5+Release-5.3" (UTF-16) is compiled into nearly every Unreal executable. Cached per exe build.
+static bool build_string(const wstr& exe, int& major, int& minor, bool& readable) {
     static const char marker[] = { '+', 0, '+', 0, 'U', 0, 'E', 0 };
     bool found = false;
-    for (bool more = true; more && !found; ) {
-        if (!ReadFile(f, buf.data() + kept, (DWORD)(buf.size() - kept), &got, nullptr)) got = 0;
-        more = got > 0;
-        size_t len = kept + got;
-        // A string that may be cut off at the end is looked at with the next part.
-        for (size_t i = 0; i + (more ? 160 : 8) < len && !found; ++i) {
+    readable = read_program(exe, [&](const char* buf, size_t len, size_t stop) {
+        for (size_t i = 0; i < stop && !found; ++i) {
             if (memcmp(&buf[i], marker, 8) != 0) continue;
             // read up to 60 UTF-16 chars
             wstr s;
@@ -92,11 +102,69 @@ static bool build_string(const wstr& exe, int& major, int& minor, bool& readable
                     }
             }
         }
-        kept = std::min<size_t>(len, 160);
-        memmove(buf.data(), buf.data() + len - kept, kept);
-    }
-    CloseHandle(f);
+        return found;
+    });
     return found;
+}
+static wstr program_key(const Game& g) {
+    return widen(sha256_bytes(narrow(lower(fmt(L"%s|%llu|%llu", g.exe.c_str(), file_size(g.exe), file_time(g.exe))))).substr(0, 16));
+}
+// In ProgramName's order. A setting's name ends with a zero. The others are parts of a setting's help text: they show which numbers it
+// takes, because DLSS and XeSS changed theirs between versions.
+struct Mark { const wchar_t* text; bool whole; };
+static const Mark MARKS[PN_COUNT] = {
+    { L"r.ScreenPercentage", true }, { L"r.NGX.DLSS.Enable", true }, { L"r.NGX.DLSS.Quality", true }, { L"-2: Ultra Performance", false }, { L"r.NGX.DLSS.DLAA.Enable", true },
+    { L"r.NGX.DLSS.Preset", true }, { L"Force preset K", false }, { L"Force preset L", false }, { L"Force preset M", false },
+    { L"r.FidelityFX.FSR4.Enabled", true }, { L"r.FidelityFX.FSR.Enabled", true }, { L"r.FidelityFX.FSR3.Enabled", true }, { L"r.FidelityFX.FSR2.Enabled", true },
+    { L"r.XeSS.Enabled", true }, { L"5: Ultra Quality Plus", false },
+};
+static std::mutex g_program_lock;
+static std::map<wstr, unsigned> g_program;   // game id -> one bit per ProgramName
+static const unsigned UNREAD = 1u << 31;     // couldn't be read, for example during an update: read again next time
+bool program_tried(const Game& g) { std::lock_guard<std::mutex> l(g_program_lock); return g_program.count(g.id) > 0; }
+bool program_known(const Game& g) { std::lock_guard<std::mutex> l(g_program_lock); auto it = g_program.find(g.id); return it != g_program.end() && it->second != UNREAD; }
+bool program_has(const Game& g, int name) {
+    std::lock_guard<std::mutex> l(g_program_lock);
+    auto it = g_program.find(g.id);
+    return it != g_program.end() && (it->second >> name & 1);
+}
+void program_read(const Game& g) {
+    if (!g.unreal() || program_known(g)) return;
+    wstr cache = g_data_dir + L"Cache\\engines.ini", key = program_key(g), saved = ini_read(cache, L"Upscalers", key);
+    unsigned bits = (unsigned)wcstoul(saved.c_str(), nullptr, 10);
+    if (saved.empty()) {
+        std::vector<str> marks;
+        for (auto& m : MARKS) { str b; for (const wchar_t* p = m.text; *p; ++p) { b += (char)*p; b += '\0'; } if (m.whole) b += str(2, '\0'); marks.push_back(b); }
+        bool first[256] = {};
+        for (auto& m : marks) first[(unsigned char)m[0]] = true;
+        bool ok = read_program(g.exe, [&](const char* buf, size_t len, size_t stop) {
+            for (size_t i = 0; i < stop; ++i) {
+                if (!first[(unsigned char)buf[i]] || buf[i + 1]) continue;
+                for (int k = 0; k < PN_COUNT; ++k) if (i + marks[k].size() <= len && !memcmp(buf + i, marks[k].data(), marks[k].size())) bits |= 1u << k;
+            }
+            return false;
+        });
+        if (ok) { wstr v = fmt(L"%u", bits); ini_write(cache, L"Upscalers", key, &v); }
+        else bits = UNREAD;
+    }
+    std::lock_guard<std::mutex> l(g_program_lock);
+    g_program[g.id] = bits;
+}
+wstr menu_setting(const Game& g, const wchar_t* key) {
+    str raw; int enc;
+    if (!g.unreal() || g.config_dir.empty() || !read_file(g.config_dir + L"GameUserSettings.ini", raw)) return L"";
+    for (auto& l : split(decode_text(raw, &enc), L'\n')) { size_t eq = l.find(L'='); if (eq != wstr::npos && ieq(trim(l.substr(0, eq)), key)) return trim(l.substr(eq + 1)); }
+    return L"";
+}
+int menu_fps_cap(const Game& g) {
+    struct Seen { ULONGLONG at; int cap; };
+    static std::map<wstr, Seen> seen;
+    ULONGLONG now = GetTickCount64();
+    auto it = seen.find(g.id);
+    if (it != seen.end() && now - it->second.at < 2000) return it->second.cap;
+    int cap = _wtoi(menu_setting(g, L"FrameRateLimit").c_str());
+    seen[g.id] = { now, cap };
+    return cap;
 }
 static int utoc_version(const wstr& paks) {
     int best = 0;
@@ -130,9 +198,8 @@ static int pak_version(const wstr& paks) {
 }
 void detect_engine(Game& g) {
     wstr cache = g_data_dir + L"Cache\\engines.ini";
-    wstr key = fmt(L"%s|%llu|%llu", g.exe.c_str(), file_size(g.exe), file_time(g.exe));
-    str hk = sha256_bytes(narrow(lower(key))).substr(0, 16);
-    wstr cached = ini_read(cache, L"Engines", widen(hk));
+    wstr key = program_key(g);
+    wstr cached = ini_read(cache, L"Engines", key);
     if (!cached.empty()) {
         auto p = split(cached, L'|');
         if (p.size() >= 4) { g.ue_major = _wtoi(p[0].c_str()); g.ue_minor = _wtoi(p[1].c_str()); g.ver_guessed = p[2] == L"1"; g.ver_source = p[3]; return; }
@@ -158,7 +225,7 @@ void detect_engine(Game& g) {
     }
     if (!readable) return;   // in use or not allowed right now: a guess isn't worth keeping
     wstr val = fmt(L"%d|%d|%d|%s", g.ue_major, g.ue_minor, g.ver_guessed ? 1 : 0, g.ver_source.c_str());
-    ini_write(cache, L"Engines", widen(hk), &val);
+    ini_write(cache, L"Engines", key, &val);
 }
 
 // ---------------------------------------------------------------- anti-cheat (names only; nothing is opened or run)

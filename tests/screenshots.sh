@@ -11,7 +11,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$D"; mkdir -p "$D/shots" "$O"
 cp "$EXE" "$D/"
 rm -rf "$P/drive_c/users/$(id -un)/AppData/LocalLow/Pine Studio" "$P/drive_c/users/$(id -un)/AppData/Local/Hellblade2" "$P/drive_c/users/$(id -un)/AppData/Local/Oregon" "$P/drive_c/users/$(id -un)/AppData/Local/Arena" "$P/drive_c/users/$(id -un)/AppData/Local/End" "$P/drive_c/users/$(id -un)/AppData/Local/SwGame" "$P/drive_c/users/$(id -un)/AppData/Local/DeadIsland"
-export SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090"
+export SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090" SURREAL_TEST_PC="32768|8" SURREAL_TEST_HZ=144 SURREAL_TEST_HDR='C:\surreal\screen.txt'
+printf 1 > "$D/screen.txt"
 python3 "$HERE/make_fixtures.py" "$P" "$D/Data" >/dev/null
 cd "$D" || exit 1
 HB=manual:c383ce3ae00f; HOL=manual:8def512991de; FF=manual:36904a21f95f; AC=manual:d1b136c8dd1d
@@ -99,7 +100,6 @@ rshot verify --game $HB --tab 6 --scroll 640
 rshot tools --game $HB --tab 7
 rshot settings --game $HB --settings
 # 1.2: other engines
-export SURREAL_TEST_HZ=144
 add_id() { run --add "$1" --name "$2"; sed -n 's/^added \([^ ]*\).*/\1/p' o.txt | tr -d '\r'; }
 UN=$(add_id 'C:\Games\Valley' 'Valley Days')
 DS=$(add_id 'C:\Games\Dead Space' 'Dead Space')

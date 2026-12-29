@@ -321,6 +321,33 @@ static unsigned long long gpu_probe(wstr* name) {
     return best;
 }
 wstr gpu_name() { wstr n; gpu_vram_mb(&n); return n; }
+// Tests: SURREAL_TEST_PC="<memory in MB>|<cores>" stands in for this PC.
+static bool test_pc(unsigned long long& mb, int& cores) {
+    auto p = split(env(L"SURREAL_TEST_PC"), L'|');
+    if (p.size() != 2) return false;
+    mb = wcstoull(p[0].c_str(), nullptr, 10); cores = _wtoi(p[1].c_str());
+    return true;
+}
+struct Pc { unsigned long long mb = 0; int cores = 0; };
+static const Pc& this_pc() {
+    static const Pc pc = [] {
+        Pc p;
+        if (test_pc(p.mb, p.cores)) return p;
+        MEMORYSTATUSEX m = {}; m.dwLength = sizeof(m);
+        ULONGLONG kb = 0;
+        if (GetPhysicallyInstalledSystemMemory(&kb) && kb) p.mb = kb >> 10;   // with the part built-in graphics keep for themselves
+        else if (GlobalMemoryStatusEx(&m)) p.mb = m.ullTotalPhys >> 20;
+        DWORD n = 0;
+        GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &n);
+        std::vector<char> b(n);
+        if (n && GetLogicalProcessorInformationEx(RelationProcessorCore, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)b.data(), &n))
+            for (DWORD at = 0; at < n; at += ((SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)(b.data() + at))->Size) ++p.cores;
+        return p;
+    }();
+    return pc;
+}
+unsigned long long ram_mb() { return this_pc().mb; }
+int cpu_cores() { return this_pc().cores; }
 wstr file_version(const wstr& path) {
     DWORD h = 0, n = GetFileVersionInfoSizeW(path.c_str(), &h);
     if (!n) return wstr();

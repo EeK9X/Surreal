@@ -52,6 +52,10 @@ const Tweak TWEAKS[] = {
   L"Sizes the texture pool for your graphics card, so textures don't stall or blur while streaming.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Match my graphics card", L"r.Streaming.PoolSize={POOL}\nr.Streaming.LimitPoolSizeToVRAM=1" }, END_CH } },
 
+{ "areas", C_STUTTER, L"Streaming and memory", L"Bring in new areas in smaller steps",
+  L"Spends less time per frame adding a new area to the world, which hitches as you move. Things far ahead can appear a moment later. Least stutter turns it on.",
+  400, 9999, 0, 0, { 0, 0, 0 }, { GAME_OWN, { L"On", L"[Engine:/Script/Engine.StreamingSettings]s.LevelStreamingActorsUpdateTimeLimit=2" }, END_CH } },
+
 // ======================================================== Clarity
 { "ca", C_CLARITY, L"Lens effects", L"Chromatic aberration",
   L"The red and blue color fringing towards the edges of the screen.",
@@ -88,17 +92,28 @@ const Tweak TWEAKS[] = {
   500, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"Sharper", L"r.TSR.History.ScreenPercentage=200" }, END_CH } },
 
 // ======================================================== Quality
+// Upscaling: the lines come from choice_lines, because each game has other upscalers and other numbers for the same setting.
+{ "upscaler", C_QUALITY, L"Upscaling", L"Upscaler",
+  L"Which upscaler the game uses. Only the ones built into this game are listed. Your choice stays when you switch presets.",
+  400, 9999, 0, F_KEEP | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"DLSS", L"" }, { L"FSR", L"" }, { L"XeSS", L"" }, { L"Unreal's own", L"" }, END_CH } },
+{ "upscalemode", C_QUALITY, L"Upscaling", L"Upscaler quality",
+  L"How much of your screen's resolution the game draws before upscaling: Native 100%, Quality 67%, Balanced 59%, Performance 50%, Ultra 33%. Lower is faster and softer.",
+  400, 9999, 0, F_KEEP | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Native", L"" }, { L"Quality", L"" }, { L"Balanced", L"" }, { L"Performance", L"" }, { L"Ultra", L"" } } },
+{ "dlssmodel", C_QUALITY, L"Upscaling", L"DLSS model",
+  L"K suits Native, Quality and Balanced. M is made for Performance and L for Ultra; both are slower on RTX 20 and 30 cards. An override in the NVIDIA app wins over this.",
+  400, 9999, 0, F_KEEP | F_DLSS, { 0, 0, 0 }, { GAME_OWN, { L"K", L"" }, { L"L", L"" }, { L"M", L"" }, END_CH } },
 { "shadowres", C_QUALITY, L"Shadows", L"Shadow detail",
-  L"Sharper shadow edges, close up and far away.",
+  L"Sharper shadow edges, close up and far away. Lower saves graphics memory: Least stutter uses it on cards with less than 8 GB.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN,
     { L"High", L"r.Shadow.MaxResolution=4096\nr.Shadow.MaxCSMResolution=4096\n{500-}r.Shadow.Virtual.ResolutionLodBiasDirectional=-1.5\n{500-}r.Shadow.Virtual.ResolutionLodBiasLocal=-0.5" },
-    { L"Highest", L"r.Shadow.MaxResolution=4096\nr.Shadow.MaxCSMResolution=4096\nr.Shadow.RadiusThreshold=0.01\n{500-}r.Shadow.Virtual.ResolutionLodBiasDirectional=-2\n{500-}r.Shadow.Virtual.ResolutionLodBiasLocal=-1" }, END_CH } },
+    { L"Highest", L"r.Shadow.MaxResolution=4096\nr.Shadow.MaxCSMResolution=4096\nr.Shadow.RadiusThreshold=0.01\n{500-}r.Shadow.Virtual.ResolutionLodBiasDirectional=-2\n{500-}r.Shadow.Virtual.ResolutionLodBiasLocal=-1" },
+    { L"Lower", L"r.Shadow.MaxResolution=1024\nr.Shadow.MaxCSMResolution=1024" }, END_CH } },
 { "shadowdist", C_QUALITY, L"Shadows", L"Shadow distance",
   L"Draws shadows further from the camera.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN, { L"Further", L"r.Shadow.DistanceScale=1.5" }, { L"Furthest", L"r.Shadow.DistanceScale=2" }, END_CH } },
 { "viewdist", C_QUALITY, L"Distance and detail", L"View distance",
-  L"Draws objects further away before they fade out.",
-  400, 9999, 0, 0, { 0, 1, 2 }, { GAME_OWN, { L"Further", L"r.ViewDistanceScale=1.5" }, { L"Furthest", L"r.ViewDistanceScale=3" }, END_CH } },
+  L"Draws objects further away before they fade out. Nearer gives the processor less to do: Least stutter uses it on processors with up to 4 cores.",
+  400, 9999, 0, 0, { 0, 1, 2 }, { GAME_OWN, { L"Further", L"r.ViewDistanceScale=1.5" }, { L"Furthest", L"r.ViewDistanceScale=3" }, { L"Nearer", L"r.ViewDistanceScale=0.8" }, END_CH } },
 { "lod", C_QUALITY, L"Distance and detail", L"Model detail at a distance",
   L"Keeps full-detail models and foliage further away, so less visible pop-in.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN, { L"Higher", L"r.StaticMeshLODDistanceScale=0.5\nfoliage.LODDistanceScale=2" },
@@ -195,8 +210,8 @@ const Tweak TWEAKS[] = {
   L"Raw mouse movement: the camera turns exactly as far as you move.",
   400, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"Off", L"[Input:/Script/Engine.InputSettings]bEnableMouseSmoothing=False\n[Input:/Script/Engine.InputSettings]bViewAccelerationEnabled=False" }, END_CH } },
 { "fpscap", C_INPUT, L"Startup and display", L"Frame-rate cap",
-  L"Removes the engine's frame-rate cap and smoothing. Some games tie physics or animation to it.",
-  400, 9999, 0, F_RISKY, { 0, 0, 0 }, { GAME_OWN, { L"Uncapped", L"t.MaxFPS=0\n[Engine:/Script/Engine.Engine]bSmoothFrameRate=False\n[Engine:/Script/Engine.Engine]bUseFixedFrameRate=False" }, END_CH } },
+  L"Uncapped removes the engine's cap and smoothing; some games tie physics or animation to it. Below refresh caps at 3 under your screen's refresh rate, for an even frame rate with G-Sync or FreeSync.",
+  400, 9999, 0, F_RISKY | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Uncapped", L"t.MaxFPS=0\n[Engine:/Script/Engine.Engine]bSmoothFrameRate=False\n[Engine:/Script/Engine.Engine]bUseFixedFrameRate=False" }, { L"Below refresh", L"t.MaxFPS={CAP}" }, END_CH } },
 { "intros", C_INPUT, L"Startup and display", L"Intro videos",
   L"Skips the logo videos at startup.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Skip", L"[Game:/Script/MoviePlayer.MoviePlayerSettings]bWaitForMoviesToComplete=False\n[Game:/Script/MoviePlayer.MoviePlayerSettings]bMoviesAreSkippable=True\n[Game:/Script/MoviePlayer.MoviePlayerSettings]!StartupMovies=ClearArray" }, END_CH } },
@@ -242,7 +257,7 @@ const Tweak TWEAKS[] = {
 };
 const int TWEAK_COUNT = sizeof(TWEAKS) / sizeof(TWEAKS[0]);
 
-const wchar_t* const PROFILE_NAMES[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom" };
+const wchar_t* const PROFILE_NAMES[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom", L"Least stutter" };
 const wchar_t* cat_name(int c) {
     switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input lag"; }
     return L"";
@@ -276,11 +291,82 @@ int pool_mb() {
     return cached;
 }
 
+// ---------------------------------------------------------------- upscaling
+// Names and numbers: AMD's FSR 2, 3 and 4 plugin guides, Intel's XeSS plugin readme, NVIDIA's DLSS plugin guide and the help texts in shipped games.
+static bool rtx_gpu() { return nvidia_gpu() && contains_i(gpu_name(), L"RTX"); }
+// The DLSS file has to know the model too: K came with 310.2, L and M with 310.5.
+static bool dlss_file_at_least(const Game& g, int minor) {
+    for (auto& u : game_upscalers(g)) if (ieq(u.file, L"nvngx_dlss.dll")) {
+        int ma = 0, mi = 0;
+        return swscanf(u.version.c_str(), L"%d.%d", &ma, &mi) == 2 && (ma > 310 || (ma == 310 && mi >= minor));
+    }
+    return false;
+}
+static const struct { int name; const wchar_t* prefix; } FSRS[] = {   // newest first
+    { PN_FSR4, L"r.FidelityFX.FSR4." }, { PN_FSR, L"r.FidelityFX.FSR." }, { PN_FSR3, L"r.FidelityFX.FSR3." }, { PN_FSR2, L"r.FidelityFX.FSR2." } };
+static wstr upscaler_lines(int ch, const Game& g) {
+    enum { DLSS = 1, FSR, XESS, OWN };
+    bool any_fsr = false;
+    for (auto& f : FSRS) any_fsr = any_fsr || program_has(g, f.name);
+    if (ch == DLSS && !(program_has(g, PN_DLSS) && rtx_gpu() && game_has_file(g, L"nvngx_dlss.dll"))) return L"";
+    if (ch == FSR && !any_fsr) return L"";
+    if (ch == XESS && !program_has(g, PN_XESS)) return L"";
+    if (ch == OWN && !g.ue5()) return L"";
+    // Two at once isn't safe, so every other one is turned off.
+    wstr o;
+    if (program_has(g, PN_DLSS)) o += fmt(L"r.NGX.DLSS.Enable=%d\n", ch == DLSS);
+    bool on = ch == FSR;
+    for (auto& f : FSRS) if (program_has(g, f.name)) { o += f.prefix + fmt(L"Enabled=%d\n", on); on = false; }
+    if (program_has(g, PN_XESS)) o += fmt(L"r.XeSS.Enabled=%d\n", ch == XESS);
+    return o + L"r.TemporalAA.Upsampling=1\n{500-}r.AntiAliasingMethod=4";
+}
+static wstr upscale_mode_lines(int ch, const Game& g) {
+    int q = ch - 1;   // 0 Native ... 4 Ultra, as FSR counts
+    static const wchar_t* PERCENT[] = { L"100", L"66.7", L"58.8", L"50", L"33.3" };
+    static const int XESS[] = { 6, 4, 3, 2, 0 };   // the modes with the same scale
+    wstr o;
+    for (auto& f : FSRS) if (program_has(g, f.name) && (q || f.name != PN_FSR2)) o += f.prefix + fmt(L"QualityMode=%d\n", q);   // FSR 2 has no Native
+    if (program_has(g, PN_XESS) && program_has(g, PN_XESS_SCALE)) o += fmt(L"r.XeSS.Quality=%d\n", XESS[q]);
+    if (g.ver() < 501 && program_has(g, PN_DLSS)) {   // later the screen percentage decides
+        if (program_has(g, PN_DLAA)) o += fmt(L"r.NGX.DLSS.DLAA.Enable=%d\n", q == 0);
+        if (q && program_has(g, PN_DLSS_QUALITY) && program_has(g, PN_DLSS_QUALITY_SCALE)) o += fmt(L"r.NGX.DLSS.Quality=%d\n", 2 - q);
+    }
+    if (g.ue5()) o += wstr(L"r.ScreenPercentage=") + PERCENT[q];
+    return o;
+}
+static wstr dlss_model_lines(int ch, const Game& g) {
+    static const struct { int name, dll, value; } M[] = { { PN_MODEL_K, 2, 11 }, { PN_MODEL_L, 5, 12 }, { PN_MODEL_M, 5, 13 } };
+    auto& m = M[ch - 1];
+    return rtx_gpu() && program_has(g, PN_DLSS_PRESET) && program_has(g, m.name) && dlss_file_at_least(g, m.dll) ? fmt(L"r.NGX.DLSS.Preset=%d", m.value) : wstr();
+}
+wstr choice_lines(const Tweak& t, int ch, const Game& g) {
+    if (ch <= 0 || ch >= t.count() || !t.ch[ch].lines) return L"";
+    if (!(t.flags & F_KEEP)) return t.ch[ch].lines;
+    return !strcmp(t.id, "upscaler") ? upscaler_lines(ch, g) : !strcmp(t.id, "upscalemode") ? upscale_mode_lines(ch, g) : dlss_model_lines(ch, g);
+}
+bool choice_usable(const Tweak& t, int ch, const Game& g) { return ch == 0 || !(t.flags & F_KEEP) || !choice_lines(t, ch, g).empty(); }
+static void upscaling_available(const Tweak& t, const Game& g, Availability& a) {
+    bool model = !strcmp(t.id, "dlssmodel");
+    if (model && !(rtx_gpu() && game_has_file(g, L"nvngx_dlss.dll"))) { a.shown = false; a.usable = false; return; }
+    bool any = false;
+    for (int i = 1; i < t.count() && program_has(g, PN_READABLE); ++i) any = any || choice_usable(t, i, g);
+    if (any) {
+        if (!strcmp(t.id, "upscaler") && game_has_file(g, L"OptiScaler.ini")) a.why = L"OptiScaler is in this game. It needs one of these on, and replaces it with the one picked in its own menu.";
+        return;
+    }
+    a.usable = false;
+    a.why = !program_tried(g) ? L"Checking which upscalers this game has..."
+          : !program_has(g, PN_READABLE) ? L"Surreal can't read which upscalers this game has. Use the game's own menu."
+          : model ? L"This game's DLSS is too old to pick a model here. The NVIDIA app can: Graphics > Program settings > this game > DLSS Override."
+          : L"This game has no upscaler Surreal can set. Use the game's own menu.";
+}
+
 Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
     Availability a;
     int v = g.ev();
     if (t.engine != g.engine || !tweak_for_game(t, g)) { a.shown = false; a.usable = false; return a; }
     if (v && (v < t.min_ver || v > t.max_ver)) { a.shown = false; a.usable = false; return a; }
+    if (t.flags & F_KEEP) { upscaling_available(t, g, a); return a; }
     unsigned long long vram = gpu_vram_mb(nullptr);
     if ((t.needs & N_VRAM16) && vram < 15500) { a.shown = false; a.usable = false; return a; }
     if ((t.needs & N_DLSS_RR) && (!nvidia_gpu() || !game_has_file(g, L"nvngx_dlssd.dll"))) { a.shown = false; a.usable = false; return a; }
@@ -316,15 +402,29 @@ Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
     if (unknown && a.why.empty()) a.why = L"Not checked yet. Turn on the in-game check (Verify) and start the game once to see if this game supports it. Until then it's applied and does nothing if unsupported.";
     return a;
 }
+// Least stutter: Recommended's stutter fixes, Fixes only for the rest, and what this PC needs on top. Unknown hardware counts as enough.
+static int stutter_choice(const Tweak& t, const Game& g) {
+    auto is = [&](const char* id) { return !strcmp(t.id, id); };
+    unsigned long long ram = ram_mb(), vram = gpu_vram_mb(nullptr);
+    int cores = cpu_cores(), hz = refresh_rate(), menu = menu_fps_cap(g);
+    if ((is("gc") || is("shadersonload")) && ram && ram < 15000) return 0;   // both keep more in memory: not below 16 GB
+    if (is("areas")) return 1;
+    if (is("shadowres") && vram && vram < 7500) return 3;
+    if (is("viewdist") && cores && cores <= 4) return 3;
+    // A cap just under the refresh rate needs a variable refresh rate, which slower screens often lack: there it would add stutter.
+    // A lower cap from the game's menu stays.
+    if (is("fpscap")) return hz >= 100 && !(menu > 0 && menu < hz - 3) ? 2 : 0;
+    return t.pre[t.cat == C_STUTTER ? 1 : 0];
+}
 int preset_choice(const Tweak& t, int profile, const Game& g, const Caps& c) {
-    if (profile <= P_GAME || profile > P_MAX) return 0;
+    if (profile <= P_GAME || profile >= P_COUNT || profile == P_CUSTOM) return 0;
     Availability a = tweak_available(t, g, c);
     if (!a.usable) return 0;
     if ((t.flags & F_ULTRAWIDE) && !is_ultrawide()) return 0;
     if ((t.needs & N_VRAM12) && !a.why.empty()) return 0;
     if (!strcmp(t.id, "is_suballoc")) { unsigned long long vr = gpu_vram_mb(nullptr); return vr >= 7000 && vr < 12800 ? 1 : 0; }
     if (!strcmp(t.id, "fb_ahead") && !ishimura_game(g)) return 0;   // the 3-frame fix is known for Dead Space only
-    return std::min(t.pre[profile - 1], t.count() - 1);
+    return std::min(profile == P_STUTTER ? stutter_choice(t, g) : t.pre[profile - 1], t.count() - 1);
 }
 bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c) {
     if (c.hw_lumen == T_YES) return true;
@@ -336,12 +436,15 @@ int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Ca
     if (!a.shown || !a.usable) return 0;
     auto it = s.pick.find(t.id);
     int ch = it != s.pick.end() ? it->second : preset_choice(t, s.profile == P_CUSTOM ? P_RECOMMENDED : s.profile, g, c);
-    if (ch < 0 || ch >= t.count()) ch = 0;
+    if (ch < 0 || ch >= t.count() || !choice_usable(t, ch, g)) ch = 0;
     return ch;
+}
+void keep_own_picks(Selection& s) {
+    for (int i = 0; i < TWEAK_COUNT; ++i) if (!(TWEAKS[i].flags & F_KEEP)) s.pick.erase(TWEAKS[i].id);
 }
 int detect_profile(const Selection& s, const Game& g, const Caps& c) {
     auto matches = [&](int p) {
-        for (int i = 0; i < TWEAK_COUNT; ++i) if (effective_choice(TWEAKS[i], s, g, c) != preset_choice(TWEAKS[i], p, g, c)) return false;
+        for (int i = 0; i < TWEAK_COUNT; ++i) if ((p == P_GAME || !(TWEAKS[i].flags & F_KEEP)) && effective_choice(TWEAKS[i], s, g, c) != preset_choice(TWEAKS[i], p, g, c)) return false;
         return s.custom.empty() || p == P_CUSTOM;
     };
     if (!g.unreal()) {   // other engines offer Game's own and Recommended only
@@ -351,7 +454,7 @@ int detect_profile(const Selection& s, const Game& g, const Caps& c) {
         return P_CUSTOM;
     }
     if (s.profile != P_CUSTOM && matches(s.profile)) return s.profile;
-    for (int p : { P_RECOMMENDED, P_GAME, P_FIXES, P_MAX }) if (matches(p)) return p;
+    for (int p : { P_RECOMMENDED, P_GAME, P_FIXES, P_STUTTER, P_MAX }) if (matches(p)) return p;
     return P_CUSTOM;
 }
 
@@ -389,7 +492,7 @@ void load_selection(const Game& g, Selection& s) {
     str raw;
     s.unread = !read_file(f, raw);
     s.profile = _wtoi(ini_read(f, L"Selection", L"Profile", L"2").c_str());
-    if (s.profile < P_GAME || s.profile > P_CUSTOM) s.profile = P_RECOMMENDED;
+    if (s.profile < P_GAME || s.profile >= P_COUNT) s.profile = P_RECOMMENDED;
     s.live = ini_read(f, L"Selection", L"Live", L"0") == L"1";
     s.lock_file = ini_read(f, L"Selection", L"LockFile", L"1") == L"1";
     s.device_profile = ini_read(f, L"Selection", L"DeviceProfile", L"1") == L"1";
@@ -548,8 +651,7 @@ std::vector<Entry> build_entries(const Game& g, const Selection& s, const Caps& 
         const Tweak& t = TWEAKS[i];
         if ((t.needs & N_HWRT_LUMEN) && !hw) continue;
         int ch = effective_choice(t, s, g, c);
-        if (ch <= 0 || !t.ch[ch].lines) continue;
-        parse_lines(t.ch[ch].lines, g, t.id, all, nullptr);
+        parse_lines(choice_lines(t, ch, g), g, t.id, all, nullptr);
     }
     if (!s.custom.empty()) parse_lines(s.custom, g, "custom", all, errors);
     // Later lines win (Advanced lines beat the catalog), as they would in the ini.

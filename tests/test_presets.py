@@ -1,0 +1,134 @@
+# Upscaling choices, the Least stutter preset and Windows HDR, under Wine with a stand-in for the PC's hardware and screen.
+# Usage: python3 tests/test_presets.py <wine runner script> <WINEPREFIX> <path to Surreal.exe>
+import getpass, os, shutil, subprocess, sys, tempfile, time
+
+W, PFX, EXE = sys.argv[1:4]
+C = os.path.join(PFX, "drive_c")
+APP = os.path.join(C, "surreal-presets")
+LOCAL = os.path.join(C, "users", getpass.getuser(), "AppData", "Local")
+fails = 0
+def check(cond, what):
+    global fails
+    print(("PASS " if cond else "FAIL ") + what, flush=True)
+    if not cond: fails += 1
+def run(*args, **env):
+    out = os.path.join(APP, "o.txt")
+    if os.path.exists(out): os.remove(out)
+    subprocess.run(["timeout", "90", W, os.path.join(APP, "Surreal.exe"), *args, "--out", r"C:\surreal-presets\o.txt"], cwd=APP, env={**os.environ, **env},
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+def add(p): return run("--add", p).split()[1]
+def lines(g, *args, **env): return {l.split("|")[2] for l in run("--entries", g, *args, **env).splitlines() if l.count("|") >= 3}
+def dll(path, version):   # a DLL with only a version number
+    with tempfile.TemporaryDirectory() as d:
+        v = version.replace(".", ",")
+        open(os.path.join(d, "v.rc"), "w").write("1 VERSIONINFO\nFILEVERSION %s\nPRODUCTVERSION %s\nBEGIN\nEND\n" % (v, v))
+        open(os.path.join(d, "v.c"), "w").write("int DllMainCRTStartup(void) { return 1; }\n")
+        subprocess.run(["x86_64-w64-mingw32-windres", "v.rc", "-O", "coff", "-o", "v.o"], cwd=d, check=True)
+        subprocess.run(["x86_64-w64-mingw32-gcc", "-shared", "-nostdlib", "-s", "-o", path, "v.c", "v.o"], cwd=d, check=True)
+
+shutil.rmtree(APP, ignore_errors=True); os.makedirs(APP); shutil.copy(EXE, APP)
+for p in ["Hellblade2", "Oregon", "Arena", "End", "SwGame", "DeadIsland"]: shutil.rmtree(os.path.join(LOCAL, p), ignore_errors=True)
+subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, os.path.join(APP, "Data")], check=True, stdout=subprocess.DEVNULL)
+os.environ.update(SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090", SURREAL_TEST_PC="65536|16", SURREAL_TEST_HZ="144")
+HB, JD, DI, HOL = add(r"C:\Games\Hellblade2"), add(r"C:\Games\Jedi"), add(r"C:\Games\DeadIsland2"), add(r"C:\Games\High On Life")
+hbdll = os.path.join(C, "Games", "Hellblade2", "Hellblade2", "Binaries", "Win64", "nvngx_dlss.dll")
+
+# ---- upscaler
+e = lines(DI, "--profile", "3")
+check(not any("Enabled=" in l and "FSR" in l or "QualityMode" in l or "ScreenPercentage" in l for l in e), "Max quality leaves the upscaler alone until one is picked")
+e = lines(DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2")
+check({"r.FidelityFX.FSR2.Enabled=1", "r.FidelityFX.FSR2.QualityMode=1"} <= e and "r.ViewDistanceScale=3" in e, "Max quality with FSR 2 Quality")
+check(not any("DLSS.Enable" in l or "XeSS" in l or "FSR3.E" in l or "ScreenPercentage" in l for l in e), "only settings the game has are written, and a longer name isn't taken for a shorter one")
+check(" profile 3" in run("--entries", DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2"), "Max quality is still Max quality with an upscaler picked")
+check(" profile 4" in run("--entries", DI, "--profile", "0", "--pick", "upscaler=2"), "Game's own with an upscaler picked isn't Game's own")
+e = lines(DI, "--profile", "2", "--pick", "upscaler=1,upscalemode=1,dlssmodel=1")
+check(not any("DLSS.E" in l or "QualityMode" in l or "Preset" in l for l in e), "DLSS and Native aren't offered where the game has only FSR 2")
+e = lines(JD, "--profile", "2", "--pick", "upscaler=1,upscalemode=2")
+check({"r.NGX.DLSS.Enable=1", "r.FidelityFX.FSR3.Enabled=0", "r.FidelityFX.FSR2.Enabled=0", "r.XeSS.Enabled=0"} <= e, "DLSS turns every other upscaler off")
+check({"r.NGX.DLSS.Quality=1", "r.NGX.DLSS.DLAA.Enable=0"} <= e and not any("XeSS.Quality" in l for l in e), "Unreal 4: DLSS's own numbers, and none for an XeSS that counts the old way")
+e = lines(JD, "--profile", "2", "--pick", "upscaler=2,upscalemode=5")
+check({"r.FidelityFX.FSR3.Enabled=1", "r.FidelityFX.FSR2.Enabled=0", "r.NGX.DLSS.Enable=0", "r.NGX.DLSS.Quality=-2"} <= e, "with two FSR versions, only the newest goes on")
+check("r.NGX.DLSS.DLAA.Enable=1" in lines(JD, "--profile", "2", "--pick", "upscalemode=1"), "Unreal 4: Native is DLAA")
+e = lines(JD, "--profile", "2", "--pick", "upscaler=1", SURREAL_TEST_GPU="16384|AMD Radeon RX 7900 XT")
+check("r.NGX.DLSS.Enable=1" not in e, "DLSS isn't offered without an RTX card")
+dll(hbdll, "310.2.1.0")
+e = lines(HB, "--profile", "2", "--pick", "upscaler=1,upscalemode=4,dlssmodel=1")
+check({"r.NGX.DLSS.Enable=1", "r.AntiAliasingMethod=4", "r.ScreenPercentage=50", "r.NGX.DLSS.Preset=11", "r.XeSS.Quality=2"} <= e and not any("DLSS.Quality" in l for l in e), "Unreal 5: the screen percentage sets DLSS's mode, model K")
+check(not any("Preset" in l for l in lines(HB, "--profile", "2", "--pick", "dlssmodel=3")), "model M isn't offered with a DLSS file that doesn't have it")
+dll(hbdll, "310.5.0.0")
+check("r.NGX.DLSS.Preset=13" in lines(HB, "--profile", "2", "--pick", "dlssmodel=3"), "model M with DLSS 310.5")
+e = lines(HB, "--profile", "2", "--pick", "upscaler=4")
+check({"r.NGX.DLSS.Enable=0", "r.FidelityFX.FSR3.Enabled=0", "r.XeSS.Enabled=0", "r.AntiAliasingMethod=4"} <= e, "Unreal's own upscaler turns the others off")
+check(not any("AntiAliasingMethod" in l for l in lines(HOL, "--profile", "2", "--pick", "upscaler=2")), "a program Surreal can't read gets no upscaler settings")
+lines(DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=3")
+e = run("--entries", DI, "--switch-profile", "5")
+check("r.FidelityFX.FSR2.QualityMode=2" in e and "r.ViewDistanceScale" not in e and " profile 5" in e, "switching presets keeps the upscaler and changes the rest")
+check("count 0 " in run("--entries", DI, "--switch-profile", "0"), "Game's own clears the upscaler too")
+run("--apply", DI, "--profile", "3", "--pick", "upscaler=2")
+ini = os.path.join(LOCAL, "DeadIsland", "Saved", "Config", "WindowsNoEditor", "Engine.ini")
+check("r.FidelityFX.FSR2.Enabled=1" in open(ini, encoding="utf-8", errors="ignore").read(), "Apply writes the upscaler")
+# A program that opens but can't be read, as during an update: the saved upscaler stays, in the game and in Surreal.
+exe = os.path.join(C, "Games", "DeadIsland2", "DeadIsland", "Binaries", "Win64", "DeadIsland-Win64-Shipping.exe")
+os.rename(exe, exe + ".bak"); os.symlink("/proc/self/mem", exe)
+o = run("--apply", DI)
+check("can't read this game's program right now" in o and "r.FidelityFX.FSR2.Enabled=1" in open(ini, encoding="utf-8", errors="ignore").read(), "a program that can't be read now: Apply stops instead of dropping the upscaler")
+run("--entries", DI, "--set-pick", "mblur=1")
+os.remove(exe); os.rename(exe + ".bak", exe)
+check("r.FidelityFX.FSR2.Enabled=1" in lines(DI), "changing another setting meanwhile keeps the upscaler")
+
+# ---- Least stutter
+e = lines(HB, "--profile", "5")
+check({"r.PSOPrecaching=1", "s.LevelStreamingActorsUpdateTimeLimit=2", "gc.TimeBetweenPurgingPendingKillObjects=90", "t.MaxFPS=141", "r.Streaming.PoolSize=6144"} <= e, "strong PC: every stutter fix and a cap under 144 Hz")
+check(not any(l.startswith(("r.Shadow.Max", "r.ViewDistanceScale", "sg.", "r.Lumen", "RHI.MaximumFrameLatency")) for l in e), "strong PC: no upgrades that cost frame rate, no shorter frame queue")
+check(" profile 5" in run("--entries", HB, "--profile", "5"), "Least stutter is recognized and saved")
+e = lines(HB, "--profile", "5", SURREAL_TEST_GPU="6144|NVIDIA GeForce RTX 2060", SURREAL_TEST_PC="8192|4", SURREAL_TEST_HZ="60")
+check({"r.Shadow.MaxCSMResolution=1024", "r.ViewDistanceScale=0.8", "r.Streaming.PoolSize=1536"} <= e, "small PC: less for the graphics memory and the processor")
+check(not any(l.startswith(("t.MaxFPS", "gc.", "r.CreateShadersOnLoad")) for l in e), "small PC: nothing that needs more memory, and no cap at 60 Hz")
+gus = os.path.join(LOCAL, "DeadIsland", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini")
+def menu(cap, hdr): open(gus, "w").write("[ScalabilityGroups]\nsg.ShadowQuality=4\n[/Script/DeadIsland.DIGameUserSettings]\nFrameRateLimit=%s\nbUseHDRDisplayOutput=%s\n" % (cap, hdr))
+menu("60.000000", "True")
+check(not any(l.startswith("t.MaxFPS") for l in lines(DI, "--profile", "5")), "a lower cap from the game's menu stays, also in the game's own section")
+menu("0.000000", "False")
+check("t.MaxFPS=141" in lines(DI, "--profile", "5"), "no cap in the menu: Surreal's")
+
+# ---- Windows HDR
+scr = os.path.join(APP, "screen.txt"); os.environ["SURREAL_TEST_HDR"] = r"C:\surreal-presets\screen.txt"
+def screen(v=None):
+    if v is not None: open(scr, "w").write(v)
+    return open(scr).read()
+def hdr(do, g=None): return run("--hdr", g or DI, "--do", do)
+screen("0")
+o = hdr("look")
+check("supported=1 on=0 switch=0 waiting= game=0 renodx=0" in o, "the check reads Windows' and the game's HDR")
+open(os.path.join(C, "Games", "DeadIsland2", "DeadIsland", "Binaries", "Win64", "renodx-deadisland2.addon64"), "w").close()
+check("renodx=1" in hdr("look"), "RenoDX is found")
+hdr("play")
+check(screen() == "0", "the switch is off by default: Play leaves Windows HDR alone")
+hdr("on"); o = hdr("play")
+check(screen() == "1" and "waiting=DeadIsland-Win64-Shipping.exe" in o, "with the switch on, Play turns HDR on and notes it")
+o = hdr("closed")
+check(screen() == "0" and "waiting= " in o, "after the game it goes off again, also from another Surreal")
+screen("1"); hdr("play"); hdr("closed")
+check(screen() == "1", "HDR that was already on stays on")
+screen("0"); hdr("play"); o = hdr("play", HB)
+check(screen() == "0" and "waiting= " in o, "a game without the switch starts without the HDR left on for the last one")
+hdr("on", HB); hdr("play"); o = hdr("failed", HB)
+check(screen() == "1" and "waiting=DeadIsland" in o, "a game that doesn't start leaves the last game's HDR on")
+hdr("closed"); hdr("failed")
+check(screen() == "0", "a game that doesn't start gets its HDR turned off again")
+hdr("play")
+check("Exe=" not in open(os.path.join(APP, "Data", "Surreal.ini"), encoding="utf-8", errors="ignore").read(), "the note isn't in the file the settings backup copies")
+# The window itself turns it off when the game isn't running.
+p = subprocess.Popen([W, os.path.join(APP, "Surreal.exe")], cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+end = time.time() + 40
+while screen() != "0" and time.time() < end: time.sleep(0.5)
+check(screen() == "0", "opening Surreal turns off HDR left on by the last one")
+subprocess.run([W, "taskkill", "/f", "/im", "Surreal.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); p.wait(30)
+os.remove(scr); o = hdr("play")
+check("ok=0" in o and "waiting= " in o, "a screen without HDR: nothing changed, nothing noted")
+screen("0"); hdr("play"); run("--uninstall-silent", "delete")
+check(screen() == "0", "uninstall turns HDR back off")
+os.remove(hbdll)
+print("%d failed" % fails)
+sys.exit(1 if fails else 0)

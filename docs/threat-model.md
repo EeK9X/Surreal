@@ -7,6 +7,7 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 - **Your files.** Surreal changes only the files in the README's "Writes outside its folder" table, makes a backup first, and can put them back. If a backup or a write fails, nothing is changed. It deletes only what it made.
 - **Your game accounts.** Nothing is ever loaded into a game that has anti-cheat.
 - **Your settings.** Updates, uninstall and moving the settings backup must not lose them.
+- **Your display.** Surreal changes Windows HDR only with the experimental switch on, notes it first, and turns off only what it turned on, also after a crash.
 - **Your PC.** Nothing Surreal downloads may run unless it's the exact file it expects.
 
 ## Where outside input comes in

@@ -325,6 +325,11 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     if (g.config_dir.empty()) { r.ok = false; r.error = L"Surreal doesn't know where this game keeps its settings yet. Start the game once, then come back."; return r; }
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first. It can rewrite its config files when it exits, and settings take effect at the next start."; return r; }
     if (!settle_folder(g, r.error)) { r.ok = false; return r; }
+    program_read(g);
+    if (!program_known(g))
+        for (int i = 0; i < TWEAK_COUNT; ++i) if (auto it = s.pick.find(TWEAKS[i].id); (TWEAKS[i].flags & F_KEEP) && it != s.pick.end() && it->second > 0) {
+            r.ok = false; r.error = L"Surreal can't read this game's program right now, so it can't tell which upscalers it has. If the game is updating, try again when that's done."; return r;
+        }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
     // DeviceProfiles layer: console variables except scalability groups.
@@ -731,8 +736,8 @@ std::vector<CmpRow> mysetup_compare(const Game& g, const MySetup& m, const Selec
     for (int i = 0; i < TWEAK_COUNT; ++i) {
         const Tweak& t = TWEAKS[i];
         if (!tweak_for_game(t, g)) continue;
-        for (int ch = 1; ch < t.count(); ++ch) if (t.ch[ch].lines) {
-            std::vector<Entry> es; parse_lines(t.ch[ch].lines, g, t.id, es, nullptr);
+        for (int ch = 1; ch < t.count(); ++ch) {
+            std::vector<Entry> es; parse_lines(choice_lines(t, ch, g), g, t.id, es, nullptr);
             for (auto& e : es) known.emplace(lower(e.key), i);
         }
     }

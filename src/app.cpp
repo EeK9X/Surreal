@@ -108,6 +108,7 @@ void refresh_derived() {
     A.report = load_report(*g, A.entries);
     A.runs = load_runs(*g);
     A.upscalers = game_upscalers(*g);
+    A.hdr = hdr_state(); A.hdr_play = hdr_switch(*g); A.renodx = renodx_installed(*g); A.game_hdr = game_hdr(*g);
     A.ish = ishimura_state(*g);
     A.ulog = unity_log(*g);
     A.reframework = g->engine == E_RE && reframework_installed(*g);
@@ -151,6 +152,19 @@ static void find_tools() {
     if (!A.hwnd) { show(look()); return; }
     static int latest = 0;   // only the newest look counts
     std::thread([look, show, mine = ++latest] { Found f = look(); post_ui([show, f, mine] { if (mine == latest) show(f); }); }).detach();
+}
+// Which upscaler settings the game's program has. The first look at a program reads all of it, so the window does that on another thread.
+static void find_upscalers(const Game& g) {
+    if (!g.unreal() || program_known(g)) return;
+    if (!A.hwnd) { program_read(g); return; }
+    static bool reading = false;   // one at a time: tick asks again for the next one
+    if (reading) return;
+    reading = true;
+    std::thread([g] {
+        bool first = !program_tried(g);
+        program_read(g);
+        post_ui([g, first] { reading = false; if (G() && G()->id == g.id && (first || program_known(g))) refresh_derived(); });
+    }).detach();
 }
 static void learn_caps(Game& g) {
     Caps c = load_caps(g);
@@ -203,13 +217,14 @@ void select_game(int i) {
     A.body_scroll = 0;
     ini_write(app_ini(), L"App", L"LastGame", &g.id);
     sync_edits();
+    find_upscalers(g);
     refresh_derived();
     find_tools();
     if (A.live_left) show_toast(g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
 }
 void set_pick(const Tweak& t, int choice) {
     Game* g = G(); if (!g) return;
-    for (int i = 0; i < TWEAK_COUNT; ++i) A.s.pick[TWEAKS[i].id] = effective_choice(TWEAKS[i], A.s, *g, A.caps);
+    for (int i = 0; i < TWEAK_COUNT; ++i) if (!(TWEAKS[i].flags & F_KEEP)) A.s.pick[TWEAKS[i].id] = effective_choice(TWEAKS[i], A.s, *g, A.caps);   // the others can be unusable for now
     A.s.pick[t.id] = choice;
     A.s.profile = detect_profile(A.s, *g, A.caps);
     save_sel();
@@ -218,8 +233,8 @@ void set_profile(int p) {
     Game* g = G(); if (!g) return;
     auto go = [p] {
         A.s.profile = p;
-        A.s.pick.clear();
-        if (p == P_GAME) A.s.custom.clear(), sync_edits();
+        if (p == P_GAME) A.s.pick.clear(), A.s.custom.clear(), sync_edits();
+        else keep_own_picks(A.s);
         save_sel();
     };
     if (p != P_GAME || trim(A.s.custom).empty()) { go(); return; }
@@ -234,7 +249,7 @@ void discard_changes() {
     if (A.applied_ever) { A.s.lock_file = A.applied_lock; A.s.device_profile = A.applied_dp; A.s.console = A.applied_console; }
     A.s.custom = A.applied_custom;
     A.s.profile = detect_profile(A.s, *g, A.caps);
-    if (A.s.profile != P_CUSTOM) A.s.pick.clear();
+    if (A.s.profile != P_CUSTOM) keep_own_picks(A.s);
     sync_edits();
     if (save_sel()) show_toast(L"Back to what's in the game now.");
 }
@@ -348,10 +363,42 @@ static bool start_game(const Game& g) {
     if (!e.empty()) show_toast(e, 2);
     return e.empty();
 }
+// Turns Windows HDR back off once the game it was turned on for has closed. Games can restart themselves while starting, so a short gap
+// doesn't count, and a store can update the game first. Without a Play in this session it's left over from the last one: then it goes off
+// as soon as the game isn't running.
+static ULONGLONG g_hdr_play = 0, g_hdr_seen = 0;
+static bool hdr_game_starting() { return g_hdr_play && !g_hdr_seen && GetTickCount64() - g_hdr_play < 30 * 60000; }
+static void watch_hdr() {
+    static ULONGLONG retry = 0;
+    static bool told = false;
+    wstr exe = hdr_waiting_for();
+    if (exe.empty()) { retry = 0; told = false; return; }
+    ULONGLONG now = GetTickCount64();
+    if (find_process(exe)) { g_hdr_seen = now; return; }
+    if (hdr_game_starting() || (g_hdr_seen && now - g_hdr_seen < 10000) || now < retry) return;
+    bool ok = hdr_put_back();
+    if (ok) g_hdr_play = g_hdr_seen = 0;
+    else retry = now + 30000;   // for example, the screen is unplugged
+    A.hdr = hdr_state();
+    if (ok) show_toast(L"Windows HDR is off again.");
+    else if (!told) { told = true; show_toast(L"Windows HDR couldn't be turned back off yet. Surreal keeps trying, or turn it off in Windows' display settings.", 2); }
+    invalidate();
+}
+void toggle_hdr_switch() {
+    Game* g = G(); if (!g) return;
+    if (!set_hdr_switch(*g, !A.hdr_play)) show_toast(UNSAVED, 2);
+    refresh_derived();
+}
 void do_play() {
-    Game* g = G(); if (!g || !start_game(*g)) return;
+    Game* g = G(); if (!g) return;
+    wstr before = hdr_waiting_for();
+    bool hdr = hdr_before_play(*g);
+    if (!start_game(*g)) { hdr_play_failed(before); return; }
+    if (ieq(hdr_waiting_for(), file_part(g->exe))) { g_hdr_play = GetTickCount64(); g_hdr_seen = 0; }
+    A.hdr = hdr_state();
     g_launched_id = g->id; g_launched_running = false; g_watch_started = GetTickCount64(); g_launched_ft = now_ft(); g_launched_ft_id = g->id;
-    show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
+    if (!hdr) show_toast(L"Starting " + g->name + L". Windows HDR couldn't be turned on.", 2);
+    else show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
 }
 
 // ---------------------------------------------------------------- watching the game
@@ -416,8 +463,12 @@ static void watch_config() {
     }).detach();
 }
 static void tick() {
+    watch_hdr();
+    if (A.tab == TAB_TOOLS && !A.settings_open) { bool was = A.hdr.on; A.hdr = hdr_state(); if (A.hdr.on != was) invalidate(); }
     if (A.measuring) invalidate();
     Game* g = G();
+    static ULONGLONG look = 0;   // a program that's being updated can be read a moment later
+    if (g && (!program_tried(*g) || GetTickCount64() - look > 30000)) { look = GetTickCount64(); find_upscalers(*g); }
     if (g) {
         bool run = game_running(*g);
         if (A.running && !run) { A.running = false; on_game_closed(A.sel); }
@@ -824,7 +875,7 @@ static wstr settings_label() {
     if (!A.applied_ever || !has_surreal_blocks(*g)) return mine_on && A.mys.matches ? L"My setup" : mine_on ? L"My setup (changed)" : L"Game's own";
     if (pending_count() > 0) return L"Surreal, applied " + time_text(A.applied_when);
     int p = detect_profile(A.s, *g, A.caps);
-    return wstr(p >= 0 && p <= P_CUSTOM ? PROFILE_NAMES[p] : L"Custom") + (mine_on ? L" + your lines" : L"");
+    return wstr(p >= 0 && p < P_COUNT ? PROFILE_NAMES[p] : L"Custom") + (mine_on ? L" + your lines" : L"");
 }
 static std::atomic<int> g_measure_gen{0};
 void measure_stop() {
@@ -1087,7 +1138,7 @@ static void delete_data() {
         for (auto& f : list_dir(d, L"*", dirs, !dirs)) if (ours(f)) delete_tree(d + f);   // a file here, or a folder of ours
         RemoveDirectoryW(no_slash(d).c_str());
     };
-    delete_file(app_ini());
+    delete_file(app_ini()); delete_file(g_data_dir + L"hdr.ini");
     each(L"Games", false, [](const wstr& f) { return game_named(f) && (wild(L"*.ini", f.c_str()) || wild(L"*.txt", f.c_str()) || wild(L"*.was", f.c_str()) || wild(L"*.surreal-tmp", f.c_str())); });
     each(L"Backups", true, game_named);
     each(L"Reports", false, game_named);
@@ -1145,6 +1196,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
         if (td_message_box(owner, (L"Close these games first:" + running).c_str(), L"Uninstall Surreal", MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY) return 0;
     }
     wstr report;
+    if (!hdr_put_back()) report += L"\nWindows HDR couldn't be turned back off. You can do it in Windows' display settings.";
     int reverted = 0, lived = 0;
     for (auto& t : games) {
         if (revert_b && t.blocks) { ApplyResult r = restore_game(t.g); if (r.ok) ++reverted; else report += L"\n" + t.g.name + L": " + r.error; }
@@ -1476,6 +1528,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         if (A.busy) return 0;
         save_typed();
+        if (wstr exe = hdr_waiting_for(); !exe.empty() && !hdr_game_starting() && !find_process(exe)) hdr_put_back();
         { WINDOWPLACEMENT wpl = { sizeof(wpl) }; GetWindowPlacement(h, &wpl);   // where it was, not its size
           // rcNormalPosition is in work-area coordinates: add the taskbar's offset to get screen coordinates.
           MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
@@ -1566,6 +1619,8 @@ static int cli(int argc, wchar_t** argv) {
         wstr p = arg(L"--profile");
         if (!p.empty()) { A.s.profile = _wtoi(p.c_str()); A.s.pick.clear(); }
         for (auto& kv : split(arg(L"--pick"), L',')) { auto q = split(kv, L'='); if (q.size() == 2) A.s.pick[narrow(q[0])] = _wtoi(q[1].c_str()); }
+        if (wstr to = arg(L"--switch-profile"); !to.empty()) set_profile(_wtoi(to.c_str()));   // as in the window: keeps the upscaler
+        if (auto q = split(arg(L"--set-pick"), L'='); q.size() == 2) if (int t = tweak_index(narrow(q[0]).c_str()); t >= 0) set_pick(TWEAKS[t], _wtoi(q[1].c_str()));   // as a click does
         wstr lv = arg(L"--live"); if (!lv.empty()) A.s.live = lv == L"1";
         wstr cu = arg(L"--custom"); if (!cu.empty()) A.s.custom = replace_all(cu, L"\\n", L"\n");
         wstr dp = arg(L"--dp"); if (!dp.empty()) A.s.device_profile = dp == L"1";
@@ -1757,6 +1812,16 @@ static int cli(int argc, wchar_t** argv) {
     if (!arg(L"--scs-command").empty()) {   // what "Compile shaders now" would run for a game
         int i = game_arg(L"--scs-command"); if (i < 0) return 1;
         out(scs_command(A.games[i], L"scskiller.exe"));
+        return 0;
+    }
+    if (!arg(L"--hdr").empty()) {   // --do on|off (the switch), play, failed (a Play that didn't start the game), closed
+        int i = game_arg(L"--hdr"); if (i < 0) return 1;
+        const Game& g = A.games[i];
+        wstr what = arg(L"--do");
+        wstr before = hdr_waiting_for();
+        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() : true;
+        HdrState h = hdr_state();
+        out(fmt(L"ok=%d supported=%d on=%d switch=%d waiting=%s game=%d renodx=%d", ok, h.supported, h.on, hdr_switch(g), hdr_waiting_for().c_str(), game_hdr(g), renodx_installed(g)));
         return 0;
     }
     if (!arg(L"--upscalers").empty()) {

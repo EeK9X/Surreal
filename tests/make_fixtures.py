@@ -13,15 +13,17 @@ def w(path, data, mode="wb"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, mode) as f: f.write(data)
 
-def exe(path, build):
+def exe(path, build, names=()):   # names: settings and help texts in the program, as Unreal compiles them in
     body = b"MZ" + b"\0" * 4000
     if build: body += build.encode("utf-16-le") + b"\0\0"
+    for n in names: body += n.encode("utf-16-le") + b"\0\0"
     body += b"\0" * 2000
     w(path, body)
 
 # 1. UE5.3, Steam-like layout, existing UTF-16 Engine.ini with a conflicting key and another section after it
 root = os.path.join(games, "Hellblade2")
-exe(os.path.join(root, "Hellblade2", "Binaries", "Win64", "Hellblade2-Win64-Shipping.exe"), "++UE5+Release-5.3-CL-29314046")
+exe(os.path.join(root, "Hellblade2", "Binaries", "Win64", "Hellblade2-Win64-Shipping.exe"), "++UE5+Release-5.3-CL-29314046",
+    ["r.ScreenPercentage", "r.NGX.DLSS.Enable", "r.NGX.DLSS.Quality", "r.NGX.DLSS.Preset", " 11: Force preset K\n 12: Force preset L\n 13: Force preset M", "r.FidelityFX.FSR3.Enabled", "r.XeSS.Enabled", "4: Ultra Quality 5: Ultra Quality Plus 6: Anti-Aliasing"])
 w(os.path.join(root, "Hellblade2", "Content", "Paks", "pakchunk0-Windows.utoc"), b"-==--==--==--==-" + bytes([5]) + b"\0" * 64)
 w(os.path.join(root, "Hellblade2.exe"), b"MZ")
 cfg = os.path.join(local, "Hellblade2", "Saved", "Config", "Windows")
@@ -52,7 +54,9 @@ w(os.path.join(local, "Arena", "Saved", "Config", "Windows", "GameUserSettings.i
 
 # 5. Star Wars Jedi: Survivor-like: UE4.26 project SwGame, ships DLSS with Ray Reconstruction in a plugin folder
 root = os.path.join(games, "Jedi")
-exe(os.path.join(root, "SwGame", "Binaries", "Win64", "JediSurvivor.exe"), "++UE4+Release-4.26")
+exe(os.path.join(root, "SwGame", "Binaries", "Win64", "JediSurvivor.exe"), "++UE4+Release-4.26",
+    ["r.ScreenPercentage", "r.NGX.DLSS.Enable", "r.NGX.DLSS.Quality", "Mode\n -2: Ultra Performance\n -1: Performance", "r.NGX.DLSS.DLAA.Enable", "r.FidelityFX.FSR3.Enabled", "r.FidelityFX.FSR2.Enabled",
+     "r.XeSS.Enabled", "0: Performance 1: Balanced 2: Quality 3: Ultra Quality"])
 os.makedirs(os.path.join(root, "SwGame", "Content", "Paks"), exist_ok=True)
 dl = os.path.join(root, "Engine", "Plugins", "Runtime", "Nvidia", "DLSS", "Binaries", "ThirdParty", "Win64")
 w(os.path.join(dl, "nvngx_dlss.dll"), b"MZ fake")
@@ -62,7 +66,7 @@ w(os.path.join(local, "SwGame", "Saved", "Config", "Windows", "GameUserSettings.
 
 # 5b. Dead Island 2-like: UE4.25 project DeadIsland
 root = os.path.join(games, "DeadIsland2")
-exe(os.path.join(root, "DeadIsland", "Binaries", "Win64", "DeadIsland-Win64-Shipping.exe"), "++UE4+Release-4.25")
+exe(os.path.join(root, "DeadIsland", "Binaries", "Win64", "DeadIsland-Win64-Shipping.exe"), "++UE4+Release-4.25", ["r.ScreenPercentage", "r.FidelityFX.FSR2.Enabled", "r.NGX.DLSS.EnableOther"])
 os.makedirs(os.path.join(root, "DeadIsland", "Content", "Paks"), exist_ok=True)
 w(os.path.join(local, "DeadIsland", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini"), b"[x]\r\n")
 
