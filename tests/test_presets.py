@@ -143,7 +143,10 @@ check(" profile 5" in run("--entries", FZ, "--profile", "5", "--pick", "intros=1
 run("--entries", FZ, "--switch-profile", "5"); run("--entries", FZ, "--set-pick", "intros=1"); o = run("--entries", FZ, "--switch-profile", "1")
 check(" profile 1" in o and "bMoviesAreSkippable" in o, "and stays on when switching presets")
 mv = os.path.join(C, "Games", "DeadIsland2", "DeadIsland", "Content", "Movies")
-def vids(): return sorted(os.listdir(mv))
+mv2 = os.path.join(C, "Games", "DeadIsland2", "DeadIsland", "Content", "DI2", "Movies")
+def vids():   # the second folder follows the first, or this says so
+    off = [f.endswith(".surreal-off") for f in os.listdir(mv2)]
+    return sorted(os.listdir(mv)) if len(off) == 4 and len(set(off)) == 1 and off[0] == os.path.exists(os.path.join(mv, "BootLogo.mp4.surreal-off")) else ["the folders differ"]
 ALL = ["BootAMDLogo.mp4", "BootLogo.mp4", "BootLogo_4K.mp4", "BootLoop.mp4"]
 run("--apply", DI, "--profile", "2"); check(vids() == ALL, "presets leave Dead Island 2's videos alone")
 run("--entries", FZ, "--switch-profile", "0"); run("--entries", FZ, "--switch-profile", "1"); o = run("--entries", FZ, "--set-pick", "mblur=1")
@@ -155,12 +158,15 @@ for d, _, fs in os.walk(os.path.join(APP, "Data", "Games")):   # as an older ver
         if f.endswith(".ini") and b.count(n) == 2: k = b.find(n, b.find("[Picks]".encode("utf-16-le") if b[:2] == b"\xff\xfe" else b"[Picks]")); open(q, "wb").write(b[:k] + b[k + len(n):]); old = q
 o = run("--entries", FZ); check(old and "bMoviesAreSkippable" in o and " pending 0 " in o, "what an older version's preset turned on stays")
 run("--restore", FZ)
-for m in ALL[:3]: os.mkdir(os.path.join(mv, m + ".surreal-off"))
+both = [os.path.join(mv, m) for m in ALL[:3]] + [os.path.join(mv2, m) for m in sorted(os.listdir(mv2))]
+for m in both: os.mkdir(m + ".surreal-off")
 o = run("--apply", DI, "--profile", "5", "--pick", "intros=1"); check("rename the intro videos" in o and "pending 1" in o, "videos that couldn't be renamed: it says so and Apply stays")
-for m in ALL[:3]: os.rmdir(os.path.join(mv, m + ".surreal-off"))
+for m in both: os.rmdir(m + ".surreal-off"); os.rename(m, m + ".x")
+o = run("--apply", DI, "--profile", "5", "--pick", "intros=1"); check("found none of the intro videos" in o and "pending 1" in o and "BootLoop.mp4" in open(os.path.join(APP, "Data", "Logs", "surreal.log"), encoding="utf-8", errors="ignore").read(), "a copy with other video names: it says so, and the log lists what is there")
+for m in both: os.rename(m + ".x", m)
 run("--apply", DI, "--profile", "5", "--pick", "intros=1")
 SKIP = ["BootAMDLogo.mp4.surreal-off", "BootLogo.mp4.surreal-off", "BootLogo_4K.mp4.surreal-off", "BootLoop.mp4"]
-check(vids() == SKIP, "Skip renames its logo videos, not the loading one")
+check(vids() == SKIP, "Skip renames its videos in both folders, not the loading one")
 open(os.path.join(mv, "BootLogo.mp4"), "w").write("newer"); run("--apply", DI, "--profile", "5", "--pick", "intros=1")
 check(vids() == SKIP and open(os.path.join(mv, "BootLogo.mp4.surreal-off")).read() == "newer", "a video that an update brought back is renamed again")
 run("--restore", DI); check(vids() == ALL and open(os.path.join(mv, "BootLogo.mp4")).read() == "newer", "Restore puts them back")

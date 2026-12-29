@@ -71,6 +71,7 @@ os.makedirs(os.path.join(root, "DeadIsland", "Content", "Paks"), exist_ok=True)
 w(os.path.join(local, "DeadIsland", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini"), b"[x]\r\n")
 
 for m in ("BootAMDLogo", "BootLogo", "BootLogo_4K", "BootLoop"): w(os.path.join(root, "DeadIsland", "Content", "Movies", m + ".mp4"), m.encode())
+for m in ("Intro", "Intro_4K", "DeadIsland_Titles", "DeadIsland_Titles_4K"): w(os.path.join(root, "DeadIsland", "Content", "DI2", "Movies", m + ".mp4"), m.encode())
 
 # 5c. The same engine and upscaler in a game that listens to them
 root = os.path.join(games, "Frozen")

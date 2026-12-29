@@ -102,7 +102,7 @@ RenoDX is a free mod that adds or improves HDR. Its page for each game says whet
 
 These are your own choices: they never change the preset, and they stay when you switch presets.
 
-- **Intro videos** skips the logos at startup. Dead Island 2 ignores the usual setting, so there Surreal renames three videos in `DeadIsland\Content\Movies`. Game's own, Restore and uninstalling Surreal name them back. If the game doesn't start afterwards, choose Game's own and Apply.
+- **Intro videos** skips the logos at startup. Dead Island 2 ignores the usual setting, so there Surreal renames the logo, intro and title videos in `DeadIsland\Content\Movies` and `DeadIsland\Content\DI2\Movies`. The legal and autosave screens aren't videos and still need a key press. Game's own, Restore and uninstalling Surreal name them back. If the game doesn't start afterwards, choose Game's own and Apply.
 - **Ultrawide field of view** shows more at the sides on ultrawide screens. On other screens it changes nothing.
 
 ## Input lag
