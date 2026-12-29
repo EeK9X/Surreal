@@ -136,7 +136,7 @@ check("helper \n" in o.replace("\r", "") + "\n", "no crash reported while there 
 dmp = os.path.join(u, "crash_2026_01_01_00_00_00.1.dmp")
 open(dmp, "wb").write(b"MDMP")
 check("helper it crashed with the game" in run("--report", HOL), "a crash of the helper is shown")
-os.utime(dmp, (1e9, 1e9))
+time.sleep(1.1); run("--apply", HOL, "--profile", "1", "--live", "1")
 check("helper it crashed" not in run("--report", HOL), "a crash from before the last Apply isn't")
 # Someone else's UE4SS: only Surreal's mod is touched
 run("--restore", HOL)

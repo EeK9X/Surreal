@@ -649,7 +649,7 @@ static void verify_banner(float x, float& y, float w) {
     wstr from = L"From " + r.source + L", " + time_text(r.when) + L": " + report_counts(r) + L".";
     if (r.overridden) {
         y += banner(x, y, w, 2, fmt(L"%d %s overridden by the game", r.overridden, r.overridden == 1 ? L"setting is" : L"settings are"),
-            from + (A.s.live ? wstr(L" Start the game again to check once more.") : wstr(L" The in-game check can hold them.")) + ac,
+            from + (A.s.live ? wstr(L" Start the game again to check once more.") : wstr(live_allowed(g) ? L" The in-game check can hold them." : L" Change them in the game's menu.")) + ac,
             A.tab == TAB_VERIFY ? L"" : L"See report", uid("goverify"), &clicked) + 12;
     } else {
         y += banner(x, y, w, 1, L"Verified in the running game", from + ac, A.tab == TAB_VERIFY ? L"" : L"See report", uid("goverify"), &clicked) + 12;
@@ -823,7 +823,7 @@ static void draw_overview(float x, float y0, float w, float& y) {
         cap_item(x + 40 + col, ly, col, L"Dynamic lighting and high-detail geometry", T_NO, L"", L"Unreal Engine 5 only");
     }
     ly += 52;
-    wstr src = A.caps.source.empty() ? L"Not checked yet. Turn on the in-game check (Verify) and start the game once."
+    wstr src = A.caps.source.empty() ? !live_allowed(g) ? L"Can't be checked in this game." : L"Not checked yet. Turn on the in-game check (Verify) and start the game once."
                                      : L"Checked by " + A.caps.source + L", " + time_text(A.caps.when) + L".";
     ui.text(R(x + 20, ly - 4, w - 40, 36), src, F_SMALL, T.text3, A_LEFT, true);
     y += lh + 12;
@@ -1020,7 +1020,7 @@ static void draw_verify(float x, float y0, float w, float& y) {
     wstr src = r.have ? L"From " + r.source + L", " + time_text(r.when) + (r.engine.empty() ? L"" : L". Engine reported " + r.engine) + L"."
              : g.engine == E_UNITY ? L"Start the game with Play here, then close it."
              : g.engine == E_FROSTBITE ? L"Frostbite doesn't report settings back. Use the proof test above."
-                      : L"Nothing checked yet. Turn on the in-game check, then start and close the game.";
+                      : live_allowed(g) ? L"Nothing checked yet. Turn on the in-game check, then start and close the game." : L"This game can't be checked from inside.";
     ui.text(R(x, y, w, 20), src, F_SMALL, T.text3);
     y += 30;
     float c4 = 160, c2 = w * 0.14f, c3 = w * 0.16f, c1 = w - 40 - c2 - c3 - c4;
@@ -1070,7 +1070,7 @@ static void draw_verify(float x, float y0, float w, float& y) {
             if (link(uid("why", (int)k), sx + 30 + ww, ry + 9, L"Why?", F_SMALL)) ui.defer([why, name, ue] {
                 show_dialog(L"Why " + name + L" is different",
                     (why.empty() ? wstr() : why + L"\n\n") +
-                    (ue ? L"The game set its own value after reading Surreal's, usually from its menu. The in-game check under Verify can hold yours."
+                    (ue ? L"The game set its own value after reading Surreal's, usually from its menu. " + wstr(live_allowed(*G()) ? L"The in-game check under Verify can hold yours." : L"Change it there.")
                         : L"Start-up options need Play here. If you used it, the game may not support this one."),
                     { L"OK" }, 0, nullptr);
             });

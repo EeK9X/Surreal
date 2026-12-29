@@ -393,7 +393,7 @@ static void watch_hdr() {
     ULONGLONG now = GetTickCount64();
     if (exe.empty()) {
         told = false;
-        if (colors_waiting() && now >= retry) { retry = now + 30000; hdr_job([] { return colors_reset(); }, [](bool) {}); }
+        if (colors_waiting() && now >= retry) { retry = now + 30000; hdr_job([] { return colors_finish(); }, [](bool) {}); }
         return;
     }
     if (find_process(exe)) { g_hdr_seen = now; return; }
@@ -1226,7 +1226,7 @@ static void delete_data() {
         for (auto& f : list_dir(d, L"*", dirs, !dirs)) if (ours(f)) delete_tree(d + f);   // a file here, or a folder of ours
         RemoveDirectoryW(no_slash(d).c_str());
     };
-    delete_file(app_ini()); delete_file(g_data_dir + L"hdr.ini");
+    delete_file(app_ini()); delete_file(g_data_dir + L"hdr.ini"); delete_file(g_data_dir + L"colors.ini");
     each(L"Games", false, [](const wstr& f) { return game_named(f) && (wild(L"*.ini", f.c_str()) || wild(L"*.txt", f.c_str()) || wild(L"*.was", f.c_str()) || wild(L"*.surreal-tmp", f.c_str())); });
     each(L"Backups", true, game_named);
     each(L"Reports", false, game_named);
@@ -1285,6 +1285,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     }
     wstr report;
     if (!hdr_put_back()) report += L"\nWindows HDR couldn't be turned back off. You can do it in Windows' display settings.";
+    if (!colors_finish()) report += L"\nWindows' \"Automatically manage color for apps\" couldn't be switched off and on again after HDR. Check that it's on in Windows' display settings.";
     int reverted = 0, lived = 0;
     for (auto& t : games) {
         if (revert_b && t.blocks) { ApplyResult r = restore_game(t.g); if (r.ok) ++reverted; else report += L"\n" + t.g.name + L": " + r.error; }
@@ -1912,7 +1913,7 @@ static int cli(int argc, wchar_t** argv) {
         const Game& g = A.games[i];
         wstr what = arg(L"--do");
         wstr before = hdr_waiting_for();
-        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() : what == L"now" ? hdr_turn(!hdr_state().on) : true;
+        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() && colors_finish() : what == L"colors" ? colors_reset() : what == L"now" ? hdr_turn(!hdr_state().on) : true;
         HdrState h = hdr_state();
         out(fmt(L"ok=%d supported=%d on=%d switch=%d waiting=%s game=%d renodx=%d", ok, h.supported, h.on, hdr_switch(g), hdr_waiting_for().c_str(), game_hdr(g), renodx_installed(g)));
         return 0;

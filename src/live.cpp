@@ -156,7 +156,7 @@ bool live_allowed(const Game& g) { return g.anticheat.empty() && !ieq(g.project,
 wstr live_problem(const LiveState& s) {
     // UE4SS leaves a crash_*.dmp next to itself. One from before the last Apply is an old story.
     if (s.installed) for (auto& f : list_dir(s.ue4ss_dir, L"crash_*.dmp"))
-        if (file_time(s.ue4ss_dir + f) > file_time(mod_dir(s) + L"Scripts\\main.lua")) return L"it crashed with the game. Switch this off and press Apply.";
+        if (file_time(s.ue4ss_dir + f) > file_time(mod_dir(s) + L"list.txt")) return L"it crashed with the game. Switch this off and press Apply.";
     static wstr path, found; static unsigned long long when = 0, size = 0;
     wstr p = s.ue4ss_dir + L"UE4SS.log";
     if (s.ue4ss_dir.empty() || !is_file(p)) return wstr();

@@ -259,7 +259,8 @@ bool hdr_before_play(const Game& g);             // false: it's wanted but could
 wstr hdr_waiting_for();                          // the program Surreal turned HDR on for; empty: nothing to put back
 bool hdr_put_back();                             // off again, if Surreal turned it on
 bool colors_reset();                            // Windows' color management off and on again: it can stop working after HDR. Waits, like the ones above
-bool colors_waiting();                          // Surreal was stopped between that off and on
+bool colors_waiting();                          // that's still to be done for a screen after HDR
+bool colors_finish();                           // does it. False: not everywhere, for example a screen isn't connected
 void hdr_play_failed(const wstr& before);        // the game didn't start: back to what hdr_waiting_for said before Play
 Tri game_hdr(const Game& g);                     // the game's own HDR switch, from its settings file
 bool renodx_installed(const Game& g);

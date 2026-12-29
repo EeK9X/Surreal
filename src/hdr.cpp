@@ -87,8 +87,17 @@ static bool set_on(const Screen& s, bool on, bool always) {
     return ok;
 }
 // "Automatically manage color for apps" (Windows 11 24H2 and later). After HDR goes off, Windows can show it as on without using it, so colors
-// look dull until it's switched off and on again. Data\colors.ini holds the screen meanwhile, so it's never left off.
+// look dull until it's switched off and on again. Data\colors.ini names the screens that are owed this, from before HDR goes off until
+// it's done, so it also happens after a late switch or a stop halfway, and the setting is never left off.
 static wstr colors_note() { return g_data_dir + L"colors.ini"; }
+static bool colors_owed(const Screen& s) { return ini_read(colors_note(), L"Colors", s.path) == L"1"; }
+static bool set_colors_owed(const Screen& s, bool owed) {
+    wstr one = L"1"; str left;
+    if (!ini_write(colors_note(), L"Colors", s.path, owed ? &one : nullptr)) return false;
+    int enc;
+    if (!owed && read_file(colors_note(), left) && decode_text(left, &enc).find(L"=1") == wstr::npos) delete_file(colors_note());
+    return true;
+}
 static bool colors_on(const Screen& s) {
     if (wstr f = test_file(); !f.empty()) { str v; read_file(f + L".colors", v); return !v.empty() && v.back() == '1'; }   // tests: every change, in order
     ColorInfo2 now;
@@ -96,7 +105,7 @@ static bool colors_on(const Screen& s) {
 }
 static bool set_colors(const Screen& s, bool on) {
     LONG r = ERROR_SUCCESS;
-    if (wstr f = test_file(); !f.empty()) { str v; read_file(f + L".colors", v); write_file(f + L".colors", v + (on ? "1" : "0")); }
+    if (wstr f = test_file(); !f.empty()) { str v; read_file(f + L".colors", v); if (env(L"SURREAL_TEST_COLORS_MODE").empty()) write_file(f + L".colors", v + (on ? "1" : "0")); }
     else { auto c = request<SetState>(s, SET_WIDE_COLOR); c.on = on; r = DisplayConfigSetDeviceInfo(&c.header); }
     ULONGLONG t0 = GetTickCount64();
     while (r == ERROR_SUCCESS && colors_on(s) != on && GetTickCount64() - t0 < 3000) Sleep(50);
@@ -104,20 +113,24 @@ static bool set_colors(const Screen& s, bool on) {
     log_line(fmt(L"Windows color management %s: answer %d, %s (", on ? L"on" : L"off", (int)r, ok ? L"done" : L"no change") + color_text(s) + L")");
     return ok;
 }
-bool colors_waiting() { return is_file(colors_note()); }
-static bool colors_reset(const Screen& s) {
-    if (!colors_waiting()) {
-        if (!colors_on(s)) return true;   // the user has it off
-        if (!ini_write(colors_note(), L"Colors", L"Screen", &s.path)) return false;
-        set_colors(s, false);
-        Sleep(500);
+static bool colors_cycle(const Screen& s) {   // for a screen that's owed it, with HDR off
+    if (colors_on(s) && !set_colors(s, false)) {   // Windows refused, or is late: make sure it ends up on
+        if (set_colors(s, true)) set_colors_owed(s, false);
+        return false;
     }
-    for (int i = 0; i < 3; ++i) if (set_colors(s, true)) return delete_file(colors_note());
+    Sleep(500);
+    for (int i = 0; i < 3; ++i) if (set_colors(s, true)) return set_colors_owed(s, false);
     return false;
 }
+bool colors_waiting() { return is_file(colors_note()); }
+bool colors_finish() {
+    bool sup;
+    for (auto& s : screens()) if (colors_owed(s) && !is_on(s, sup)) colors_cycle(s);
+    return !colors_waiting();
+}
 bool colors_reset() {
-    wstr path = ini_read(colors_note(), L"Colors", L"Screen");
-    for (auto& s : screens()) if (path.empty() ? s.main : ieq(s.path, path)) return colors_reset(s);
+    bool sup;
+    for (auto& s : screens()) if (s.main) return !is_on(s, sup) && (colors_owed(s) || (colors_on(s) && set_colors_owed(s, true))) && colors_cycle(s);
     return false;
 }
 HdrState hdr_state() {
@@ -127,8 +140,10 @@ HdrState hdr_state() {
 }
 static bool set_screen(const wstr& path, bool on, bool always = false) {
     for (auto& s : screens()) if (ieq(s.path, path)) {
-        bool sup, was = is_on(s, sup), ok = set_on(s, on, always);
-        if (ok && !on && (was || always)) { Sleep(500); colors_reset(s); }
+        bool sup;
+        if (!on && (always || is_on(s, sup)) && colors_on(s)) set_colors_owed(s, true);
+        bool ok = set_on(s, on, always);
+        if (ok && !on && colors_owed(s)) { Sleep(500); colors_cycle(s); }
         return ok;
     }
     log_line(L"Windows HDR: the screen isn't connected");
@@ -169,7 +184,7 @@ void hdr_play_failed(const wstr& before) {
     else if (!hdr_waiting_for().empty()) ini_write(note_file(), L"HDR", L"Exe", &before);
 }
 bool hdr_put_back() {
-    if (hdr_waiting_for().empty()) return !colors_waiting() || colors_reset();
+    if (hdr_waiting_for().empty()) return true;
     if (!set_screen(ini_read(note_file(), L"HDR", L"Screen"), false)) return false;   // for example, that screen isn't connected now: tried again later
     return delete_file(note_file());
 }
