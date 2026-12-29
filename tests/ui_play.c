@@ -1,4 +1,4 @@
-/* Presses Play in Surreal's open window (100% text size), with real mouse messages. Built and used by test_presets.py. */
+/* Presses Play in Surreal's open window (any size), with real mouse messages. Built and used by test_presets.py. */
 #include <windows.h>
 int main(void) {
     HWND h = NULL;
@@ -6,7 +6,8 @@ int main(void) {
     if (!h) return 1;
     Sleep(4000);   /* the games are listed first */
     RECT r; GetClientRect(h, &r);
-    int x = r.right - 60, y = 134;
+    float s = r.right / 1320.f;   /* the layout scales with the width */
+    int x = (int)(r.right - 60 * s), y = (int)(134 * s);
     LPARAM at = MAKELPARAM(x, y);
     POINT p = { x, y }; ClientToScreen(h, &p); SetCursorPos(p.x, p.y);
     UINT msgs[] = { WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP };

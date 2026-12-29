@@ -84,4 +84,5 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 |---|---|
 | Tabs and the smaller tabs under them can be dragged or moved with a right-click, stay there after a restart, and go back to the usual order; Esc cancels a drag | `test_ui.py` |
 | Every tab but Overview shows the preset in use, and Change preset there opens and picks them all | `test_ui.py` |
-| The window opens at its default size for each text size, and every screen draws | `test_ui.py`, `run_tests.py` |
+| SCSKiller is on the Stutter page, and under Tools only for games without that page | `test_ui.py`, `run_tests.py` |
+| The window opens maximized, a second start leaves it maximized, the text size counts there too, restoring it gives the default size for each text size, and every screen draws | `test_ui.py`, `run_tests.py` |

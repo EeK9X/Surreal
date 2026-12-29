@@ -256,7 +256,7 @@ void discard_changes() {
     Game* g = G(); if (!g) return;
     A.s.pick.clear();
     for (int i = 0; i < TWEAK_COUNT; ++i) A.s.pick[TWEAKS[i].id] = applied_pick(TWEAKS[i]);
-    A.s.live = A.applied_live;
+    A.s.live = A.applied_live; A.s.live_after_off = false;
     if (A.applied_ever) { A.s.lock_file = A.applied_lock; A.s.device_profile = A.applied_dp; A.s.console = A.applied_console; }
     A.s.custom = A.applied_custom;
     A.s.profile = detect_profile(A.s, *g, A.caps);
@@ -1407,8 +1407,8 @@ void check_updates_flow() {
 }
 // ---------------------------------------------------------------- window
 // Layout is designed for a 1320 x 860 window at 100%. The whole UI scales with the window's width (dragging wider makes
-// everything larger); height only shows more or less. Surreal always opens at the default size for the text size,
-// made smaller only when the screen is too small for it. A dragged size is never saved.
+// everything larger); height only shows more or less. Surreal always opens maximized. Restored, it has the
+// default size for the text size, made smaller only when the screen is too small for it. A dragged size is never saved.
 static const float DESIGN_W = 1320, DESIGN_H = 860, MIN_ZOOM = 0.5f, MAX_ZOOM = 4.f;
 const int TEXT_STOPS[TEXT_STOP_COUNT] = { 70, 85, 100, 125, 150 };
 int clamp_text_size(int v) { for (int t : TEXT_STOPS) if (t == v) return v; return v > 150 && v <= 200 ? 150 : 100; }
@@ -1431,13 +1431,34 @@ static void default_window(const RECT& wa, float dpi, int text_size, float& zoom
     h = std::min<int>((int)lroundf(DESIGN_H * dpi * zoom) + f.cy, wa.bottom - wa.top);
 }
 static void apply_zoom(float zoom);
+// Maximized, 100% fills the screen's width (less on ultrawide screens, or too little would fit in the height). Above 100%
+// it grows half as fast, so every size still fits.
+static float maximized_zoom(float w, float h, int text_size) {
+    float fill = std::min(w / DESIGN_W, h / 640.f);
+    return fill * (text_size <= 100 ? text_size / 100.f : 1 + (text_size - 100) / 200.f);
+}
+static void fit_zoom(HWND h) {
+    RECT rc; GetClientRect(h, &rc);
+    float w = rc.right / A.dpi, hh = rc.bottom / A.dpi;
+    if (w > 0) apply_zoom(std::max(MIN_ZOOM, std::min(MAX_ZOOM, IsZoomed(h) ? maximized_zoom(w, hh, A.text_size) : w / DESIGN_W)));
+}
+// Maximized, it stays that way, and this is the size it goes back to.
 static void size_to_default(HWND h, bool keep_corner) {
+    WINDOWPLACEMENT wpl = { sizeof(wpl) }; GetWindowPlacement(h, &wpl);
+    MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+    int ox = mi.rcWork.left - mi.rcMonitor.left, oy = mi.rcWork.top - mi.rcMonitor.top;   // rcNormalPosition leaves the taskbar out
     RECT cur; GetWindowRect(h, &cur);
+    if (IsZoomed(h)) { cur = wpl.rcNormalPosition; OffsetRect(&cur, ox, oy); }
     RECT wa = work_area(h);
     float z; int w, hh; default_window(wa, A.dpi, A.text_size, z, w, hh);
     int x = keep_corner ? cur.left : wa.left + (wa.right - wa.left - w) / 2, y = keep_corner ? cur.top : wa.top + (wa.bottom - wa.top - hh) / 2;
     x = std::max<int>(wa.left, std::min<int>(x, wa.right - w)); y = std::max<int>(wa.top, std::min<int>(y, wa.bottom - hh));
-    if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+    if (IsZoomed(h)) {
+        wpl.rcNormalPosition = RECT{ x - ox, y - oy, x - ox + w, y - oy + hh };
+        SetWindowPlacement(h, &wpl);
+        fit_zoom(h);
+        return;
+    }
     apply_zoom(z);
     SetWindowPos(h, nullptr, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -1450,6 +1471,7 @@ void set_text_size(int percent) {
     if (A.hwnd && !A.shot) size_to_default(A.hwnd, true);
     invalidate();
 }
+void reset_window() { ShowWindow(A.hwnd, SW_RESTORE); size_to_default(A.hwnd, true); invalidate(); }
 static void create_rt() {
     if (g_rt) return;
     RECT rc; GetClientRect(A.hwnd, &rc);
@@ -1550,7 +1572,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); paint(); return 0; }
     case WM_SIZE:
         if (wp != SIZE_MINIMIZED && LOWORD(lp) > 0)
-            apply_zoom(std::max(MIN_ZOOM, std::min(MAX_ZOOM, LOWORD(lp) / (DESIGN_W * A.dpi))));
+            fit_zoom(h);
         if (g_rt) g_rt->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
         invalidate(); return 0;
     case WM_GETMINMAXINFO: {
@@ -1573,6 +1595,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (g_rt) { g_rt->Release(); g_rt = nullptr; bitmaps_reset(); }
         RECT* r = (RECT*)lp;
         SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        fit_zoom(h);
         make_fonts();
         invalidate();
         return 0;
@@ -1753,6 +1776,7 @@ static int cli(int argc, wchar_t** argv) {
         if (!p.empty()) { A.s.profile = _wtoi(p.c_str()); A.s.pick.clear(); }
         for (auto& kv : split(arg(L"--pick"), L',')) { auto q = split(kv, L'='); if (q.size() == 2) A.s.pick[narrow(q[0])] = _wtoi(q[1].c_str()); }
         if (wstr to = arg(L"--switch-profile"); !to.empty()) set_profile(_wtoi(to.c_str()));   // as in the window: keeps the upscaler
+        if (flag(L"--discard")) discard_changes();
         if (auto q = split(arg(L"--set-pick"), L'='); q.size() == 2) if (int t = tweak_index(narrow(q[0]).c_str()); t >= 0) set_pick(TWEAKS[t], _wtoi(q[1].c_str()));   // as a click does
         wstr lv = arg(L"--live"); if (!lv.empty()) A.s.live = lv == L"1";
         wstr cu = arg(L"--custom"); if (!cu.empty()) A.s.custom = replace_all(cu, L"\\n", L"\n");
@@ -1941,6 +1965,8 @@ static int cli(int argc, wchar_t** argv) {
         out(fmt(L"textsize %d", clamp_text_size(_wtoi(arg(L"--textsize").c_str()))));
         wstr l; for (int t : TEXT_STOPS) l += fmt(L"%d ", t);
         out(L"stops " + l);
+        if (wstr sz = arg(L"--size"); !sz.empty())   // the zoom of a maximized window with that much room
+            out(fmt(L"zoom %.3f", maximized_zoom((float)_wtoi(sz.c_str()), (float)_wtoi(sz.c_str() + sz.find(L'x') + 1), clamp_text_size(_wtoi(arg(L"--textsize").c_str())))));
         return 0;
     }
     if (!arg(L"--scs-command").empty()) {   // what "Compile shaders now" would run for a game
@@ -1995,7 +2021,7 @@ static int cli(int argc, wchar_t** argv) {
 }
 
 // ---------------------------------------------------------------- entry
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_STANDARD_CLASSES }; InitCommonControlsEx(&icc);
@@ -2028,14 +2054,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (uninstall) return run_uninstall(nullptr, 0, -1) ? 0 : 1;
     if (cli_mode) { int r = cli(argc, argv); if (g_out) fclose(g_out); return r; }
     // One window: bring an open one forward.
-    if (HWND other = upd_from ? nullptr : FindWindowW(CLASS, nullptr)) { ShowWindow(other, SW_RESTORE); SetForegroundWindow(other); return 0; }
+    if (HWND other = upd_from ? nullptr : FindWindowW(CLASS, nullptr)) { if (IsIconic(other)) ShowWindow(other, SW_RESTORE); SetForegroundWindow(other); return 0; }
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.style = CS_DBLCLKS; wc.lpfnWndProc = wnd; wc.hInstance = inst; wc.lpszClassName = CLASS;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, 0);
     wc.hbrBackground = CreateSolidBrush(RGB(13, 15, 19));
     RegisterClassExW(&wc);
-    // Opens at the default size for the text size, at its last place (top-left corner) when that is still on a screen.
+    // Opens maximized, on the screen it was last on. Restored, it has the default size for the text size at its last place.
     POINT at = { 0, 0 }; bool placed = false;
     auto wp = split(ini_read(app_ini(), L"App", L"Window"), L' ');
     if (wp.size() >= 2) { at = POINT{ _wtoi(wp[0].c_str()), _wtoi(wp[1].c_str()) }; placed = MonitorFromPoint(at, MONITOR_DEFAULTTONULL) != nullptr; }
@@ -2046,7 +2072,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (!h) return 1;
     A.dpi = GetDpiForWindow(h) / 96.f;
     size_to_default(h, placed);
-    ShowWindow(h, show == SW_SHOWMAXIMIZED ? SW_SHOWNORMAL : show);
+    ShowWindow(h, SW_SHOWMAXIMIZED);
     UpdateWindow(h);
     start_scan();
     if (first_run) post_ui([] { first_run_flow(); });

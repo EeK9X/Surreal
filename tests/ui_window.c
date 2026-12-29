@@ -1,5 +1,5 @@
 /* UI test: drives the real Surreal window from outside (app rules: tests press real controls, never from inside the app).
-   Checks: title "Surreal <version>"; text boxes not drawn over; opens at the default size for the text size; bottom-right resize grip;
+   Checks: title "Surreal <version>"; text boxes not drawn over; opens maximized, and restored has the default size for the text size; bottom-right resize grip;
    a dragged size is not kept after a restart; text size 100% opens at 1320 x 860 design units.
    Build: x86_64-w64-mingw32-gcc -O2 -s -municode -o ui_window.exe tests/ui_window.c -luser32 -lgdi32
    Usage: ui_window.exe <folder with Surreal.exe> <version> */
@@ -19,6 +19,12 @@ static PROCESS_INFORMATION start(const wchar_t* dir) {
 static HWND wait_window(void) {
     for (int i = 0; i < 300; ++i) { HWND h = FindWindowW(L"SurrealMain", NULL); if (h && IsWindowVisible(h)) { Sleep(500); return h; } Sleep(100); }
     return NULL;
+}
+/* Surreal opens maximized; the size checks are about the window behind that. */
+static HWND wait_restored(void) {
+    HWND h = wait_window();
+    if (h) { ShowWindow(h, SW_RESTORE); Sleep(400); }
+    return h;
 }
 static void stop(HWND h, PROCESS_INFORMATION pi) {
     PostMessageW(h, WM_CLOSE, 0, 0);
@@ -90,6 +96,17 @@ int wmain(int argc, wchar_t** argv) {
     HWND h = wait_window();
     check(h != NULL, "the window opens");
     if (!h) return 1;
+    check(IsZoomed(h), "it opens maximized");
+    PROCESS_INFORMATION second = start(dir);
+    WaitForSingleObject(second.hProcess, 15000);
+    CloseHandle(second.hProcess); CloseHandle(second.hThread);
+    check(IsZoomed(h), "starting Surreal again leaves the open window maximized");
+    ShowWindow(h, SW_MINIMIZE); Sleep(400);
+    second = start(dir);
+    WaitForSingleObject(second.hProcess, 15000); Sleep(400);
+    CloseHandle(second.hProcess); CloseHandle(second.hThread);
+    check(!IsIconic(h) && IsZoomed(h), "starting Surreal again brings a minimized window back maximized");
+    ShowWindow(h, SW_RESTORE); Sleep(400);
     wchar_t title[128] = { 0 }; GetWindowTextW(h, title, 128);
     check(wcscmp(title, want) == 0, "the title bar shows the app name and version");
     check((GetWindowLongW(h, GWL_STYLE) & WS_CLIPCHILDREN) != 0, "the window's drawing leaves its text boxes alone");
@@ -107,7 +124,7 @@ int wmain(int argc, wchar_t** argv) {
     RECT cr; GetClientRect(h, &cr);
     int ew = expected_w(h, 125);
     printf("  client %ld x %ld, expected width %d\n", cr.right, cr.bottom, ew);
-    check(labs(cr.right - ew) <= 2, "opens at the default width for text size 125%");
+    check(labs(cr.right - ew) <= 2, "has the default width for text size 125%");
     POINT p = { cr.right - 3, cr.bottom - 3 }; ClientToScreen(h, &p);
     LRESULT ht = SendMessageW(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y));
     check(ht == HTBOTTOMRIGHT, "the bottom-right corner is a resize grip");
@@ -124,6 +141,8 @@ int wmain(int argc, wchar_t** argv) {
     h = wait_window();
     check(h != NULL, "the window opens again");
     if (!h) return 1;
+    check(IsZoomed(h), "it opens maximized after it was closed as a smaller window");
+    ShowWindow(h, SW_RESTORE); Sleep(400);
     GetClientRect(h, &cr);
     check(labs(cr.right - expected_w(h, 125)) <= 2, "a dragged size is not kept after a restart");
     RECT wr2; GetWindowRect(h, &wr2);
@@ -132,20 +151,20 @@ int wmain(int argc, wchar_t** argv) {
 
     write_size(dir, 100);
     pi = start(dir);
-    h = wait_window();
+    h = wait_restored();
     if (!h) { check(0, "the window opens at 100%"); return 1; }
     GetClientRect(h, &cr);
     printf("  client %ld x %ld at 100%%\n", cr.right, cr.bottom);
-    check(labs(cr.right - expected_w(h, 100)) <= 2, "opens at the default width for text size 100%");
+    check(labs(cr.right - expected_w(h, 100)) <= 2, "has the default width for text size 100%");
     stop(h, pi);
 
     /* The Text size slider ends at 150%; an older 200% opens as 150%. The clicks below cover the other stops. */
     write_size(dir, 200);
     pi = start(dir);
-    h = wait_window();
+    h = wait_restored();
     if (!h) { check(0, "the window opens at an old text size"); return 1; }
     GetClientRect(h, &cr);
-    check(labs(cr.right - expected_w(h, 150)) <= 2, "an older text size of 200% opens at the default width for 150%");
+    check(labs(cr.right - expected_w(h, 150)) <= 2, "an older text size of 200% has the default width for 150%");
     stop(h, pi);
 
     /* The Text size slider: open Settings and click every stop, in an order that jumps both ways; each click is saved
@@ -154,7 +173,7 @@ int wmain(int argc, wchar_t** argv) {
         float sbx = (float)_wtof(argv[3]), x0 = (float)_wtof(argv[4]), x1 = (float)_wtof(argv[5]), sy = (float)_wtof(argv[6]);
         write_size(dir, 100);
         pi = start(dir);
-        h = wait_window();
+        h = wait_restored();
         if (!h) { check(0, "the window opens for the slider test"); return 1; }
         GetClientRect(h, &cr);
         float sc = cr.right / 1320.f;
@@ -175,16 +194,38 @@ int wmain(int argc, wchar_t** argv) {
         stop(h, pi);
     }
 
+    /* Maximized, the text size counts too: the search box grows with it. */
+    static const int msize[] = { 70, 100, 150 };
+    int sw[3] = { 0 };
+    for (int k = 0; k < 3; k++) {
+        write_size(dir, msize[k]);
+        pi = start(dir); h = wait_window();
+        HWND box = h ? FindWindowExW(h, NULL, L"Edit", NULL) : NULL;
+        if (box) { GetClientRect(box, &cr); sw[k] = cr.right; }
+        if (k == 2 && argc >= 7 && h) {   /* clicking the slider keeps the window maximized */
+            float u = sw[1] ? (float)sw[2] / sw[1] : 1.25f;
+            GetClientRect(h, &cr); u *= fminf(cr.right / 1320.f, cr.bottom / 640.f);
+            click(h, (int)(_wtof(argv[3]) * u), (int)(cr.bottom - 28 * u));
+            click(h, (int)(_wtof(argv[4]) * u), (int)(_wtof(argv[6]) * u));
+            check(saved_size(dir) == 70 && IsZoomed(h), "a new text size keeps the window maximized");
+            ShowWindow(h, SW_RESTORE); Sleep(400); GetClientRect(h, &cr);
+            check(labs(cr.right - expected_w(h, 70)) <= 2, "restored after that, it has the new text size's default width");
+        }
+        if (h) stop(h, pi);
+    }
+    printf("  search box %d %d %d\n", sw[0], sw[1], sw[2]);
+    check(labs(sw[0] * 100 - sw[1] * 70) <= 200 && labs(sw[2] * 100 - sw[1] * 125) <= 200, "the text size counts in the maximized window");
+
     /* A text size that isn't offered opens at 100%; a window place saved by 1.5 (left top right bottom maximized)
-       opens at its corner, at the default size and not maximized. */
+       keeps its corner and has the default size once restored. */
     write_ini(dir, L"TextSize", L"999");
     write_ini(dir, L"Window", L"60 40 1500 900 1");
     pi = start(dir);
-    h = wait_window();
+    h = wait_restored();
     if (!h) { check(0, "the window opens with old settings"); return 1; }
     GetClientRect(h, &cr); GetWindowRect(h, &wr2);
     check(labs(cr.right - expected_w(h, 100)) <= 2, "an unknown text size opens at 100%");
-    check(!IsZoomed(h), "a maximized window saved by 1.5 opens at the default size");
+    check(!IsZoomed(h), "a window saved by 1.5 can be restored");
     check(labs(wr2.left - 60) <= 2, "a place saved by 1.5 is kept");
 
     /* Typing in Advanced: saved after a short pause, and at once when the window closes. */
@@ -202,7 +243,7 @@ int wmain(int argc, wchar_t** argv) {
 
     /* Another program has the saved lines open when Surreal selects the game, and lets go later. */
     HANDLE held = CreateFileW(lines_file(dir), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
-    pi = start(dir); h = wait_window(); adv = NULL;
+    pi = start(dir); h = wait_restored(); adv = NULL;
     if (h) EnumChildWindows(h, multiline, (LPARAM)&adv);
     Sleep(2500);
     if (held != INVALID_HANDLE_VALUE && adv) {

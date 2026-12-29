@@ -151,7 +151,8 @@ void apply_theme_pref();
 #define TEXT_STOP_COUNT 5
 extern const int TEXT_STOPS[TEXT_STOP_COUNT];   // Settings > Text size: the 5 stops, 100% in the middle
 int clamp_text_size(int percent);   // a stop; 175% and 200% (older versions) become 150%, anything else 100%
-void set_text_size(int percent);  // saves it and resizes the window to that size's default at once
+void set_text_size(int percent);  // saves it and shows it at once
+void reset_window();              // not maximized, at the text size's default size
 void proof_start();
 void proof_end(int result);    // 0: cancel, 1: looked blurry, 2: looked normal
 void toggle_live(bool on);

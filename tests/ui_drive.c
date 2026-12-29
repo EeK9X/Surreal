@@ -23,6 +23,7 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 0; i < 300 && !((h = FindWindowW(L"SurrealMain", NULL)) && IsWindowVisible(h)); ++i) Sleep(100);
     if (!h) { printf("no window\n"); return 3; }
     Sleep(2500);   /* the game list */
+    ShowWindow(h, SW_RESTORE); Sleep(400);   /* the layout the coordinates come from */
     RECT cr; GetClientRect(h, &cr); scale = cr.right / 1320.f;
     int bad = 0;
     for (int i = 2; i < argc;) {

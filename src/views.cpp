@@ -596,10 +596,11 @@ static float draw_preset_bar(float x, float y, float w) {   // on the other tabs
     wstr text = prof == P_GAME ? preset_note() : wstr(OWN_MIX);   // My setup or lines of the user's own can be in the game with Off
     if (text.empty() || prof != P_GAME) for (auto& c : cards) if (c.profile == prof) text = c.text;
     float bw = btn_w(L"Change preset", false), tw = w - bw - 48;
-    float th = ui.text_h(text, F_SMALL, tw), h = 12 + 20 + th + 12;
-    card(R(x, y, w, h));
-    ui.text(R(x + 16, y + 11, tw, 20), wstr(L"Preset: ") + PROFILE_NAMES[prof], F_BODY_B, T.text);
-    ui.text(R(x + 16, y + 32, tw, th + 2), text, F_SMALL, T.text2, A_LEFT, true);
+    float th = ui.text_h(text, F_SMALL, tw), h = 14 + 24 + 4 + th + 14;
+    R r(x, y, w, h);   // looks like the selected card on Overview
+    ui.fill(r, SEL_BG(), 12); ui.stroke(r, T.acc, 12, 1.5f);
+    ui.text(R(x + 16, y + 13, tw, 24), wstr(L"Preset: ") + PROFILE_NAMES[prof], F_H3, SEL_FG());
+    ui.text(R(x + 16, y + 41, tw, th + 2), text, F_SMALL, T.text2, A_LEFT, true);
     R br(x + w - 16 - bw, y + (h - 36) / 2, bw, 36);
     if (A.shot) A.spots.push_back({ L"change preset", br });
     if (button(uid("changepreset"), br, L"Change preset", K_SECONDARY, -1, !A.busy)) ui.defer([] { A.presets_open = true; });
@@ -1297,36 +1298,38 @@ static float tool_card(float x, float y, float w, Icon ic, const wstr& title, co
     ui.text(R(x + 60, y + 42, tw, bh + 2), body, F_SMALL, T.text2, A_LEFT, true);
     return h;
 }
-static void draw_tools(float x, float y0, float w, float& y) {
-    Game& g = *G();
-    y = y0;
-    float h = 0, bx = 0, by = 0, b1 = 0;
-    // SCSKiller
+// SCSKiller: on the Stutter page, or under Tools for games without one.
+static float draw_scskiller(float x, float y, float w) {
     const wstr& scs = A.scs;
-    if (scs_supports(g)) {
-    h = tool_card(x, y, w, I_BOLT, L"SCSKiller", scs.empty() ? L"NOT INSTALLED" : L"INSTALLED", scs.empty() ? 0 : 1,
+    float h = tool_card(x, y, w, I_BOLT, L"SCSKiller", scs.empty() ? L"NOT INSTALLED" : L"INSTALLED", scs.empty() ? 0 : 1,
         L"Compiles this game's shaders before you play. Run it after game and driver updates.");
-    bx = x + 60; by = y + h - 54;
+    float bx = x + 60, by = y + h - 54;
     if (scs.empty()) {
-        if (button(uid("scsget"), R(bx, by, btn_w(L"Get SCSKiller", false), 36), L"Get SCSKiller", K_PRIMARY)) ui.defer([] {
+        float b1 = btn_w(L"Get SCSKiller", false);
+        if (button(uid("scsget"), R(bx, by, b1, 36), L"Get SCSKiller", K_PRIMARY)) ui.defer([] {
             if (open_shell(L"https://github.com/BlueHeisenberg/SCSKiller/releases/latest")) show_toast(L"Opened SCSKiller's download page. Install it, then come back.");
             else show_toast(L"Couldn't open the browser.", 2);
         });
-        float b1 = btn_w(L"Get SCSKiller", false) + 8;
-        if (button(uid("scspick"), R(bx + b1, by, btn_w(L"I have a portable copy", false), 36), L"I have a portable copy", K_SECONDARY)) ui.defer([] { pick_scskiller(); });
+        if (button(uid("scspick"), R(bx + b1 + 8, by, btn_w(L"I have a portable copy", false), 36), L"I have a portable copy", K_SECONDARY)) ui.defer([] { pick_scskiller(); });
     } else {
         float b1 = btn_w(L"Compile shaders now", true);
         if (button(uid("scsrun"), R(bx, by, b1, 36), L"Compile shaders now", K_PRIMARY, I_BOLT, !A.running)) ui.defer([] { wstr e; if (scs_compile(*G(), e)) show_toast(L"SCSKiller is compiling in its own window. Start the game when it says done."); else show_toast(e, 2); });
         float b2 = btn_w(L"Raise its cache limit to 100 GB", false);
         if (button(uid("scscache"), R(bx + b1 + 8, by, b2, 36), L"Raise its cache limit to 100 GB", K_SECONDARY)) ui.defer([] { wstr e; if (!scs_cache_size(e)) show_toast(e, 2); });
     }
-    y += h + 12;
-    }
+    if (A.shot) A.spots.push_back({ L"scskiller", R(x, y, w, h) });
+    return h;
+}
+static void draw_tools(float x, float y0, float w, float& y) {
+    Game& g = *G();
+    y = y0;
+    float h = 0, bx = 0, by = 0, b1 = 0;
+    if (scs_supports(g) && !tab_shown(TAB_STUTTER)) y += draw_scskiller(x, y, w) + 12;
     // UUU
     if (g.unreal()) {
     const wstr& uuu = A.uuu;
     h = tool_card(x, y, w, I_TOOL, L"Universal Unreal Engine Unlocker", uuu.empty() ? L"NOT FOUND" : L"FOUND", uuu.empty() ? 0 : 1,
-        L"A paid app for games that ignore settings files. The guide has the steps.");
+        L"For games that ignore settings files. Free for Unreal Engine 4.15 to 4.26, paid for newer.");
     bx = x + 60; by = y + h - 54;
     b1 = btn_w(L"Copy commands", true);
     if (button(uid("uuucopy"), R(bx, by, b1, 36), L"Copy commands", K_SECONDARY, I_COPY, !A.entries.empty())) ui.defer([] { copy_uuu_commands(); });
@@ -1897,7 +1900,7 @@ static void draw_settings(float x0, float w0) {
         std::vector<wstr> ts = { L"70%", L"85%", L"100%", L"125%", L"150%" };
         float sw = seg_w(th), tw2 = 330, rw = btn_w(L"Reset window size", false);
         float lw = std::max(ui.text_w(L"Theme", F_BODY_B), ui.text_w(L"Text size", F_BODY_B));
-        wstr hint = L"Surreal opens at this size. Dragging its width resizes everything until it closes.";
+        wstr hint = L"Dragging the window's width resizes everything until Surreal closes.";
         float hx = x + 20 + lw + 12;
         float hh = ui.text_h(hint, F_SMALL, w - 40 - (hx - x - 20));
         float h = 16 + 22 + 12 + SEG_H + 16 + SEG_H + 8 + hh + 18;
@@ -1917,7 +1920,7 @@ static void draw_settings(float x0, float w0) {
         int t = slider(uid("textsize"), R(hx, ry, tw2, SEG_H), ts, tcur);
         if (t >= 0 && t != tcur) ui.defer([t] { set_text_size(TEXT_STOPS[t]); });
         R rr(hx + tw2 + 12, ry - 2, rw, 36);
-        if (button(uid("winreset"), rr, L"Reset window size", K_SECONDARY)) ui.defer([] { set_text_size(A.text_size); });
+        if (button(uid("winreset"), rr, L"Reset window size", K_SECONDARY)) ui.defer([] { reset_window(); });
         tip(rr, L"Back to this text size's window.");
         ui.text(R(hx, ry + SEG_H + 8, w - 40 - (hx - x - 20), hh + 2), hint, F_SMALL, T.text2, A_LEFT, true);
         y += h + 12;
@@ -2161,14 +2164,7 @@ void draw_app() {
                 else if (res != L"yes") { end = y + banner(cx, y, cw, 2, L"Not confirmed yet", L"Newer Frostbite games can ignore this file. Run the proof test under Verify to check.", L"Open Verify", uid("fbverify"), &clicked) + 24; if (clicked) ui.defer([] { A.tab = TAB_VERIFY; A.body_scroll = 0; }); }
                 y = end;
             }
-            if (cat == C_STUTTER && g->unreal()) {
-                bool clicked = false;
-                end = y + banner(cx, y, cw, 0, L"SCSKiller compiles shaders before you play",
-                    L"It goes further than the settings below.",
-                    A.scs.empty() ? L"Get SCSKiller" : L"Compile now", uid("scsbanner"), &clicked) + 24;
-                if (clicked) ui.defer([] { if (A.scs.empty()) { A.tab = TAB_TOOLS; A.body_scroll = 0; } else { wstr e; if (scs_compile(*G(), e)) show_toast(L"SCSKiller is compiling in its own window."); else show_toast(e, 2); } });
-                y = end;
-            }
+            if (cat == C_STUTTER && scs_supports(*g)) end = y = y + draw_scskiller(cx, y, cw) + 24;
             if (cat == C_LIGHTING && g->unreal() && g->ue_major == 4 && A.caps.rt != T_YES) {
                 end = y + banner(cx, y, cw, 0, L"Ray tracing depends on the game",
                     L"These do nothing in a game that was built without ray tracing.") + 24;

@@ -203,6 +203,11 @@ check("stops 70 85 100 125 150" in t, "Text size has 5 stops: 70, 85, 100, 125, 
 check(t.split("stops ")[1].split()[2] == "100", "100% is the middle stop")
 for saved, want in (("70", "70"), ("85", "85"), ("100", "100"), ("125", "125"), ("150", "150"), ("175", "150"), ("200", "150"), ("999", "100")):
     check(run("--textsize", saved).split()[:2] == ["textsize", want], "a saved Text size of %s%% loads as %s%%" % (saved, want))
+def zoom(size, text): return float(run("--textsize", str(text), "--size", size).split("zoom ")[1])
+z = [zoom("1920x1050", t) for t in (70, 85, 100, 125, 150)]
+check(z == sorted(set(z)) and abs(z[2] - 1920 / 1320) < 0.01, "maximized, 100% fills the width and every text size differs")
+check(1920 / z[4] >= 1050, "the largest text size still leaves room for the widest screen")
+check(1361 / zoom("5120x1361", 100) >= 639, "an ultrawide screen still shows enough in its height")
 u = run("--upscalers", JD)
 check("DLSS Super Resolution|nvngx_dlss.dll" in u and "DLSS Ray Reconstruction|nvngx_dlssd.dll" in u and "AMD FSR|amd_fidelityfx_dx12.dll" in u and " nvidia" in u, "upscalers found in the game folder, NVIDIA card seen")
 e = run("--entries", JD, "--profile", "2", "--pick", "dlssrr=1")
@@ -396,6 +401,7 @@ o = run("--rebuild-cache", RE)
 check(o.startswith("cache moved") and not os.path.exists(os.path.join(G, "RE4", "shader.cache2")), "shader cache moved into Surreal's backups")
 o = run("--rebuild-cache", RE, "--undo", "1")
 check(o.startswith("cache restored") and os.path.exists(os.path.join(G, "RE4", "shader.cache2")), "the old shader cache can be put back")
+check("spot scskiller" in run("--shot", "C:\\surreal-test\\r7.png", "--game", RE, "--tab", "7"), "RE Engine has no Stutter page, so SCSKiller is under Tools")
 en = run("--engine", OT)
 check("engine Other engine|Other games" in en and "tabs 0 0 0 0 0" in en, "other games: stutter check and tools only")
 for gid, tab, nm in [(UN, 0, "u0"), (UN, 1, "u1"), (UN, 6, "u6"), (UN, 7, "u7"), (UN, 8, "u8"), (DS, 0, "d0"), (DS, 1, "d1"), (DS, 6, "d6"), (DS, 7, "d7"), (RE, 0, "r0"), (RE, 7, "r7"), (OT, 0, "o0"), (OT, 6, "o6")]:

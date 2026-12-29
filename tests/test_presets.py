@@ -142,6 +142,9 @@ run("--entries", FZ, "--switch-profile", "0"); off = live()
 run("--entries", FZ, "--switch-profile", "2")
 check((on, off, live()) == ("1", "0", "1"), "Off turns the in-game check off, and the next preset turns it back on")
 
+run("--entries", FZ, "--profile", "2", "--live", "1"); run("--entries", FZ, "--switch-profile", "0", "--discard"); run("--entries", FZ, "--switch-profile", "2")
+check(live() == "0", "after Discard, a preset doesn't turn the in-game check on")
+
 # ---- the proof test's resolution isn't overruled by the in-game check
 HBL = os.path.join(C, "Games", "Hellblade2")
 run("--apply", HB, "--profile", "2", "--pick", "upscaler=2,upscalemode=2", "--live", "1")
@@ -150,6 +153,11 @@ def scale():
     return [l for l in open(f[0]).read().splitlines() if "r.ScreenPercentage" in l] if f else []
 check(scale() and scale()[0].startswith("S\t"), "the in-game check sets the resolution")
 run("--proof", "on", "--game", HB); check(scale()[0].startswith("#"), "not during the proof test")
+tmp = [os.path.join(d, "list.txt.surreal-tmp") for d, _, f in os.walk(HBL) if "list.txt" in f][0]
+engine = os.path.join(LOCAL, "Hellblade2", "Saved", "Config", "Windows", "Engine.ini")
+run("--proof", "off", "--game", HB); os.mkdir(tmp); run("--proof", "on", "--game", HB); os.rmdir(tmp)
+check(b"proof test" not in open(engine, "rb").read().replace(b"\0", b""), "a proof test that can't start leaves the settings file alone")
+run("--proof", "on", "--game", HB)
 run("--proof", "off", "--game", HB); check(scale()[0].startswith("S\t"), "and again afterwards")
 run("--restore", HB)
 

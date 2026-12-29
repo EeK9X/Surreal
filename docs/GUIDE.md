@@ -26,7 +26,7 @@ For games you've already tuned by hand or with another tool. **Save my setup** c
 
 ## Stutter
 
-- **Shader compilation**: Unreal games often stop for a moment to compile a shader the first time something appears. These settings move that work into loading. SCSKiller goes further and compiles shaders into your driver's cache before you play. Run it again after a game or driver update.
+- **Shader compilation**: Unreal games often stop for a moment to compile a shader the first time something appears. These settings move that work into loading. **SCSKiller**, a separate free app by BlueHeisenberg, goes further and compiles shaders into your driver's cache before you play. Run it again after a game or driver update.
 - **Shader preparation while loading** needs Unreal Engine 5.1 or newer.
 - **Spread ray-tracing work** comes from the 21 Sacraments Patch for Silent Hill 2.
 - **Background loading thread** is always on in Unreal Engine 5, so it's only listed for older games.
@@ -126,8 +126,7 @@ These are your own choices: they never change the preset, and they stay when you
 
 ## Tools
 
-- **SCSKiller** is a separate free app by BlueHeisenberg.
-- **Universal Unreal Engine Unlocker (UUU)** is a paid app by Otis_Inf. Start the game, open UUU and inject. Press Copy commands in Surreal and paste them into UUU's console. Then press Dump CVars, so Surreal can check the values and list settings the developers hid.
+- **Universal Unreal Engine Unlocker (UUU)** is an app by Otis_Inf. Version 3 is free and covers Unreal Engine 4.15 to 4.26. Newer versions are paid, on Otis_Inf's Patreon. Start the game, open UUU and inject. Press Copy commands in Surreal and paste them into UUU's console. In a version with Dump CVars, press it next, so Surreal can check the values and list settings the developers hid.
 - **Ishimura Patch** is a free fix for Dead Space by lukeman3000, installed from its own page. EA app copies need another loader name, which Surreal can switch for you.
 - **Control Flow Guard** is a Windows protection. Some players report less stutter in Frostbite games on DirectX 12 with it off for that game. It makes that one game less protected, and Surreal doesn't change it for you.
 - **REFramework** is a free mod framework by praydog. Download the build for your game.

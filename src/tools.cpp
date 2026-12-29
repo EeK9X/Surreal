@@ -1,5 +1,5 @@
 // Surreal: SCSKiller (shader pre-compiling, GPL, separate app driven through its CLI) and
-// Universal Unreal Engine Unlocker (UUU, paid and closed: Surreal finds it, hands it the commands and reads its dump).
+// Universal Unreal Engine Unlocker (UUU, closed source, free for UE 4.15 to 4.26: Surreal finds it, hands it the commands and reads its dump).
 #include "surreal.h"
 
 // ---------------------------------------------------------------- SCSKiller

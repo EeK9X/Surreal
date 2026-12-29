@@ -27,7 +27,7 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/verify.png"><img src="docs/screenshots/verify.png" width="420" alt="Verify tab. What the running game actually uses, setting by setting."></a><br><sub>Verify: what the running game actually uses, setting by setting.</sub></td>
-<td align="center"><a href="docs/screenshots/tools.png"><img src="docs/screenshots/tools.png" width="420" alt="Tools tab. SCSKiller, Universal Unreal Engine Unlocker, backups and Restore."></a><br><sub>Tools: SCSKiller, Universal Unreal Engine Unlocker, backups and Restore.</sub></td>
+<td align="center"><a href="docs/screenshots/tools.png"><img src="docs/screenshots/tools.png" width="420" alt="Tools tab. Universal Unreal Engine Unlocker, backups and Restore."></a><br><sub>Tools: Universal Unreal Engine Unlocker, backups and Restore.</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/my-setup.png"><img src="docs/screenshots/my-setup.png" width="420" alt="My setup tab. Keep your own tuning, compare it with Surreal's and switch with one click."></a><br><sub>My setup: keep your own tuning, compare it with Surreal's and switch with one click.</sub></td>
@@ -128,11 +128,11 @@ More > Verify > Stutter check measures one minute of play and counts stutters an
 
 ## Other tools
 
-Tools has SCSKiller (pre-compiles shaders, a separate free app) and UUU (a separate paid app for games that ignore settings files). Surreal finds and drives them; it doesn't include them.
+The Stutter page has SCSKiller, a separate free app that compiles shaders before you play. Tools has UUU, a separate app for games that ignore settings files: its version 3 is free and covers Unreal Engine 4.15 to 4.26, newer versions are paid. Surreal works with both but doesn't include them.
 
 ## Text size and window size
 
-Settings > Appearance > **Text size** slider (five stops: 70%, 85%, 100%, 125% and 150%, with 100% in the middle) sets the size of all of Surreal's text and its window. Surreal always opens at that size (smaller only if the screen can't fit it), at the place you left it. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Reset window size** puts it back at once.
+Settings > Appearance > **Text size** slider (five stops: 70%, 85%, 100%, 125% and 150%, with 100% in the middle) sets the size of everything in Surreal. Surreal always opens maximized, on the screen you left it on, and everything grows with the screen. When it isn't maximized, the text size also sets the window's size. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Reset window size** takes the window out of maximized and back to its usual size.
 
 ## Updates
 
