@@ -103,9 +103,17 @@ const Tweak TWEAKS[] = {
   L"Keeps full-detail models and foliage further away, so less visible pop-in.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN, { L"Higher", L"r.StaticMeshLODDistanceScale=0.5\nfoliage.LODDistanceScale=2" },
                                           { L"Highest", L"r.StaticMeshLODDistanceScale=0.25\nfoliage.LODDistanceScale=3" }, END_CH } },
+// Dead Island 2 (4.25): a player's grass fix, tested in the game as a whole. All five names are in the game's program. It comes after
+// "viewdist" and "lod" because later lines win. The fg.CullDistanceScale.* lines often posted with it belong to Stalker 2.
+{ "di2_grass", C_QUALITY, L"Distance and detail", L"Grass and trees far away",
+  L"Made for Dead Island 2: keeps grass, bushes and trees detailed much further out. Fire, gas and other effects stay as they are. Used instead of View distance and Model detail above.",
+  0, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN,
+    { L"On", L"r.ViewDistanceScale=3\nr.StaticMeshLODDistanceScale=0.1\nfoliage.LODDistanceScale=5\nfoliage.DensityScale=1\ngrass.DensityScale=1" }, END_CH },
+  L"project:DeadIsland" },
 { "lights", C_QUALITY, L"Distance and detail", L"Light draw distance",
   L"Keeps small lights on further away instead of fading them out.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Further", L"r.LightMaxDrawDistanceScale=2" }, END_CH } },
+// Never 3 before 5.4: the highest there is 2, and 3 makes fire, gas and electricity disappear (seen in Dead Island 2).
 { "detailmode", C_QUALITY, L"Distance and detail", L"Scene detail",
   L"Shows the extra props and effects that are meant only for the highest settings.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Highest", L"{-503}r.DetailMode=2\n{504-}r.DetailMode=3" }, END_CH } },

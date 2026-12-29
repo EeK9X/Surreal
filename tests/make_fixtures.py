@@ -60,6 +60,11 @@ w(os.path.join(dl, "nvngx_dlssd.dll"), b"MZ fake")
 w(os.path.join(root, "SwGame", "Binaries", "Win64", "amd_fidelityfx_dx12.dll"), b"MZ fake")
 w(os.path.join(local, "SwGame", "Saved", "Config", "Windows", "GameUserSettings.ini"), b"[x]\r\n")
 
+# 5b. Dead Island 2-like: UE4.25 project DeadIsland
+root = os.path.join(games, "DeadIsland2")
+exe(os.path.join(root, "DeadIsland", "Binaries", "Win64", "DeadIsland-Win64-Shipping.exe"), "++UE4+Release-4.25")
+os.makedirs(os.path.join(root, "DeadIsland", "Content", "Paks"), exist_ok=True)
+w(os.path.join(local, "DeadIsland", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini"), b"[x]\r\n")
 
 # 6. Unity 2022.3 (IL2CPP) with an existing boot.config
 root = os.path.join(games, "Valley")

@@ -15,6 +15,7 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | It works when | Checked by |
 |---|---|
 | Apply writes the chosen settings, and applying twice changes nothing | `run_tests.py` |
+| A fix made for one game is offered only there, and wins over the general settings it replaces | `run_tests.py` |
 | Restore gives every file back byte for byte, whatever its encoding and line ends | `run_tests.py`, `test_files.py` |
 | Apply that can't read, back up or write a file leaves all files as they were | `test_files.py` |
 | Your own lines and read-only files stay yours | `test_files.py`, `test_mysetup.py` |

@@ -1,5 +1,1 @@
-Switching to My setup or Game's own stops, with a message, when Surreal can't save your current choices first. They used to be lost.
-Surreal tells you when a choice can't be saved, and tries again with the lines you typed.
-Switching offers to save changes you made to the settings files while Surreal was open.
-Start-up options typed after picking Game's own are kept when you switch.
-The Restore question says when your Advanced lines are cleared too.
+Dead Island 2 has its own setting for grass and trees far away, on the Quality tab. It leaves fire, gas and other effects alone.
