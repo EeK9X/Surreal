@@ -6,6 +6,5 @@ A simpler menu: fewer tabs, with Upscaler, HDR and Improvements on their own. HD
 DLSSX: update a game's DLSS files and pick its DLSS model and quality from Surreal.
 Shorter texts, and a guide with the details behind the Guide link on every tab.
 The round arrow icons are drawn right.
-Improvements (intro videos, ultrawide) no longer turn your preset into Custom.
+Improvements (intro videos, ultrawide) are your own choice now: presets never change them, and they never turn a preset into Custom.
 Intro videos can be skipped in Dead Island 2 too.
-HDR can turn on the game's own HDR as well.

@@ -90,13 +90,11 @@ Surreal turns on lighting the game already contains. A game built without ray tr
 
 ## HDR
 
-Turn on Windows HDR before the game starts. A game or mod that starts without it stays in SDR until the next start.
+Turn on Windows HDR before the game starts. A game or mod that starts without it stays in SDR until the next start. If the game has its own HDR setting, turn that on too, in the game. Surreal doesn't change it.
 
-**Turn on for this game** switches Windows HDR on when you press Play in Surreal and waits for the screen before starting the game. It goes off again when the game closes, unless it was on before. If you start the game from Steam or another launcher, Surreal can't switch it in time. If you close Surreal while playing, HDR goes off the next time you open it. The experimental label is there because screens differ: if yours doesn't switch, `Data\Logs\surreal.log` says what Windows answered.
+**Turn on for this game** switches Windows HDR on when you press Play in Surreal and waits for the screen before starting the game. It goes off again about 10 seconds after the game closes, so a game that restarts itself keeps it, unless it was on before. If you start the game from Steam or another launcher, Surreal can't switch it in time. If you close Surreal while playing, HDR goes off the next time you open it. The experimental label is there because screens differ: if yours doesn't switch, `Data\Logs\surreal.log` says what Windows answered.
 
 **Colors dull after HDR?** If "Automatically manage color for apps" is on in Windows' display settings, Windows can stop using it when HDR goes off, while still showing it as on. Surreal switches it off and on again after it turns HDR off. If HDR went off some other way, press **Fix colors**. Needs Windows 11 24H2 or later.
-
-**The game's own HDR too** sets the switch the game's display menu uses, just before the game starts. It's there when the game keeps that switch in its settings file. Turning it off puts the old value back.
 
 RenoDX is a free mod that adds or improves HDR. Its page for each game says whether the game's own HDR should be on or off.
 

@@ -405,7 +405,6 @@ ApplyResult restore_game(const Game& g) {
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
     if (!set_movies(g, false, r.error)) { r.ok = false; return r; }
-    if (!game_hdr_back(g)) { r.ok = false; r.error = L"Surreal couldn't put the game's own HDR setting back."; return r; }
     if (!leave_old_folder(g, r.error) || !take_out(g, r.files, r.error)) { r.ok = false; r.files.clear(); return r; }
     if (LiveState ls = live_state(g); ls.present()) { wstr e; if (!live_remove(g, e)) r.error = e; }
     ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);

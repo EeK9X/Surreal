@@ -60,6 +60,7 @@ static void load_applied(const Game& g) {
     wstr f = game_file(g, L".ini");
     A.applied_picks.clear();
     for (auto& k : ini_keys(f, L"AppliedPicks")) A.applied_picks[narrow(k)] = _wtoi(ini_read(f, L"AppliedPicks", k).c_str());
+    if (has_movies(g)) A.applied_picks["intros"] = movies_off(g);   // the files say it better: a rename can fail
     A.applied_ever = !ini_read(f, L"Applied", L"Signature").empty();
     A.applied_live = ini_read(f, L"Applied", L"Live") == L"1";
     A.applied_lock = ini_read(f, L"Applied", L"Lock", L"1") == L"1";
@@ -108,7 +109,7 @@ void refresh_derived() {
     A.report = load_report(*g, A.entries);
     A.runs = load_runs(*g);
     A.upscalers = game_upscalers(*g);
-    A.hdr = hdr_state(); A.hdr_play = hdr_switch(*g); A.game_hdr_play = game_hdr_switch(*g); A.renodx = renodx_installed(*g); A.game_hdr = game_hdr(*g);
+    A.hdr = hdr_state(); A.hdr_play = hdr_switch(*g); A.renodx = renodx_installed(*g); A.game_hdr = game_hdr(*g);
     A.ish = ishimura_state(*g);
     A.ulog = unity_log(*g);
     A.reframework = g->engine == E_RE && reframework_installed(*g);
@@ -213,6 +214,10 @@ void select_game(int i) {
     load_selection(g, A.s);
     learn_caps(g);
     load_applied(g);
+    // Presets set these before 1.11.0: what's in the game stays until it's changed here.
+    if (A.applied_ever && !A.s.unread && A.s.profile != P_GAME)
+        for (int i = 0; i < TWEAK_COUNT; ++i)
+            if ((TWEAKS[i].flags & F_OWN) && !A.s.pick.count(TWEAKS[i].id) && applied_pick(TWEAKS[i])) A.s.pick[TWEAKS[i].id] = applied_pick(TWEAKS[i]);
     A.running = game_running(g);
     A.body_scroll = 0;
     ini_write(app_ini(), L"App", L"LastGame", &g.id);
@@ -362,7 +367,6 @@ static bool start_game(const Game& g) {
         refresh_derived();
     }
     if (movies_off(g) && !set_movies(g, true, e)) log_line(e);   // an update can bring them back
-    game_hdr_before_play(g);
     if (!env(L"SURREAL_TEST_SLOW_START").empty()) {   // tests: Windows can take seconds to start a game, and runs Surreal's timer meanwhile
         MSG m; ULONGLONG t0 = GetTickCount64();
         while (GetTickCount64() - t0 < 3000) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); Sleep(10); }
@@ -371,7 +375,7 @@ static bool start_game(const Game& g) {
     if (!e.empty()) show_toast(e, 2);
     return e.empty();
 }
-// Turns Windows HDR back off once the game it was turned on for has closed. Games can restart themselves while starting, so a short gap then
+// Turns Windows HDR back off once the game it was turned on for has closed. Games can restart themselves while starting, so a short gap
 // doesn't count, and a store can update the game first. Without a Play in this session it's left over from the last one: then it goes off
 // as soon as the game isn't running.
 static ULONGLONG g_hdr_play = 0, g_hdr_seen = 0;
@@ -399,7 +403,7 @@ static void watch_hdr() {
         return;
     }
     if (find_process(exe)) { g_hdr_seen = now; return; }
-    if (hdr_game_starting() || (g_hdr_seen && now - g_hdr_seen < (g_hdr_seen - g_hdr_play < 60000 ? 10000 : 2000)) || now < retry) return;
+    if (hdr_game_starting() || (g_hdr_seen && now - g_hdr_seen < 10000) || now < retry) return;
     hdr_job([] { return hdr_put_back(); }, [](bool ok) {
         if (ok) { g_hdr_play = g_hdr_seen = 0; show_toast(L"Windows HDR is off again."); return; }
         retry = GetTickCount64() + 30000;   // for example, the screen is unplugged
@@ -421,12 +425,6 @@ void reset_colors() {
 void toggle_hdr_switch() {
     Game* g = G(); if (!g) return;
     if (!set_hdr_switch(*g, !A.hdr_play)) show_toast(UNSAVED, 2);
-    refresh_derived();
-}
-void toggle_game_hdr() {
-    Game* g = G(); if (!g) return;
-    if (game_running(*g)) { show_toast(L"Close the game first.", 2); return; }
-    if (!set_game_hdr_switch(*g, !A.game_hdr_play)) show_toast(UNSAVED, 2);
     refresh_derived();
 }
 static void play_now(const wstr& before) {   // before: what hdr_waiting_for said before HDR was changed for this start
@@ -1221,7 +1219,7 @@ static std::vector<Touched> touched_games() {
         g.config_dir = ini_read(p, L"Game", L"ConfigDir"); g.saved_dir = ini_read(p, L"Game", L"SavedDir"); g.platform = ini_read(p, L"Game", L"Platform");
         g.project = ini_read(p, L"Game", L"Project"); g.install_dir = ini_read(p, L"Game", L"InstallDir");
         g.engine = _wtoi(ini_read(p, L"Game", L"Engine", L"0").c_str()); g.data_dir = ini_read(p, L"Game", L"DataDir");
-        Touched t; t.g = g; t.blocks = has_surreal_blocks(g) || proof_test_on(g) || (g.unreal() && mysetup_state(g, MySetup()).mine_off) || movies_off(g) || game_hdr_changed(g);
+        Touched t; t.g = g; t.blocks = has_surreal_blocks(g) || proof_test_on(g) || (g.unreal() && mysetup_state(g, MySetup()).mine_off) || movies_off(g);
         t.live = g.unreal() && live_state(g).present();
         t.switched = ini_read(p, L"Ishimura", L"Switched") == L"1" && ishimura_state(g).loader == L"dinput8.dll";   // not when the user renamed it back
         if (t.blocks || t.live || t.switched) out.push_back(t);
@@ -1922,7 +1920,7 @@ static int cli(int argc, wchar_t** argv) {
         const Game& g = A.games[i];
         wstr what = arg(L"--do");
         wstr before = hdr_waiting_for();
-        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() && colors_finish() : what == L"colors" ? colors_reset() : what == L"game-on" || what == L"game-off" ? set_game_hdr_switch(g, what == L"game-on") : what == L"start" ? (game_hdr_before_play(g), true) : what == L"now" ? hdr_turn(!hdr_state().on) : true;
+        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() && colors_finish() : what == L"colors" ? colors_reset() : what == L"now" ? hdr_turn(!hdr_state().on) : true;
         HdrState h = hdr_state();
         out(fmt(L"ok=%d supported=%d on=%d switch=%d waiting=%s game=%d renodx=%d", ok, h.supported, h.on, hdr_switch(g), hdr_waiting_for().c_str(), game_hdr(g), renodx_installed(g)));
         return 0;

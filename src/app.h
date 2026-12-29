@@ -76,7 +76,7 @@ struct AppState {
     std::vector<Upscaler> upscalers;
     HdrState hdr;                   // Windows HDR on the main screen
     bool hdr_busy = false;          // it's being switched
-    bool hdr_play = false, game_hdr_play = false, renodx = false;   // for the selected game: the HDR switches; RenoDX is in its folder
+    bool hdr_play = false, renodx = false;   // for the selected game: the HDR switch; RenoDX is in its folder
     Tri game_hdr = T_UNKNOWN;       // the game's own HDR setting
     // other engines (refreshed with the rest in refresh_derived)
     Ishimura ish;
@@ -161,7 +161,6 @@ void clear_runs_flow();
 void game_settings_flow();
 void rescan_upscalers();
 void toggle_hdr_switch();
-void toggle_game_hdr();
 void turn_hdr(bool on);           // Windows HDR now
 void reset_colors();              // Windows' color management off and on again
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)

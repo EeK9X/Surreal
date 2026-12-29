@@ -99,6 +99,7 @@ shot 55-hdr --game $HB --tab 11
 shot 56-hdr-300 --game $HB --tab 11 --size 1280x800 --scale 3
 rshot upscaler --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10
 rshot hdr --game $HB --tab 11
+rshot improvements --game $HB --tab 12
 rshot overview --game $HB --tab 0
 rshot stutter --game $HB --tab 1
 rshot clarity --game $HB --tab 2

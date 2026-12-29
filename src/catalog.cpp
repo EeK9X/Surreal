@@ -216,10 +216,10 @@ const Tweak TWEAKS[] = {
   400, 9999, 0, F_RISKY | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Uncapped", L"t.MaxFPS=0\n[Engine:/Script/Engine.Engine]bSmoothFrameRate=False\n[Engine:/Script/Engine.Engine]bUseFixedFrameRate=False" }, { L"Below refresh", L"t.MaxFPS={CAP}" }, END_CH } },
 { "intros", C_IMPROVE, L"Startup and display", L"Intro videos",
   L"Skips the logo videos at startup.",
-  400, 9999, 0, F_OWN, { 0, 1, 1 }, { GAME_OWN, { L"Skip", L"[Game:/Script/MoviePlayer.MoviePlayerSettings]bWaitForMoviesToComplete=False\n[Game:/Script/MoviePlayer.MoviePlayerSettings]bMoviesAreSkippable=True\n[Game:/Script/MoviePlayer.MoviePlayerSettings]!StartupMovies=ClearArray" }, END_CH } },
+  400, 9999, 0, F_OWN, { 0, 0, 0 }, { GAME_OWN, { L"Skip", L"[Game:/Script/MoviePlayer.MoviePlayerSettings]bWaitForMoviesToComplete=False\n[Game:/Script/MoviePlayer.MoviePlayerSettings]bMoviesAreSkippable=True\n[Game:/Script/MoviePlayer.MoviePlayerSettings]!StartupMovies=ClearArray" }, END_CH } },
 { "ultrawide", C_IMPROVE, L"Startup and display", L"Ultrawide field of view",
   L"Widens the view on ultrawide screens instead of cropping it.",
-  400, 9999, 0, F_OWN | F_ULTRAWIDE, { 1, 1, 1 }, { GAME_OWN, { L"Widen", L"[Engine:/Script/Engine.LocalPlayer]AspectRatioAxisConstraint=AspectRatio_MaintainYFOV" }, END_CH } },
+  400, 9999, 0, F_OWN | F_ULTRAWIDE, { 0, 0, 0 }, { GAME_OWN, { L"Widen", L"[Engine:/Script/Engine.LocalPlayer]AspectRatioAxisConstraint=AspectRatio_MaintainYFOV" }, END_CH } },
 // ======================================================== Unity (boot.config in <Game>_Data, and the player's documented launch options)
 { "u_gfxjobs", C_STUTTER, L"Processor load", L"Use more processor cores for drawing",
   L"Helps when the processor is the limit; turn it off if the game won't start.",
@@ -425,7 +425,6 @@ int preset_choice(const Tweak& t, int profile, const Game& g, const Caps& c) {
     Availability a = tweak_available(t, g, c);
     if (!a.usable) return 0;
     if ((t.flags & F_ULTRAWIDE) && !is_ultrawide()) return 0;
-    if (!strcmp(t.id, "intros") && has_movies(g)) return 0;   // renames the game's files: only when asked
     if ((t.needs & N_VRAM12) && !a.why.empty()) return 0;
     if (!strcmp(t.id, "is_suballoc")) { unsigned long long vr = gpu_vram_mb(nullptr); return vr >= 7000 && vr < 12800 ? 1 : 0; }
     if (!strcmp(t.id, "fb_ahead") && !ishimura_game(g)) return 0;   // the 3-frame fix is known for Dead Space only

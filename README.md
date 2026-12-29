@@ -33,6 +33,9 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 <td align="center"><a href="docs/screenshots/my-setup.png"><img src="docs/screenshots/my-setup.png" width="420" alt="My setup tab. Keep your own tuning, compare it with Surreal's and switch with one click."></a><br><sub>My setup: keep your own tuning, compare it with Surreal's and switch with one click.</sub></td>
 <td align="center"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Settings tab. Theme, text size, settings backup, updates and About."></a><br><sub>Settings: theme, text size, settings backup, updates and About.</sub></td>
 </tr>
+<tr>
+<td align="center" colspan="2"><a href="docs/screenshots/improvements.png"><img src="docs/screenshots/improvements.png" width="420" alt="Improvements tab. Skip intro videos and widen the view on ultrawide screens."></a><br><sub>Improvements: skip intro videos, widen the view on ultrawide screens.</sub></td>
+</tr>
 </table>
 
 ## Download
@@ -152,7 +155,6 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | The game's shader cache, moved | RE Engine game folder to `Data\Backups` | Only when you press Rebuild shader cache | Put the old one back |
 | UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall. Mods you added to that UE4SS stay in `ue4ss\Mods` |
 | Dead Island 2's three logo videos renamed (`.surreal-off` at the end) | `DeadIsland\Content\Movies` in the game's folder | Apply with Intro videos on Skip | Game's own, Restore or uninstall |
-| The game's own HDR switch | `GameUserSettings.ini` | Play, with that switch on under HDR | Turning the switch off, Restore or uninstall |
 | Windows' "Automatically manage color for apps", off and on again | A Windows display setting | After Surreal turns HDR off, or when you press Fix colors, and only if it's on | Back on within seconds. If Surreal is stopped in between, the next time it opens |
 | Windows HDR on the main screen | A Windows display setting | When you press Turn on or Turn off, or Play with the experimental switch on | Your own choice stays. For the switch: Surreal, when the game closes, the next time it opens, or at uninstall |
 | The game's DLSS files, and its DLSS settings in the NVIDIA driver, changed by DLSSX | The game folder and the NVIDIA driver's profile for the game | Only when you press those buttons on the Upscaler tab | Put originals back and Default there, or DLSSX's own uninstall. Uninstalling Surreal leaves them |

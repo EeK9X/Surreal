@@ -1375,20 +1375,13 @@ static void draw_hdr(float x, float y0, float w, float& y) {
         if (clicked) ui.defer([] { reset_colors(); });
     }
     if (hd.supported || A.hdr_play) {
-        const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off after the game.";
-        const wchar_t* gb = L"Switches HDR on in the game's own settings before it starts. RenoDX pages say if it's needed.";
-        bool two = A.hdr_play && A.game_hdr != T_UNKNOWN;
-        float h1 = option_h(w, sb, L"");
-        h = h1 + (two ? option_h(w, gb, L"") : 0);
+        const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off about 10 seconds after the game closes. Also turn on HDR in the game's own settings, if it has it.";
+        h = option_h(w, sb, L"");
         card(R(x, y, w, h));
         bool clk = false;
-        option_row(R(x, y, w, h1), L"Turn on for this game", sb, A.hdr_play, uid("hdrplay"), !A.busy, clk, L"", !two);
+        option_row(R(x, y, w, h), L"Turn on for this game", sb, A.hdr_play, uid("hdrplay"), !A.busy, clk, L"", true);
         pill(x + 20 + ui.text_w(L"Turn on for this game", F_BODY_B) + 10, y + 16, L"Experimental", T.warn, T.warn_bg);
         if (clk) ui.defer([] { toggle_hdr_switch(); });
-        if (two) {
-            option_row(R(x, y + h1, w, h - h1), L"The game's own HDR too", gb, A.game_hdr_play, uid("gamehdr"), !A.busy, clk, L"", true);
-            if (clk) ui.defer([] { toggle_game_hdr(); });
-        }
         y += h + 12;
     }
     // This game's own side of it
