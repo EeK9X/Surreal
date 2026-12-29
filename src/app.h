@@ -25,6 +25,9 @@ static const float GRIP = 16;       // size of the bottom-right resize grip, in 
 #define GUIDE_URL L"https://github.com/EeK9X/Surreal/blob/main/docs/GUIDE.md#"
 #define KOFI_URL L"https://ko-fi.com/eek9x"
 
+enum { STRIP_TABS, STRIP_PAGES };   // the main tabs; the pages of the tab in use
+struct TabDrag { int strip = -1, key = -1; bool on = false; };
+struct TabMenu { int strip = -1, key = -1; float x = 0, y = 0; };
 struct AppState {
     HWND hwnd = nullptr;
     float scale = 1;                // pixels per design unit: dpi * zoom
@@ -52,6 +55,11 @@ struct AppState {
     float body_scroll = 0, body_max = 0, side_scroll = 0, side_max = 0;
     wstr search;
     std::unique_ptr<Dialog> dlg;
+    bool presets_open = false;      // the preset cards, opened from the bar on the other tabs
+    TabDrag drag;                   // a tab being moved
+    std::vector<wstr> order[2];     // of each strip, by name: read once, saved on each change
+    TabMenu tab_menu;               // right-click on a tab
+    std::vector<std::pair<wstr, R>> spots;   // where tabs and presets are in a picture (tests press them)
     wstr toast; ULONGLONG toast_until = 0; int toast_kind = 0;
     wstr tip; float tip_x = 0, tip_y = 0;   // tooltip under the mouse this frame
     wstr tip_shown; ULONGLONG tip_since = 0; // the tooltip text being timed: shows after 500 ms, hides after 8 s
@@ -114,7 +122,7 @@ struct AppState {
     wstr my_prev;                   // when the previous copy was saved (file time text), empty if none
 };
 extern AppState A;
-enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE };   // the window's timers
+enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE, TM_ANIM };   // the window's timers
 
 Game* G();
 void select_game(int i);
@@ -123,6 +131,8 @@ int pending_count();
 bool tweak_changed(const Tweak& t);
 void set_pick(const Tweak& t, int choice);
 void set_profile(int p);
+std::vector<wstr> tab_order(const wchar_t* key, const std::vector<wstr>& all);   // the saved order; tabs it doesn't know go after their usual neighbor
+void save_tab_order(const wchar_t* key, const std::vector<wstr>& order);         // empty: back to the usual one
 bool save_sel();                   // the selected game's choices, then refresh_derived. False: they couldn't be read before, so the change wasn't kept
 void discard_changes();
 void do_apply(bool play_after);

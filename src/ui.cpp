@@ -112,7 +112,7 @@ void Ui::begin() {
 }
 void Ui::end() {
     last_hits = hits; last_tips = tips;
-    clicked = 0;
+    clicked = rclicked = 0;
     wheel = 0;
 }
 bool Ui::hit(int id, const R& r0, bool hand) {

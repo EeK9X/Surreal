@@ -44,6 +44,8 @@ struct Ui {
     float W = 0, H = 0;             // size in DIPs
     float mx = -1, my = -1;         // mouse in DIPs
     bool mouse_down = false;
+    float press_x = 0, press_y = 0; // where the button went down
+    int rclicked = 0;               // id under the mouse when the right button came up (consumed once)
     int pressed = 0;                // id under the mouse at button down
     int clicked = 0;                // id released over this frame (consumed once)
     float wheel = 0;                // wheel delta in DIPs this frame
@@ -85,6 +87,7 @@ struct Ui {
     // interaction
     bool hit(int id, const R& r, bool hand = true);   // registers; true when hovered
     bool is_down(int id) const { return pressed == id && mouse_down && hot == id; }
+    bool take_rclick(int id) { if (rclicked == id && id) { rclicked = 0; return true; } return false; }
     bool take_click(int id) { if (clicked == id && id) { clicked = 0; return true; } return false; }
     int top_hit(float x, float y) const;
     int tip_at(float x, float y) const;               // index of the tooltip area there, -1 if none

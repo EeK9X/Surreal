@@ -34,7 +34,8 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 <td align="center"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Settings tab. Theme, text size, settings backup, updates and About."></a><br><sub>Settings: theme, text size, settings backup, updates and About.</sub></td>
 </tr>
 <tr>
-<td align="center" colspan="2"><a href="docs/screenshots/improvements.png"><img src="docs/screenshots/improvements.png" width="420" alt="Improvements tab. Skip intro videos and widen the view on ultrawide screens."></a><br><sub>Improvements: skip intro videos, widen the view on ultrawide screens.</sub></td>
+<td align="center"><a href="docs/screenshots/improvements.png"><img src="docs/screenshots/improvements.png" width="420" alt="Improvements tab. Skip intro videos and widen the view on ultrawide screens."></a><br><sub>Improvements: skip intro videos, widen the view on ultrawide screens.</sub></td>
+<td align="center"><a href="docs/screenshots/presets.png"><img src="docs/screenshots/presets.png" width="420" alt="The list of presets, opened from another tab, with what each one does."></a><br><sub>Presets: what each one does, one click away on every tab.</sub></td>
 </tr>
 </table>
 
@@ -65,17 +66,17 @@ The one exception is optional: on first run Surreal asks whether to keep a backu
 The [guide](docs/GUIDE.md) explains every tab. The Guide link at the top right of each tab opens its section.
 
 1. Pick a game on the left. Steam, Epic Games, GOG, the Xbox app and the EA app are found automatically. Use Add game for anything else: pick the game's program file (.exe).
-2. Choose a profile: Fixes only, Least stutter, Recommended or Max quality. Fine-tune any tab if you want.
+2. Choose a preset: Fixes only, Least stutter, Recommended or Max quality. Off changes nothing. Fine-tune any tab if you want.
 3. Press Apply (or Apply & Play).
-4. Start the game once and close it. Surreal checks what took effect and shows it on the Verify tab.
+4. Start the game once and close it. Surreal checks what took effect and shows it under More > Verify.
 
-For the strongest guarantee turn on the in-game check under Verify. It loads a small free helper (UE4SS, downloaded once from GitHub and checked against the official file) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat. If a game update adds anti-cheat later, Surreal tells you and takes the check out when you next press Apply or Play.
+For the strongest guarantee turn on the in-game check under More > Verify. It loads a small free helper (UE4SS, downloaded once from GitHub and checked against the official file) and Surreal's mod into the game. They set every value at the highest priority inside the running game, read it back, and report it. It is never offered for games with anti-cheat. If a game update adds anti-cheat later, Surreal tells you and takes the check out when you next press Apply or Play.
 
 Some games get fixes made just for them. Star Wars Jedi: Survivor has the hidden camera and animation stutter fix that Digital Foundry found, on the Stutter tab under "Fixes for this game". Dead Island 2 has a fix for grass and trees that lose detail a short way ahead, on the Quality tab. The Jedi fix only works inside the running game, so turn on the in-game check (or use UUU).
 
 ## Upscalers
 
-The Upscaler tab sets the game's upscaler (DLSS, FSR, XeSS or Unreal's own), its quality and the DLSS model (K, L or M). Surreal reads the game's program and lists only what's built in. Your choice stays when you switch profiles; Game's own clears it.
+The Upscaler tab sets the game's upscaler (DLSS, FSR, XeSS or Unreal's own), its quality and the DLSS model (K, L or M). Surreal reads the game's program and lists only what's built in. Your choice stays when you switch presets; Off clears it.
 
 A game's own menu usually wins over settings files. With the in-game check on, Surreal's choice wins instead.
 
@@ -85,7 +86,7 @@ DLSS needs an RTX card. When a game ships DLSS Ray Reconstruction but leaves it 
 
 ## Least stutter
 
-This profile turns on the stutter fixes and leaves out upgrades that cost frame rate. It also looks at your PC:
+This preset turns on the stutter fixes and leaves out upgrades that cost frame rate. It also looks at your PC:
 
 - Less than 8 GB of graphics memory: smaller shadow maps.
 - Up to 4 processor cores: a slightly shorter view distance.
@@ -104,14 +105,14 @@ For Unreal Engine games you've already tuned (by hand, or with another tool or m
 
 1. Press **Save my setup**. Surreal copies the game's settings files as they are now into `Data\Games`, leaving its own lines out. Nothing in the game changes.
 2. **Compare** lists your lines next to Surreal's settings: different values, lines only you have (kept exactly as you wrote them), lines only Surreal has, and lines that match. "Game decides" means a line isn't set, so the game uses its own value.
-3. **In the game now** switches between three states with one click: **Game's own** (your lines and Surreal's switched off, not deleted), **My setup** (your saved files put back byte for byte, Surreal adds nothing) and **Surreal's settings** (the game's own settings plus Surreal's profile). Run the stutter check in each to compare.
+3. **In the game now** switches between three states with one click: **Off** (your lines and Surreal's switched off, not deleted), **My setup** (your saved files put back byte for byte, Surreal adds nothing) and **Surreal's settings** (the game's own settings plus Surreal's preset). Run the stutter check in each to compare.
 4. **Add to Surreal** takes one of your lines (or all of them) into Surreal's settings for that game, so they come with Surreal's settings from then on.
 
-Only settings files change, always with a backup first. It never touches DLL files, pak mods or other game files. Save again replaces the copy and keeps the previous one, which you can put back. Restore and uninstall turn any lines that Game's own switched off back on.
+Only settings files change, always with a backup first. It never touches DLL files, pak mods or other game files. Save again replaces the copy and keeps the previous one, which you can put back. Restore and uninstall turn any lines that Off switched off back on.
 
 ## Other engines
 
-Each engine keeps its settings differently, so each one gets only the tabs and fixes that work for it. The profile bar has Game's own and Recommended.
+Each engine keeps its settings differently, so each one gets only the tabs and fixes that work for it. The presets are Off and Recommended.
 
 - **Unity**: Stutter (use more processor cores for drawing, experimental; graphics mode DirectX 11, 12 or Vulkan) and Input lag (fullscreen mode, open on screen). Surreal writes the game's `boot.config` in its `<Game>_Data` folder; graphics mode and the display options are start-up options, so they only apply when you start the game with Play in Surreal (Advanced shows them to copy into Steam's launch options). Epic Games, EA app and Xbox app games can't take start-up options from Surreal; for Epic and EA, Surreal shows where to add them in that launcher. After the game runs, Verify reads its own log to show which graphics mode and processor cores it actually used.
 - **Frostbite**: frames prepared ahead (preset to 3 for Dead Space only), a frame-rate cap just under your screen's refresh rate, a frame-time graph for testing, motion blur and triple buffering, written as console lines to `user.cfg` next to the game. Newer Frostbite games can ignore that file, so Verify has a proof test: it turns on the game's own frame-rate counter for one start. Tools explains how to turn off Control Flow Guard for one game in Windows Security, which players report reduces stutter in Frostbite games on DirectX 12. Surreal doesn't change Windows settings itself.
@@ -123,7 +124,7 @@ Every line Surreal changes in these files is recorded with what it was before, s
 
 ## Stutter check
 
-Verify > Stutter check measures one minute of play and counts stutters and freezes, with the average frame rate and the slowest 1% of frames. Start the game, press Measure one minute, allow the Windows permission prompt (reading frame timing needs administrator rights), switch to the game within 10 seconds and play somewhere it usually stutters. A chime plays when it's done. Measure the same route with Game's own and with your Surreal settings to see the difference. It uses PresentMon, Intel's free frame-timing tool, downloaded once from GitHub (about 1 MB, checked against the official file) into `Data\Cache`.
+More > Verify > Stutter check measures one minute of play and counts stutters and freezes, with the average frame rate and the slowest 1% of frames. Start the game, press Measure one minute, allow the Windows permission prompt (reading frame timing needs administrator rights), switch to the game within 10 seconds and play somewhere it usually stutters. A chime plays when it's done. Measure the same route with Off and with your Surreal settings to see the difference. It uses PresentMon, Intel's free frame-timing tool, downloaded once from GitHub (about 1 MB, checked against the official file) into `Data\Cache`.
 
 ## Other tools
 
@@ -168,7 +169,7 @@ Backups of every game file Surreal changes are kept in `Data\Backups` (the last 
 
 - A game built without ray tracing can't gain it from outside. Surreal turns on what the game contains and says when something isn't there.
 - Games with anti-cheat get settings-file changes only.
-- Some online games reset edited files. The Verify tab shows when that happens.
+- Some online games reset edited files. Verify shows when that happens.
 - The stutter check needs a Windows permission prompt each time, and only measures while the game is in front.
 - Frostbite games can't report settings back; the proof test shows whether a game reads `user.cfg`. Unity start-up options only apply when Surreal starts the game. A game update can replace `boot.config` or `user.cfg`; Surreal notices and asks you to apply again.
 

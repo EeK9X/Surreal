@@ -4,13 +4,17 @@ What each tab does, with the details that don't fit in the app. The Guide link a
 
 ## Overview
 
-Pick a profile, then press Apply. Surreal backs up the game's settings files, writes the new lines and tells you after the next game session whether the game used them.
+Pick a preset, then press Apply. Surreal backs up the game's settings files, writes the new lines and tells you after the next game session whether the game used them.
 
-- **Game's own**: nothing extra is written.
+- **Off**: Surreal changes nothing, and the game runs as it shipped. Use it to compare or to start over. It takes the in-game check out too, and the next preset you pick brings it back. The HDR switch and start-up options stay as you set them.
 - **Fixes only**: stutter fixes, and the effects most people turn off.
 - **Least stutter**: stutter fixes picked for your PC. Upgrades that cost frame rate stay off.
 - **Recommended**: fixes plus the quality and lighting upgrades worth their cost on a modern PC.
 - **Max quality**: everything at its highest.
+
+The other tabs show the preset in use at the top. **Change preset** opens the same list there.
+
+Drag a tab left or right to move it. The smaller tabs under Performance, Graphics and More move the same way. Right-click a tab for Move left, Move right and Usual order.
 
 "How settings reach the game" lists up to three layers. The settings file beats the game's presets. The second layer (DeviceProfiles.ini) ranks above it. The in-game check sets values inside the running game, where not even the game's menu can win.
 
@@ -74,7 +78,7 @@ The game's own menu usually wins over settings files, because it sets the upscal
 
 DLSSX is a separate app by the maker of Surreal. Pick your copy once with Locate DLSSX, and Surreal runs it for the selected game:
 
-- **DLSS model**, **DLSS quality** and **DLSS version** are NVIDIA driver settings for that one game. They win over the game and over the choices above them. "Newest in the driver" uses the driver's own DLSS and changes no files.
+- **DLSS model**, **DLSS quality** and **DLSS version** are NVIDIA driver settings for that one game. They win over the game and over the choices above them. DLSS quality is off when a mod turns the game's FSR into DLSS, because the game's menu decides the resolution there. "Newest in the driver" uses the driver's own DLSS and changes no files.
 - **Update DLSS files** replaces the game's DLSS files with the ones in DLSSX's library. If the library is empty, open DLSSX and download it first. DLSSX keeps the originals, and Put originals back restores them. Don't do this in games with online anti-cheat.
 
 DLSSX records what it changed and undoes it when you uninstall DLSSX. Uninstalling Surreal leaves those changes in place.
@@ -118,7 +122,7 @@ These are your own choices: they never change the preset, and they stay when you
 - **Lock the settings file** makes it read-only, so a game that rewrites its settings when it closes can't drop Surreal's lines.
 - **Second settings layer** ranks above the settings file.
 - **Proof test** starts the game once at 25% resolution. If it looks very blurry, the game reads Surreal's settings. For Frostbite games it shows the game's own frame-rate counter instead.
-- **Stutter check** uses PresentMon, Intel's free tool. Play the same route with Game's own and then with your settings to compare. A stutter is a frame that takes at least 2.5 times as long as the ones around it. A freeze takes over 33 ms, long enough to see. Windows asks for permission each time, because reading frame timing needs administrator rights.
+- **Stutter check** uses PresentMon, Intel's free tool. Play the same route with Off and then with your settings to compare. A stutter is a frame that takes at least 2.5 times as long as the ones around it. A freeze takes over 33 ms, long enough to see. Windows asks for permission each time, because reading frame timing needs administrator rights.
 
 ## Tools
 

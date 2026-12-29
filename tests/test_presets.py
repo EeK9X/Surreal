@@ -1,6 +1,6 @@
 # Upscaling choices, the Least stutter preset and Windows HDR, under Wine with a stand-in for the PC's hardware and screen.
 # Usage: python3 tests/test_presets.py <wine runner script> <WINEPREFIX> <path to Surreal.exe>
-import getpass, os, shutil, subprocess, sys, tempfile, time
+import getpass, os, re, shutil, subprocess, sys, tempfile, time
 
 W, PFX, EXE = sys.argv[1:4]
 C = os.path.join(PFX, "drive_c")
@@ -115,7 +115,7 @@ def dx(do): return run("--dlssx", JD, "--do", do)
 def calls(): p = os.path.join(APP, "dlssx-calls.txt"); return open(p).read() if os.path.exists(p) else ""
 check("no DLSSX" in dx("look") and not calls(), "DLSSX isn't run until it's been picked")
 with open(os.path.join(APP, "Data", "Surreal.ini"), "a", encoding=("utf-16-le" if b"\0" in open(os.path.join(APP, "Data", "Surreal.ini"), "rb").read() else "utf-8")) as f: f.write("\n[Tools]\nDLSSX=C:\\surreal-presets\\DLSSX.exe\n")
-check("preset=Default scale=Default dll=game originals=0 blocked=0 old=0 error=\n" in dx("look").replace("\r", ""), "DLSSX's answers are read")
+check("preset=Default scale=Default dll=game originals=0 blocked=0 old=0 mod=0 error=\n" in dx("look").replace("\r", ""), "DLSSX's answers are read")
 check("preset=K " in dx('--driver {game} --preset "K"') and "scale=Ultra Performance " in dx('--driver {game} --scale "Ultra Performance"'), "the driver's model and quality are set through DLSSX")
 check("originals=1" in dx("--swap {game}") and "originals=0" in dx("--restore {game}"), "DLSS files are updated and put back through DLSSX")
 check(all(r"C:\Games\Jedi|" in l for l in calls().splitlines()), "DLSSX only gets the selected game's folder")
@@ -126,6 +126,21 @@ check("error=Can't write to the game's folder. Do it in DLSSX" in dx("--swap {ga
 open(os.path.join(APP, "dlssx-state.txt"), "w").write("K\nDefault\ngame\n0 2")
 check("blocked=1" in dx("look"), "a game DLSSX can't check for anti-cheat isn't offered new files")
 os.remove(os.path.join(APP, "dlssx-state.txt"))
+
+# A game whose own program has no DLSS, with a mod that adds it: DLSS quality in the driver does nothing there.
+o = run("--dlssx", DI, "--do", "look")
+check("mod=0" in o, "no DLSS files, no mod")
+didll = os.path.join(C, "Games", "DeadIsland2", "DeadIsland", "Binaries", "Win64", "nvngx_dlss.dll")
+had = os.path.exists(didll); open(didll, "ab").close()
+check("mod=1" in run("--dlssx", DI, "--do", "look"), "DLSS that a mod brings is recognized")
+if not had: os.remove(didll)
+
+# Off means nothing of Surreal's in the game, the in-game check included.
+def live(): return re.search(r"live=(\d)", run("--entries", FZ)).group(1)
+run("--entries", FZ, "--profile", "2", "--live", "1"); on = live()
+run("--entries", FZ, "--switch-profile", "0"); off = live()
+run("--entries", FZ, "--switch-profile", "2")
+check((on, off, live()) == ("1", "0", "1"), "Off turns the in-game check off, and the next preset turns it back on")
 
 # ---- the proof test's resolution isn't overruled by the in-game check
 HBL = os.path.join(C, "Games", "Hellblade2")

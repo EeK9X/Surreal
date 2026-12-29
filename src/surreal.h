@@ -120,6 +120,7 @@ struct Selection {
     std::map<str, int> pick;     // tweak id -> choice
     wstr custom;                 // Advanced: extra lines (same syntax as the catalog)
     bool live = false;           // Live mode (UE4SS + Surreal's Lua mod)
+    bool live_after_off = false;   // the preset Off took the in-game check out; the next preset brings it back
     bool lock_file = true;       // set Engine.ini read-only after writing
     bool device_profile = true;  // also write CVars into DeviceProfiles.ini (beats the game's device profile)
     bool console = false;        // unlock the in-game console (Live mode)
@@ -136,6 +137,7 @@ Caps load_caps(const Game& g);
 void save_caps(const Game& g, const Caps& c);
 int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Caps& c);
 void keep_own_picks(Selection& s);               // drops the picks a preset replaces, keeps the F_KEEP and F_OWN ones
+bool dlss_from_mod(const Game& g);               // DLSS files in the folder of a game that can't use them itself
 int detect_profile(const Selection& s, const Game& g, const Caps& c);   // P_CUSTOM when picks differ from every preset
 bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
 int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
@@ -271,9 +273,10 @@ Tri game_hdr(const Game& g);                     // the game's own HDR switch, f
 bool renodx_installed(const Game& g);
 
 // ---------------------------------------------------------------- stutter measurement (PresentMon, MIT, Intel; downloaded once)
+#define SURREAL_OFF L"Surreal off"
 struct Run {
     unsigned long long when = 0;   // file time
-    wstr label;                    // the settings in effect ("Game's own settings", "Recommended", ...)
+    wstr label;                    // the settings in effect (SURREAL_OFF, "Recommended", ...)
     double seconds = 0, avg_fps = 0, low1 = 0, low01 = 0, stutter_pct = 0, worst_ms = 0;
     int frames = 0, stutters = 0, freezes = 0;
 };

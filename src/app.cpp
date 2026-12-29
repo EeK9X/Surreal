@@ -238,12 +238,18 @@ void set_profile(int p) {
     Game* g = G(); if (!g) return;
     auto go = [p] {
         A.s.profile = p;
-        if (p == P_GAME) A.s.pick.clear(), A.s.custom.clear(), sync_edits();
-        else keep_own_picks(A.s);
+        // Off takes the in-game check out too; the next preset brings it back.
+        if (p == P_GAME) {
+            A.s.pick.clear(); A.s.custom.clear(); sync_edits();
+            if (A.s.live) A.s.live = false, A.s.live_after_off = true;
+        } else {
+            keep_own_picks(A.s);
+            if (A.s.live_after_off) A.s.live = live_allowed(*G()), A.s.live_after_off = false;
+        }
         save_sel();
     };
     if (p != P_GAME || trim(A.s.custom).empty()) { go(); return; }
-    show_dialog(L"Clear your Advanced lines too?", L"Game's own writes nothing extra, so those lines are cleared as well.", { L"Cancel", L"Use Game's own" }, 1,
+    show_dialog(L"Clear your Advanced lines too?", L"Off writes nothing to the game, so those lines are cleared as well.", { L"Cancel", L"Turn off" }, 1,
                 [go](int b) { if (b == 1 && G()) go(); });
 }
 void discard_changes() {
@@ -652,6 +658,7 @@ void copy_uuu_commands() {
 void toggle_live(bool on) {
     Game* g = G(); if (!g || !live_allowed(*g)) return;
     A.s.live = on;
+    A.s.live_after_off = false;   // chosen by hand now
     if (save_sel()) show_toast(on ? L"The in-game check turns on when you apply." : L"The in-game check is removed when you apply.");
 }
 void proof_start() {
@@ -812,7 +819,7 @@ void mysetup_switch_flow(int target) {
         Selection b = unstash_surreal(*g);
         int p = detect_profile(b, *g, A.caps);
         title = L"Use Surreal's settings?";
-        body = wstr(L"Your saved lines are switched off, not deleted. Then Surreal applies its ") + PROFILE_NAMES[p] + L" profile.";
+        body = wstr(L"Your saved lines are switched off, not deleted. Then Surreal applies its ") + PROFILE_NAMES[p] + L" preset.";
         go_label = L"Use Surreal's";
     }
     body += L"\n\nOnly settings files change. A backup is made first.";
@@ -892,6 +899,19 @@ void mysetup_remove(const CmpRow& r) {
 }
 
 // ---------------------------------------------------------------- other engines
+// ---------------------------------------------------------------- tab order
+std::vector<wstr> tab_order(const wchar_t* key, const std::vector<wstr>& all) {
+    std::vector<wstr> out;
+    auto in = [](const std::vector<wstr>& v, const wstr& s) { return std::find(v.begin(), v.end(), s); };
+    for (auto& s : split(ini_read(app_ini(), L"App", key), L',')) if (in(all, s) != all.end() && in(out, s) == out.end()) out.push_back(s);
+    for (size_t i = 0; i < all.size(); ++i) if (in(out, all[i]) == out.end()) out.insert(i ? in(out, all[i - 1]) + 1 : out.begin(), all[i]);
+    return out;
+}
+void save_tab_order(const wchar_t* key, const std::vector<wstr>& order) {
+    wstr v; for (auto& s : order) v += (v.empty() ? L"" : L",") + s;
+    ini_write(app_ini(), L"App", key, order.empty() ? nullptr : &v);
+    settings_changed();
+}
 bool tab_shown(int tab) {
     Game* g = G();
     if (tab == TAB_MYSETUP) return g && g->unreal();
@@ -965,9 +985,9 @@ void restore_cache_flow() {
 // ---------------------------------------------------------------- stutter check
 static wstr settings_label() {
     Game* g = G();
-    if (!g) return L"Game's own";
+    if (!g) return SURREAL_OFF;
     bool mine_on = A.my.have && !A.mys.mine_off && !A.my.lines.empty();
-    if (!A.applied_ever || !has_surreal_blocks(*g)) return mine_on && A.mys.matches ? L"My setup" : mine_on ? L"My setup (changed)" : L"Game's own";
+    if (!A.applied_ever || !has_surreal_blocks(*g)) return mine_on && A.mys.matches ? L"My setup" : mine_on ? L"My setup (changed)" : SURREAL_OFF;
     if (pending_count() > 0) return L"Surreal, applied " + time_text(A.applied_when);
     int p = detect_profile(A.s, *g, A.caps);
     return wstr(p >= 0 && p < P_COUNT ? PROFILE_NAMES[p] : L"Custom") + (mine_on ? L" + your lines" : L"");
@@ -1124,6 +1144,7 @@ static bool restore_from(const wstr& picked, wstr& err) {
     for (auto& f : game_files_in(dir)) copy_file(join(dir, L"Games\\" + f), g_data_dir + L"Games\\" + f);
     if (!keep.empty()) ini_write(app_ini(), L"Backup", L"Folder", &keep);
     g_typed.clear();   // lines that couldn't be saved before don't go over the restored ones
+    for (auto& o : A.order) o.clear();   // read again from the restored file
     return true;
 }
 // Keeps the copy in dir from now on ("" = no copy). note: where an earlier copy found there went.
@@ -1438,7 +1459,7 @@ static void create_rt() {
 }
 static void place_edit(HWND e, const R& r) {
     if (!e) return;
-    bool show = r.w > 0 && !A.dlg;
+    bool show = r.w > 0 && !A.dlg && !A.presets_open && A.tab_menu.strip < 0;
     if (show) {
         int x = (int)lroundf(r.x * A.scale), y = (int)lroundf(r.y * A.scale), w = (int)lroundf(r.w * A.scale), h = (int)lroundf(r.h * A.scale);
         RECT cur; GetWindowRect(e, &cur); MapWindowPoints(nullptr, A.hwnd, (POINT*)&cur, 2);
@@ -1568,13 +1589,21 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
         SetCapture(h); SetFocus(h);
         ui.mx = GET_X_LPARAM(lp) / A.scale; ui.my = GET_Y_LPARAM(lp) / A.scale;
-        ui.mouse_down = true; ui.pressed = ui.top_hit(ui.mx, ui.my);
+        ui.mouse_down = true; ui.pressed = ui.top_hit(ui.mx, ui.my); ui.press_x = ui.mx; ui.press_y = ui.my;
         invalidate(); return 0;
     case WM_LBUTTONUP:
-        ReleaseCapture();
         ui.mx = GET_X_LPARAM(lp) / A.scale; ui.my = GET_Y_LPARAM(lp) / A.scale;
         if (ui.mouse_down && ui.pressed && ui.top_hit(ui.mx, ui.my) == ui.pressed) ui.clicked = ui.pressed;
         ui.mouse_down = false; ui.pressed = 0;
+        ReleaseCapture();
+        invalidate(); return 0;
+    case WM_CAPTURECHANGED:   // the button came up somewhere else: nothing is pressed or dropped
+        if (ui.mouse_down) { ui.mouse_down = false; ui.pressed = 0; A.drag = TabDrag(); invalidate(); }
+        return 0;
+    case WM_RBUTTONUP:
+        SetFocus(h);   // so Esc closes the menu
+        ui.mx = GET_X_LPARAM(lp) / A.scale; ui.my = GET_Y_LPARAM(lp) / A.scale;
+        if (!ui.mouse_down) ui.rclicked = ui.top_hit(ui.mx, ui.my);
         invalidate(); return 0;
     case WM_MOUSEWHEEL: {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ScreenToClient(h, &p);
@@ -1587,6 +1616,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE && A.dlg && !A.dlg->progress) { auto cb = A.dlg->done; A.dlg.reset(); if (cb) cb(-1); invalidate(); return 0; }
+        if (wp == VK_ESCAPE && !A.dlg) { if (A.drag.on) ui.pressed = 0; A.drag = TabDrag(); A.tab_menu = TabMenu(); A.presets_open = false; invalidate(); return 0; }
         if (wp == VK_RETURN && A.dlg && !A.dlg->progress && A.dlg->primary >= 0) { int k = A.dlg->primary; auto cb = A.dlg->done; A.dlg.reset(); if (cb) cb(k); invalidate(); return 0; }
         if (wp == 'F' && (GetKeyState(VK_CONTROL) & 0x8000)) { SetFocus(A.ed_search); return 0; }
         break;
@@ -1658,6 +1688,8 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     else if (dialog == L"switch") { A.mys.matches = true; mysetup_switch_flow(0); }   // as if the files were edited after the game was selected
     else if (dialog == L"progress") { show_progress(L"Turning on in-game check", L"Surreal downloads a free helper (UE4SS) into the game folder once."); A.dlg->frac = 0.42; A.dlg->detail = L"Downloading helper  \x00B7  3.7 of 8.8 MB"; }
     else if (dialog == L"apply") do_apply(false);   // what Apply asks first
+    else if (dialog == L"presets") A.presets_open = true;
+    else if (dialog == L"tabmenu") A.tab_menu = { STRIP_TABS, 1, 420, 190 };
     else if (dialog == L"cfg") cfg_steps_dialog();
     else if (dialog == L"toast") show_toast(L"Applied 27 settings. They take effect next time the game starts.");
     IWICBitmap* bmp = nullptr;
@@ -1677,6 +1709,7 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     rt->Release(); bmp->Release();
     out(ok ? L"shot " + path : L"shot failed");
     if (A.dlg) out(L"dialog " + A.dlg->title + L"|" + replace_all(A.dlg->body, L"\n", L" "));
+    for (auto& t : A.spots) out(L"spot " + t.first + fmt(L" %.1f %.1f", t.second.cx(), t.second.cy()));
     if (settings) out(fmt(L"slider %.1f %.1f %.1f", A.r_slider.x, A.r_slider.r(), A.r_slider.y));
     out(fmt(L"settingsbtn %.1f %.1f", A.r_settings_btn.cx(), A.r_settings_btn.cy()));
     if (settings) out(fmt(L"kofi %d %d %d %d of %d", (int)A.r_kofi.x, (int)A.r_kofi.y, (int)A.r_kofi.w, (int)A.r_kofi.h, (int)ui.W));
@@ -1748,7 +1781,7 @@ static int cli(int argc, wchar_t** argv) {
         prep(i);
         for (auto& e : A.entries) out(e.file + L"|" + e.section + L"|" + e.key + L"=" + e.value + L"|" + widen(e.tweak) + (e.startup ? L"|startup" : L""));
         if (!A.entry_errors.empty()) out(L"errors " + A.entry_errors);
-        out(fmt(L"count %d pending %d profile %d", (int)A.entries.size(), pending_count(), detect_profile(A.s, *G(), A.caps)));
+        out(fmt(L"count %d pending %d profile %d live=%d", (int)A.entries.size(), pending_count(), detect_profile(A.s, *G(), A.caps), A.s.live));
         return 0;
     }
     if (!arg(L"--apply").empty()) {
@@ -1931,7 +1964,8 @@ static int cli(int argc, wchar_t** argv) {
         if (exe.empty()) { out(L"no DLSSX"); return 1; }
         if (what != L"look") dlssx_run(exe, A.games[i], what, lines, err);
         DlssxGame d = dlssx_look(exe, A.games[i]);
-        out(L"preset=" + d.preset + L" scale=" + d.scale + L" dll=" + d.dll + fmt(L" originals=%d blocked=%d old=%d error=", d.originals, d.blocked, compare_versions(dlssx_version(exe), DLSSX_MIN) < 0) + (err.empty() ? d.error : err));
+        program_read(A.games[i]);
+        out(L"preset=" + d.preset + L" scale=" + d.scale + L" dll=" + d.dll + fmt(L" originals=%d blocked=%d old=%d mod=%d error=", d.originals, d.blocked, compare_versions(dlssx_version(exe), DLSSX_MIN) < 0, dlss_from_mod(A.games[i])) + (err.empty() ? d.error : err));
         return 0;
     }
     if (!arg(L"--upscalers").empty()) {

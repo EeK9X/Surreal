@@ -1,8 +1,8 @@
 # UI tests under Wine: the real window driven from outside (tests/ui_window.c), and Settings at 300% where the
-# Ko-fi link must show and fit. Usage: python3 tests/test_ui.py <wine runner> <WINEPREFIX> <Surreal.exe> <ui_window.exe> <version> <ui_uninstall.exe>
+# Ko-fi link must show and fit. Usage: python3 tests/test_ui.py <wine runner> <WINEPREFIX> <Surreal.exe> <ui_window.exe> <version> <ui_uninstall.exe> <ui_drive.exe>
 import os, re, shutil, subprocess, sys
 
-W, PFX, EXE, UIW, VER, UIU = sys.argv[1:7]
+W, PFX, EXE, UIW, VER, UIU, UID = sys.argv[1:8]
 C = os.path.join(PFX, "drive_c")
 APP = os.path.join(C, "surreal-ui")
 fails = 0
@@ -12,7 +12,7 @@ def check(cond, what):
     if not cond: fails += 1
 
 shutil.rmtree(APP, ignore_errors=True); os.makedirs(os.path.join(APP, "Data"))
-shutil.copy(EXE, APP); shutil.copy(UIW, APP)
+shutil.copy(EXE, APP); shutil.copy(UIW, APP); shutil.copy(UID, os.path.join(APP, "ui_drive.exe"))
 subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "make_fixtures.py"), PFX, os.path.join(APP, "Data")], check=True, stdout=subprocess.DEVNULL)
 COPY = os.path.join(C, "surreal-ui-copy", "Surreal Settings"); shutil.rmtree(os.path.dirname(COPY), ignore_errors=True); os.makedirs(COPY)
 open(os.path.join(APP, "Data", "Surreal.ini"), "w").write("[App]\r\nFirstRunDone=1\r\n[Backup]\r\nFolder=C:\\surreal-ui-copy\\Surreal Settings\r\n[ManualGames]\r\nmanual:8def512991de=C:\\Games\\High On Life\r\n")
@@ -44,6 +44,58 @@ for theme in ("dark", "light"):
         x, w, page = int(m.group(1)), int(m.group(3)), int(m.group(5))
         check(x >= 0 and x + w <= page - 32, "the Ko-fi link fits at 300%% (%s)" % theme)
     check(os.path.exists(os.path.join(APP, "settings-300-%s.png" % theme)), "Settings renders at 300%% (%s)" % theme)
+
+# Tabs moved by hand, and the presets opened from another tab: real mouse and keys in the window (tests/ui_drive.c), then what was saved.
+INI, HOL = os.path.join(APP, "Data", "Surreal.ini"), "manual:8def512991de"
+def spots(*args):
+    o = shot("tabs", "--game", HOL, "--size", "1320x860", *args)
+    seen = {}
+    for k, x, y in re.findall(r"^spot (.+) (-?[\d.]+) (-?[\d.]+)\s*$", o, re.M): seen.setdefault(k, (float(x), float(y)))
+    return seen
+def names(kind, *args): return [k[len(kind) + 1:] for k in spots(*args) if k.startswith(kind + " ")]
+def drive(*cmds):
+    r = subprocess.run(["timeout", "90", W, os.path.join(APP, "ui_drive.exe"), r"C:\surreal-ui", *[str(c) for c in cmds]], cwd=APP, capture_output=True, text=True, errors="replace")
+    if r.returncode: print("  drive: %s %s" % (r.returncode, r.stdout.strip()))
+    return r.returncode == 0
+def at(s, k): return ["%.1f" % v for v in s[k]]
+def saved(key):
+    m = re.search(r"^%s=(.*?)\s*$" % key, open(INI, "rb").read().decode("utf-8-sig" if open(INI, "rb").read(3) == b"\xef\xbb\xbf" else "utf-16" if open(INI, "rb").read(2) == b"\xff\xfe" else "utf-8"), re.M)
+    return m.group(1) if m else ""
+usual = names("tab", "--tab", "0")
+check(usual[0] == "Overview" and usual[-1] == "More" and "Verify" not in usual, "Verify is under More: " + ", ".join(usual))
+s = spots("--tab", "0"); more = spots("--tab", "6"); usual_pages = names("page", "--tab", "6")
+check(usual_pages == ["Verify", "My setup", "Tools", "Advanced"], "the pages under More")
+subprocess.run([sys.executable, "-c", "import sys,re;p=sys.argv[1];d=open(p,'rb').read();open(p,'wb').write(re.sub(rb'(?m)^TextSize=.*$', b'TextSize=100', d))", INI])
+drive("drag", *at(s, "tab Graphics"), "%.1f" % (s["tab Overview"][0] - 60))
+check(names("tab", "--tab", "0") == ["Graphics"] + [t for t in usual if t != "Graphics"], "a tab dragged to the front stays there after a restart")
+s2 = spots("--tab", "0")
+drive("drag", *at(s2, "tab Performance"), "%.1f" % (s2["tab More"][0] + 60))
+check(names("tab", "--tab", "0")[-1] == "Performance", "the widest tab reaches the last place")
+s2 = spots("--tab", "0"); before = saved("TabOrder")
+drive("dragesc", *at(s2, "tab Graphics"), "%.1f" % s2["tab HDR"][0])
+check(before != "" and saved("TabOrder") == before, "Esc while dragging leaves the order alone")
+drive("rclick", *at(s2, "tab Graphics"), "click", "%.1f" % (s2["tab Graphics"][0] + 40), "%.1f" % (s2["tab Graphics"][1] + 4 + 34 * 2 + 17))
+check(names("tab", "--tab", "0") == usual and saved("TabOrder") == "", "Usual order in the right-click menu")
+drive("click", *at(s, "tab More"), "drag", *at(more, "page Verify"), "%.1f" % (more["page Tools"][0] + 15))
+check(names("page", "--tab", "6") == ["My setup", "Tools", "Verify", "Advanced"], "a page dragged two places right stays there: " + ", ".join(names("page", "--tab", "6")))
+x, y = at(more, "page My setup")
+drive("click", *at(s, "tab More"), "rclick", *at(spots("--tab", "6"), "page Tools"), "click", "%.1f" % (spots("--tab", "6")["page Tools"][0] + 40), "%.1f" % (float(y) + 4 + 17))
+check(names("page", "--tab", "6") == ["Tools", "My setup", "Verify", "Advanced"], "Move left in the right-click menu")
+perf = spots("--tab", "1")
+drive("click", *at(s, "tab Performance"), "drag", *at(perf, "page Input lag"), "%.1f" % (perf["page Stutter"][0] - 30))
+p = spots("--tab", "6")["page Tools"]
+drive("click", *at(s, "tab More"), "rclick", "%.1f" % p[0], "%.1f" % p[1], "click", "%.1f" % (p[0] + 40), "%.1f" % (p[1] + 4 + 34 * 2 + 17))
+check(names("page", "--tab", "6") == usual_pages and names("page", "--tab", "1") == ["Input lag", "Stutter"], "Usual order leaves the pages under other tabs alone")
+ini = open(INI, "rb").read(); open(INI, "wb").write(ini.replace(b"[App]", b"[App]\r\nTabOrder=HDR,Gone,HDR,Overview", 1))
+check(sorted(names("tab", "--tab", "0")) == sorted(usual) and names("tab", "--tab", "0")[0] == "HDR", "a saved order with unknown, missing and double names still shows every tab once")
+open(INI, "wb").write(ini)
+bar, over = spots("--tab", "11"), spots("--tab", "11", "--dialog", "presets")
+check("change preset" in bar and not any(k.startswith("preset ") for k in bar), "other tabs show the preset bar, not the cards")
+check([k for k in over if k.startswith("preset ")] == ["preset Off", "preset Fixes only", "preset Least stutter", "preset Recommended", "preset Max quality"], "Change preset opens all the presets")
+SEL = os.path.join(APP, "Data", "Games", "manual_8def512991de.ini")
+drive("click", *at(s, "tab HDR"), "click", *at(bar, "change preset"), "click", *at(over, "preset Least stutter"))
+sel = open(SEL, "rb").read() if os.path.exists(SEL) else b""
+check(re.search(rb"(?i)profile=5", sel.replace(b"\0", b"")) is not None, "a preset picked from another tab is chosen")
 
 # Uninstall must not flash a console window (the self-delete helper runs hidden).
 UN = os.path.join(C, "surreal-un")

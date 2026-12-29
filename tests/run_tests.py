@@ -243,7 +243,7 @@ o = run("--analyze", r"C:\surreal-test\pm1.csv", "--exe", "JediSurvivor.exe", "-
 check("stutters 10 freezes 10" in o and "avg 9" in o, "stutter check counts stutters and freezes, ignores other programs")
 pm_csv(os.path.join(APP, "pm2.csv"), 2)
 o = run("--analyze", r"C:\surreal-test\pm2.csv", "--exe", "JediSurvivor.exe", "--skip", "10", "--game", JD, "--label", "Recommended")
-check("runs 2" in o and "compare Compared with Game's own: 8 fewer stutters a minute" in o, "stutter check compares with the game's own settings")
+check("runs 2" in o and "compare Compared with Surreal off: 8 fewer stutters a minute" in o, "stutter check compares with Surreal off, also in results saved under its old name")
 o = run("--analyze", r"C:\surreal-test\pm2.csv", "--exe", "Other.exe")
 check(o.startswith("error"), "no frames from the game is an error, not a result")
 o = run("--shot", r"C:\surreal-test\v.png", "--game", JD, "--tab", "6")

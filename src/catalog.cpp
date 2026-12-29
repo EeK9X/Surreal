@@ -259,7 +259,7 @@ const Tweak TWEAKS[] = {
 };
 const int TWEAK_COUNT = sizeof(TWEAKS) / sizeof(TWEAKS[0]);
 
-const wchar_t* const PROFILE_NAMES[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom", L"Least stutter" };
+const wchar_t* const PROFILE_NAMES[] = { L"Off", L"Fixes only", L"Recommended", L"Max quality", L"Custom", L"Least stutter" };
 const wchar_t* cat_name(int c) {
     switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input lag"; case C_UPSCALER: return L"Upscaler"; case C_IMPROVE: return L"Improvements"; }
     return L"";
@@ -347,6 +347,7 @@ wstr choice_lines(const Tweak& t, int ch, const Game& g) {
     return !strcmp(t.id, "upscaler") ? upscaler_lines(ch, g) : !strcmp(t.id, "upscalemode") ? upscale_mode_lines(ch, g) : dlss_model_lines(ch, g);
 }
 bool choice_usable(const Tweak& t, int ch, const Game& g) { return ch == 0 || !(t.flags & F_KEEP) || !choice_lines(t, ch, g).empty(); }
+bool dlss_from_mod(const Game& g) { return program_has(g, PN_READABLE) && !program_has(g, PN_DLSS) && game_has_file(g, L"nvngx_dlss.dll"); }
 static void upscaling_available(const Tweak& t, const Game& g, Availability& a) {
     bool model = !strcmp(t.id, "dlssmodel");
     if (model && !(rtx_gpu() && game_has_file(g, L"nvngx_dlss.dll"))) { a.shown = false; a.usable = false; return; }
@@ -498,6 +499,7 @@ void load_selection(const Game& g, Selection& s) {
     s.profile = _wtoi(ini_read(f, L"Selection", L"Profile", L"2").c_str());
     if (s.profile < P_GAME || s.profile >= P_COUNT) s.profile = P_RECOMMENDED;
     s.live = ini_read(f, L"Selection", L"Live", L"0") == L"1";
+    s.live_after_off = ini_read(f, L"Selection", L"LiveAfterOff", L"0") == L"1";
     s.lock_file = ini_read(f, L"Selection", L"LockFile", L"1") == L"1";
     s.device_profile = ini_read(f, L"Selection", L"DeviceProfile", L"1") == L"1";
     s.console = ini_read(f, L"Selection", L"Console", L"0") == L"1";
@@ -511,7 +513,7 @@ bool save_selection(const Game& g, const Selection& s) {
     wstr f = game_file(g, L".ini");
     bool ok = ini_write_section(f, L"Selection", {
         { L"Profile", fmt(L"%d", s.profile) }, { L"Live", s.live ? L"1" : L"0" }, { L"LockFile", s.lock_file ? L"1" : L"0" }, { L"DeviceProfile", s.device_profile ? L"1" : L"0" },
-        { L"Console", s.console ? L"1" : L"0" }, { L"LaunchArgs", s.launch_args },
+        { L"Console", s.console ? L"1" : L"0" }, { L"LaunchArgs", s.launch_args }, { L"LiveAfterOff", s.live_after_off ? L"1" : L"0" },
         { L"LiveAsked", ini_read(f, L"Selection", L"LiveAsked") } });   // set by do_apply once it has offered the in-game check
     std::vector<std::pair<wstr, wstr>> picks;
     for (auto& [k, v] : s.pick) picks.push_back({ widen(k), fmt(L"%d", v) });

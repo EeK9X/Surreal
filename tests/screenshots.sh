@@ -39,7 +39,7 @@ def pm(path, spikes):
     open(path, "w").write("\n".join(rows) + "\n")
 pm(os.path.join(sys.argv[1], "a.csv"), 12); pm(os.path.join(sys.argv[1], "b.csv"), 3)
 PY
-run --analyze 'C:\surreal\a.csv' --exe JediSurvivor.exe --skip 10 --game $JD --label "Game's own"
+run --analyze 'C:\surreal\a.csv' --exe JediSurvivor.exe --skip 10 --game $JD --label "Surreal off"
 run --analyze 'C:\surreal\b.csv' --exe JediSurvivor.exe --skip 10 --game $JD --label "Recommended"
 run --game $HB --caps rt=1,lumen=1,nanite=1,vsm=1,hwlumen=0
 run --apply $HB --profile 2 --live 1
@@ -95,12 +95,18 @@ shot 33-verify-stutter-tech --game $JD --tab 6 --scroll 420 --tech
 shot 52-upscaler --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10
 shot 53-upscaler-light --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10 --theme light
 shot 54-upscaler-narrow --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10 --size 1100x720
+shot 58-presets --game $HB --tab 1 --dialog presets
+shot 59-presets-light-narrow --game $HB --tab 6 --dialog presets --size 1100x720 --theme light
+shot 60-presets-300 --game $HB --tab 1 --dialog presets --size 1280x800 --scale 3
+shot 61-tab-menu --game $HB --tab 6 --dialog tabmenu
+shot 62-preset-custom --game $JD --profile 2 --pick upscaler=2,taa=2,sharpen=2,pso_shared=0 --tab 0
 shot 55-hdr --game $HB --tab 11
 shot 56-hdr-300 --game $HB --tab 11 --size 1280x800 --scale 3
 rshot upscaler --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10
 rshot hdr --game $HB --tab 11
 rshot improvements --game $HB --tab 12
 rshot overview --game $HB --tab 0
+rshot presets --game $HB --tab 1 --dialog presets
 rshot stutter --game $HB --tab 1
 rshot clarity --game $HB --tab 2
 rshot quality --game $HB --tab 3

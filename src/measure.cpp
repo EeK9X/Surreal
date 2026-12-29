@@ -236,7 +236,7 @@ std::vector<Run> load_runs(const Game& g) {
         auto f = split(l, L'\t');
         if (f.size() < 11) continue;
         Run r;
-        r.when = wcstoull(f[0].c_str(), nullptr, 10); r.label = f[1];
+        r.when = wcstoull(f[0].c_str(), nullptr, 10); r.label = f[1] == L"Game's own" ? wstr(SURREAL_OFF) : f[1];   // its name before 1.12
         r.seconds = to_num(f[2]); r.frames = _wtoi(f[3].c_str()); r.avg_fps = to_num(f[4]); r.low1 = to_num(f[5]); r.low01 = to_num(f[6]);
         r.stutters = _wtoi(f[7].c_str()); r.freezes = _wtoi(f[8].c_str()); r.stutter_pct = to_num(f[9]); r.worst_ms = to_num(f[10]);
         v.push_back(r);
