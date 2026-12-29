@@ -5,11 +5,13 @@
 #   Needs Microsoft's Segoe UI Variable (Text, Display, Small; every weight under one family name) in the
 #   prefix's Fonts folder and listed under HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts, or
 #   DirectWrite falls back to another font: check the pictures. Never commit the font files. Made-up games only.
-W="$1"; P="$2"; EXE="$3"; O="$4"; R="$5"
+mkdir -p "$4"
+W=$(realpath "$1"); P=$(realpath "$2"); EXE=$(realpath "$3"); O=$(realpath "$4"); R="$5"
 D="$P/drive_c/surreal"
 HERE=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$D"; mkdir -p "$D/shots" "$O"
 cp "$EXE" "$D/"
+x86_64-w64-mingw32-windres "$HERE/fake_dlssx.rc" -O coff -o "$D/dlssx.o" && x86_64-w64-mingw32-gcc -O2 -s -municode -o "$D/DLSSX.exe" "$HERE/fake_dlssx.c" "$D/dlssx.o"
 rm -rf "$P/drive_c/users/$(id -un)/AppData/LocalLow/Pine Studio" "$P/drive_c/users/$(id -un)/AppData/Local/Hellblade2" "$P/drive_c/users/$(id -un)/AppData/Local/Oregon" "$P/drive_c/users/$(id -un)/AppData/Local/Arena" "$P/drive_c/users/$(id -un)/AppData/Local/End" "$P/drive_c/users/$(id -un)/AppData/Local/SwGame" "$P/drive_c/users/$(id -un)/AppData/Local/DeadIsland"
 export SURREAL_TEST_GPU="24564|NVIDIA GeForce RTX 4090" SURREAL_TEST_PC="32768|8" SURREAL_TEST_HZ=144 SURREAL_TEST_HDR='C:\surreal\screen.txt'
 printf 1 > "$D/screen.txt"
@@ -19,7 +21,7 @@ HB=manual:c383ce3ae00f; HOL=manual:8def512991de; FF=manual:36904a21f95f; AC=manu
 rshot() { [ -n "$R" ] || return 0; name=$1; shift; timeout 180 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" --scale 5 "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
 run() { timeout 90 "$W" Surreal.exe "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; }
 shot() { [ -n "$R" ] && return; name=$1; shift; timeout 90 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
-printf '[App]\r\nFirstRunDone=1\r\n' > Data/Surreal.ini
+printf '[App]\r\nFirstRunDone=1\r\n[Tools]\r\nDLSSX=C:\\surreal\\DLSSX.exe\r\n' > Data/Surreal.ini
 run --add 'C:\Games\Hellblade2\Hellblade2\Binaries\Win64\Hellblade2-Win64-Shipping.exe' --name "Senua's Saga: Hellblade II"
 run --add 'C:\Games\High On Life' --name 'High On Life'
 run --add 'C:\Games\FF7R' --name 'Final Fantasy VII Remake Intergrade'
@@ -90,6 +92,13 @@ shot 30-jedi-lighting --game $JD --tab 4
 shot 31-verify-stutter-light --game $JD --tab 6 --scroll 420 --theme light
 shot 32-verify-stutter-300 --game $JD --tab 6 --scroll 420 --size 1280x800 --scale 3
 shot 33-verify-stutter-tech --game $JD --tab 6 --scroll 420 --tech
+shot 52-upscaler --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10
+shot 53-upscaler-light --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10 --theme light
+shot 54-upscaler-narrow --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10 --size 1100x720
+shot 55-hdr --game $HB --tab 11
+shot 56-hdr-300 --game $HB --tab 11 --size 1280x800 --scale 3
+rshot upscaler --game $JD --profile 2 --pick upscaler=2,upscalemode=2 --tab 10
+rshot hdr --game $HB --tab 11
 rshot overview --game $HB --tab 0
 rshot stutter --game $HB --tab 1
 rshot clarity --game $HB --tab 2
@@ -115,6 +124,7 @@ shot 38-deadspace-tools --game $DS --tab 7
 shot 39-deadspace-verify --game $DS --tab 6
 shot 40-re-tools --game $RE --tab 7
 shot 41-other-overview --game $OT --tab 0
+shot 57-other-upscaler --game $OT --tab 10
 shot 42-deadspace-light --game $DS --tab 1 --theme light
 shot 43-unity-300 --game $UN --tab 0 --size 1280x800 --scale 3
 shot 44-cfg-dialog --game $DS --tab 7 --dialog cfg

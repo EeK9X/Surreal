@@ -36,7 +36,7 @@ bool scs_compile(const Game& g, wstr& err) {
     wstr cli = scs_cli();
     if (cli.empty()) {
         wstr d = scs_folder();
-        if (!d.empty() && is_file(d + L"SCSKiller.exe")) { open_shell(d + L"SCSKiller.exe"); err = L"This SCSKiller copy has no command-line tool, so its window opened instead. Queue the game there."; return false; }
+        if (!d.empty() && is_file(d + L"SCSKiller.exe")) { open_shell(d + L"SCSKiller.exe"); err = L"This SCSKiller copy can't be driven by Surreal. Queue the game in its window."; return false; }
         err = L"SCSKiller isn't installed."; return false;
     }
     if (game_running(g)) { err = L"Close the game first. SCSKiller compiles while the game is closed."; return false; }
@@ -46,6 +46,49 @@ bool scs_cache_size(wstr& err) {
     wstr cli = scs_cli();
     if (cli.empty()) { err = L"SCSKiller isn't installed."; return false; }
     return scs_console(L"\"" + cli + L"\" cache set 100", true, err);
+}
+
+// ---------------------------------------------------------------- DLSSX
+const wchar_t* const DLSSX_MIN = L"2.8.3";
+wstr dlssx_exe() {
+    wstr p = ini_read(app_ini(), L"Tools", L"DLSSX");
+    return !p.empty() && is_file(p) ? p : wstr();
+}
+wstr dlssx_version(const wstr& exe) {   // "2.8.3": Windows adds a fourth number that updates don't use
+    auto v = split(file_version(exe), L'.');
+    return v.size() < 3 ? wstr() : v[0] + L"." + v[1] + L"." + v[2];
+}
+bool dlssx_run(const wstr& exe, const Game& g, const wstr& command, std::vector<wstr>& lines, wstr& err) {
+    wstr log = g_data_dir + L"dlssx.log", ignored;
+    delete_file(log);
+    wstr cmd = replace_all(command, L"{game}", L"\"" + no_slash(g.install_dir) + L"\"") + L" --log \"" + log + L"\"";
+    int code = run_process(exe, cmd, parent_of(exe), ignored, 120000);
+    str raw; read_file(log, raw); delete_file(log);
+    for (auto& l : split_lines(raw)) {
+        wstr t = trim(widen(l));
+        if (starts_with_i(t, L"error: ")) err = t.substr(7);
+        lines.push_back(t);
+    }
+    if (size_t at = err.find(L" (admin)"); at != wstr::npos) err = err.substr(0, at) + L" Do it in DLSSX, which can ask for administrator rights.";
+    if (code != 0 && err.empty()) err = L"DLSSX didn't answer. Open it to see why.";
+    log_line(L"DLSSX " + command + (err.empty() ? L": done" : L": " + err));
+    return err.empty();
+}
+DlssxGame dlssx_look(const wstr& exe, const Game& g) {
+    DlssxGame d; d.id = g.id;
+    std::vector<wstr> driver, files; wstr err;
+    dlssx_run(exe, g, L"--driver {game}", driver, d.error);
+    for (auto& l : driver) {
+        if (starts_with_i(l, L"preset: ")) d.preset = l.substr(8);
+        else if (starts_with_i(l, L"scale: ")) d.scale = l.substr(7);
+        else if (starts_with_i(l, L"dll: ")) d.dll = l.substr(5);
+    }
+    dlssx_run(exe, g, L"--list {game}", files, err);
+    for (auto& l : files) {
+        if (starts_with_i(l, L"dll: ") && l.find(L" backup ") != wstr::npos) d.originals = true;
+        else if (starts_with_i(l, L"flag: ")) d.blocked = true;
+    }
+    return d;
 }
 
 // ---------------------------------------------------------------- UUU
@@ -116,7 +159,7 @@ bool uuu_game_settings(const Game& g, wstr& out_file, int& count, wstr& err) {
         if (!found.count(lower(name))) found[lower(name)] = x;
     }
     count = (int)found.size();
-    if (!count) { err = L"Every setting in UUU's dump is a standard Unreal Engine one. This game didn't add its own."; return false; }
+    if (!count) { err = L"This game added no settings of its own."; return false; }
     wstr o = L"Settings that " + g.name + L" added to the engine itself (from UUU's dump, " + time_text(file_time(p)) + L").\r\n"
              L"Their names don't follow Unreal Engine's own. Digital Foundry found Jedi: Survivor's hidden camera and animation stutter fix (respawn.InterpolatedRendering) in a list like this.\r\n"
              L"They can be undocumented, unfinished or only meant for consoles: try one at a time.\r\n"

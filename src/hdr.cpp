@@ -2,6 +2,7 @@
 // before Play and off again after the game, and only when Surreal turned it on: Data\hdr.ini says for which screen and game. That note isn't
 // in Surreal.ini, because the settings backup copies that one and would bring an old note back.
 #include "surreal.h"
+#include <thread>
 
 // Windows 11 24H2's HDR calls, not in MinGW's headers yet. Windows refuses a call whose size it doesn't know, and then the older ones are used.
 // They are needed there because the older "advanced color" also counts Windows' color management on SDR screens.
@@ -15,8 +16,10 @@ template <class T> static T request(const Screen& s, int type) {
     t.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)type; t.header.size = sizeof(t); t.header.adapterId = s.adapter; t.header.id = s.id;
     return t;
 }
+static wstr test_file() { return env(L"SURREAL_TEST_HDR"); }
 static std::vector<Screen> screens() {
     std::vector<Screen> out;
+    if (!test_file().empty()) { Screen t; t.path = L"test"; t.main = true; return { t }; }
     std::vector<DISPLAYCONFIG_PATH_INFO> paths; std::vector<DISPLAYCONFIG_MODE_INFO> modes;
     LONG r = ERROR_INSUFFICIENT_BUFFER;
     for (int i = 0; i < 3 && r == ERROR_INSUFFICIENT_BUFFER; ++i) {   // a screen can be plugged in between the two calls
@@ -37,39 +40,58 @@ static std::vector<Screen> screens() {
     }
     return out;
 }
+static wstr note_file() { return g_data_dir + L"hdr.ini"; }
+// Tests: SURREAL_TEST_HDR is a file holding 0 or 1 that stands in for the main screen. SURREAL_TEST_HDR_MODE: "late" (Windows reports the
+// change a second later) or "ignored" (the newer call says yes and does nothing).
 static bool is_on(const Screen& s, bool& supported) {
+    if (wstr f = test_file(); !f.empty()) { str v; supported = read_file(f, v); return v == "1"; }
     auto now = request<ColorInfo2>(s, GET_COLOR_INFO_2);
     if (DisplayConfigGetDeviceInfo(&now.header) == ERROR_SUCCESS) { supported = now.flags & HDR_SUPPORTED; return now.mode == 2; }
     auto old = request<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(s, DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO);
     supported = DisplayConfigGetDeviceInfo(&old.header) == ERROR_SUCCESS && (old.value & 1);
     return supported && (old.value & 2);
 }
-static bool set_on(const Screen& s, bool on) {
-    auto now = request<SetHdr>(s, SET_HDR);
-    now.on = on;
-    auto newer = request<ColorInfo2>(s, GET_COLOR_INFO_2);
-    if (DisplayConfigGetDeviceInfo(&newer.header) == ERROR_SUCCESS) {
-        if (DisplayConfigSetDeviceInfo(&now.header) != ERROR_SUCCESS) return false;
-    } else {
-        auto old = request<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(s, DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE);
-        old.value = on;
-        if (DisplayConfigSetDeviceInfo(&old.header) != ERROR_SUCCESS) return false;
+static LONG ask(const Screen& s, bool on, bool newer) {   // Windows' answer to the call; the screen itself changes later
+    if (wstr f = test_file(); !f.empty()) {
+        wstr mode = env(L"SURREAL_TEST_HDR_MODE");
+        if (mode == L"ignored" && newer) return ERROR_SUCCESS;
+        if (mode == L"late") { std::thread([f, on] { Sleep(1000); write_file(f, on ? "1" : "0"); }).detach(); return ERROR_SUCCESS; }
+        return write_file(f, on ? "1" : "0") ? ERROR_SUCCESS : ERROR_GEN_FAILURE;
     }
-    bool sup;
-    return is_on(s, sup) == on;
+    if (newer) { auto r = request<SetHdr>(s, SET_HDR); r.on = on; return DisplayConfigSetDeviceInfo(&r.header); }
+    auto r = request<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(s, DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE);
+    r.value = on;
+    return DisplayConfigSetDeviceInfo(&r.header);
 }
-// Tests: SURREAL_TEST_HDR is a file holding 0 or 1 that stands in for the main screen.
-static wstr test_file() { return env(L"SURREAL_TEST_HDR"); }
+// Windows says yes before the screen has switched, so this waits for the change and tries the older call if the newer one did nothing.
+static bool set_on(const Screen& s, bool on) {
+    bool sup;
+    if (is_on(s, sup) == on) return true;
+    for (bool newer : { true, false }) {
+        ULONGLONG t0 = GetTickCount64();
+        LONG r = ask(s, on, newer);
+        bool ok = false;
+        while (r == ERROR_SUCCESS && !(ok = is_on(s, sup) == on) && GetTickCount64() - t0 < 3000) Sleep(50);
+        log_line(fmt(L"Windows HDR %s, %s call: answer %d, %s after %d ms", on ? L"on" : L"off", newer ? L"newer" : L"older", (int)r, ok ? L"done" : L"no change", (int)(GetTickCount64() - t0)));
+        if (ok) return true;
+    }
+    return false;
+}
 HdrState hdr_state() {
     HdrState h;
-    if (wstr f = test_file(); !f.empty()) { str v; h.supported = read_file(f, v); h.on = v == "1"; h.screen = L"test"; return h; }
     for (auto& s : screens()) if (s.main) { h.on = is_on(s, h.supported); h.screen = s.path; break; }
     return h;
 }
 static bool set_screen(const wstr& path, bool on) {
-    if (wstr f = test_file(); !f.empty()) return write_file(f, on ? "1" : "0");
     for (auto& s : screens()) if (ieq(s.path, path)) return set_on(s, on);
+    log_line(L"Windows HDR: the screen isn't connected");
     return false;
+}
+bool hdr_turn(bool on) {
+    HdrState h = hdr_state();
+    if (!h.supported || !set_screen(h.screen, on)) return false;
+    delete_file(note_file());   // the user's own choice now, so it isn't undone after a game
+    return true;
 }
 
 bool hdr_switch(const Game& g) { return ini_read(game_file(g, L".ini"), L"HDR", L"Switch") == L"1"; }
@@ -79,7 +101,6 @@ bool set_hdr_switch(const Game& g, bool on) {
     settings_changed();
     return ok;
 }
-static wstr note_file() { return g_data_dir + L"hdr.ini"; }
 wstr hdr_waiting_for() { return ini_read(note_file(), L"HDR", L"Exe"); }
 bool hdr_before_play(const Game& g) {
     wstr before = hdr_waiting_for(), exe = file_part(g.exe);

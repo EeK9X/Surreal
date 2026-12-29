@@ -177,7 +177,7 @@ o = run("--shot", r"C:\surreal-my\s.png", "--game", HOL, "--dialog", "confirm")
 check("Restore the game's own settings?" in o and "Advanced" not in o, "the Restore question")
 run("--entries", HOL, "--custom", "r.Typed=1")
 o = run("--shot", r"C:\surreal-my\s.png", "--game", HOL, "--dialog", "confirm")
-check("the lines you typed under Advanced are cleared as well" in o, "it says that your Advanced lines go too")
+check("Your lines under Advanced are cleared as well" in o, "it says that your Advanced lines go too")
 run("--entries", HOL, "--custom", " ")
 
 # Full restore and uninstall turn switched-off lines back on.

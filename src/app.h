@@ -3,7 +3,7 @@
 #include "surreal.h"
 #include "ui.h"
 
-enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP };   // drawn in tab_order (views.cpp); numbers kept for --tab
+enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_UPSCALER, TAB_HDR };   // drawn in tab_order (views.cpp); numbers kept for --tab
 enum BtnKind { K_PRIMARY, K_SECONDARY, K_GHOST, K_DANGER };
 enum GameStatus { GS_NONE, GS_APPLIED, GS_VERIFIED, GS_WARN };
 
@@ -22,6 +22,7 @@ struct Dialog {
 
 static const float GRIP = 16;       // size of the bottom-right resize grip, in design units
 #define KOFI_TEXT L"Support me on Ko-fi: ko-fi.com/eek9x"
+#define GUIDE_URL L"https://github.com/EeK9X/Surreal/blob/main/docs/GUIDE.md#"
 #define KOFI_URL L"https://ko-fi.com/eek9x"
 
 struct AppState {
@@ -74,6 +75,7 @@ struct AppState {
     ULONGLONG measure_t0 = 0, measure_ms = 0;
     std::vector<Upscaler> upscalers;
     HdrState hdr;                   // Windows HDR on the main screen
+    bool hdr_busy = false;          // it's being switched
     bool hdr_play = false, renodx = false;   // for the selected game: the HDR switch; RenoDX is in its folder
     Tri game_hdr = T_UNKNOWN;       // the game's own HDR setting
     // other engines (refreshed with the rest in refresh_derived)
@@ -90,6 +92,10 @@ struct AppState {
     std::vector<wstr> backups;      // newest first
     // Other tools: looked for when a game is picked and when the window gets the focus (find_tools)
     wstr scs, uuu;                  // SCSKiller's folder, UuuClient.exe; empty if not found
+    wstr dlssx, dlssx_version;      // DLSSX.exe picked by the user
+    bool dlssx_old = false;         // too old to work with
+    bool dlssx_busy = false;        // it's running for Surreal
+    DlssxGame dlssx_now;            // what it said about the selected game
     bool uuu_dump = false;          // UUU left a dump next to the game
     bool live_left = false;         // the game has anti-cheat now, but the in-game check is still in it
     wstr proof_result;              // "yes" / "no" / "" from the last proof test (read once per refresh, not per frame)
@@ -143,6 +149,10 @@ void restore_game_flow();
 void copy_uuu_commands();
 void pick_uuu_client();
 void pick_scskiller();
+void pick_dlssx();
+void dlssx_look_if_needed();
+void dlssx_set(const wchar_t* option, const wstr& value);   // the game's NVIDIA driver settings
+void dlssx_files_flow(bool update);     // the game's DLSS files: update them, or put the originals back
 void update_status(int i);
 void measure_flow();
 void measure_stop();
@@ -150,6 +160,7 @@ void clear_runs_flow();
 void game_settings_flow();
 void rescan_upscalers();
 void toggle_hdr_switch();
+void turn_hdr(bool on);           // Windows HDR now
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)
 void ishimura_switch_flow();
 void rebuild_cache_flow();

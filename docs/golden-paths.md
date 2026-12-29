@@ -32,6 +32,9 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | An upscaler choice stays when switching presets, and presets never change it | `test_presets.py` |
 | Least stutter fits the PC's graphics memory, processor, memory, screen and the game's own frame-rate limit | `test_presets.py` |
 | A game's program that can't be read for a moment (an update) never drops the saved upscaler | `test_presets.py` |
+| An upscaler picked in Surreal is offered to, and held by, the in-game check, so the game's menu can't win | `test_presets.py` |
+| DLSSX runs only once it's been picked, only for the selected game, and its errors are shown | `test_presets.py` |
+| HDR also turns on for screens that switch late or only listen to Windows' older call | `test_presets.py` |
 | A game that doesn't start, or one without the switch, leaves HDR as the last game needs it | `test_presets.py` |
 | Windows HDR is turned on only with the switch on, and goes off again only if Surreal turned it on, also after Surreal was closed or uninstalled | `test_presets.py` |
 

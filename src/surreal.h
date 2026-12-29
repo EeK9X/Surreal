@@ -62,7 +62,7 @@ wstr launch_uri(const Game& g, const wstr& args);   // through the game's store;
 wstr launch_game(const Game& g, const wstr& args);   // returns an error text, empty on success
 
 // ---------------------------------------------------------------- tweak catalog
-enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_COUNT };
+enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_UPSCALER, C_COUNT };
 enum Need : unsigned { N_RT = 1, N_LUMEN = 2, N_NANITE = 4, N_HWRT_LUMEN = 8, N_NO_LUMEN = 16, N_DX12 = 32,
                       N_DLSS_RR = 64,      // the game ships DLSS Ray Reconstruction and this PC has an NVIDIA card
                       N_VRAM12 = 128,      // not preset below 12 GB of graphics memory (shown with a warning)
@@ -252,6 +252,7 @@ struct HdrState { bool supported = false, on = false; wstr screen; };
 HdrState hdr_state();                            // the main screen
 bool hdr_switch(const Game& g);                  // turn Windows HDR on for this game (Experimental, off by default)
 bool set_hdr_switch(const Game& g, bool on);
+bool hdr_turn(bool on);                          // now, by hand. This and the next three can wait for the screen for seconds: not on the window's thread
 bool hdr_before_play(const Game& g);             // false: it's wanted but couldn't be turned on
 wstr hdr_waiting_for();                          // the program Surreal turned HDR on for; empty: nothing to put back
 bool hdr_put_back();                             // off again, if Surreal turned it on
@@ -283,6 +284,14 @@ wstr scs_cli();
 wstr scs_command(const Game& g, const wstr& cli);
 bool scs_compile(const Game& g, wstr& err);
 bool scs_cache_size(wstr& err);
+// DLSSX: EeK's own app for DLSS files and the NVIDIA driver's DLSS settings. Surreal only runs the copy the user picked, and DLSSX keeps
+// what it changes and undoes it itself.
+extern const wchar_t* const DLSSX_MIN;   // the oldest version Surreal works with
+struct DlssxGame { wstr id, preset, scale, dll, error; bool originals = false, blocked = false; };   // originals: it can put files back; blocked: anti-cheat, or files it doesn't manage
+wstr dlssx_exe();
+wstr dlssx_version(const wstr& exe);
+bool dlssx_run(const wstr& exe, const Game& g, const wstr& command, std::vector<wstr>& lines, wstr& err);   // {game} becomes its folder. Waits for it.
+DlssxGame dlssx_look(const wstr& exe, const Game& g);
 wstr uuu_client();                       // UuuClient.exe chosen once, empty if none
 void set_uuu_client(const wstr& p);
 wstr uuu_command_line(const std::vector<Entry>& entries);   // commands chained with '|'

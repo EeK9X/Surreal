@@ -16,52 +16,52 @@
 const Tweak TWEAKS[] = {
 // ======================================================== Fixes for one game (shown only for that game, first in their tab)
 { "jedi_interp", C_STUTTER, L"Fixes for this game", L"Camera and animation stutter",
-  L"Turns on hidden interpolated rendering that Digital Foundry found. Stops camera and animation jitter when the processor is the limit, and raises frame rates by up to a fifth.",
+  L"Stops camera and animation jitter when the processor is the limit.",
   0, 9999, N_VRAM12, F_LIVE | F_LAG, { 1, 1, 1 }, { GAME_OWN, { L"On", L"respawn.InterpolatedRendering=1" }, END_CH },
   L"steam:1774580|exe:JediSurvivor.exe" },   // not project:SwGame, which Jedi: Fallen Order uses too
 
 // ======================================================== Stutter
 { "pipelinecache", C_STUTTER, L"Shader compilation", L"Shader pipeline cache",
-  L"Uses the shader list the game ships with, so shaders are prepared during loading instead of mid-game.",
+  L"Prepares the game's own shader list while loading instead of mid-game.",
   420, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"r.ShaderPipelineCache.Enabled=1" }, END_CH } },
 { "psoprecache", C_STUTTER, L"Shader compilation", L"Shader preparation while loading",
-  L"Prepares the shaders each object needs as it loads and waits for them before drawing it, instead of compiling on first sight.",
+  L"Prepares each object's shaders while it loads, not on first sight.",
   501, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"r.PSOPrecaching=1\n{502-}r.PSOPrecache.ProxyCreationWhenPSOReady=1" }, END_CH } },
 { "psodisk", C_STUTTER, L"Shader compilation", L"Keep compiled shaders between sessions",
-  L"Saves prepared shaders to disk so the next start loads them instead of compiling them again. DirectX 12 games only.",
+  L"Saves prepared shaders, so the next start is quicker (DirectX 12 games).",
   415, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"On", L"^D3D12.PSO.DiskCache=1\n^D3D12.PSO.DriverOptimizedDiskCache=1" }, END_CH } },
 { "shadersonload", C_STUTTER, L"Shader compilation", L"Create shaders while loading",
-  L"Creates shaders when a level loads instead of when they're first drawn. Less hitching, a little more memory.",
+  L"Creates shaders when a level loads, for a little more memory.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"On", L"^r.CreateShadersOnLoad=1" }, END_CH } },
 { "rtbudget", C_STUTTER, L"Ray tracing", L"Spread ray-tracing work over several frames",
-  L"Builds ray tracing for new areas over several frames instead of one, a common cause of hitches. From the 21 Sacraments Patch for Silent Hill 2. New objects may show reflections a moment late.",
+  L"Fewer hitches in new areas; their reflections can appear a moment late.",
   500, 9999, N_RT, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"r.RayTracing.Geometry.MaxBuiltPrimitivesPerFrame=50000" }, END_CH } },
 { "asyncload", C_STUTTER, L"Streaming and memory", L"Background loading thread",
-  L"Loads level data on its own thread, so moving through the world hitches less. Unreal Engine 5 always does this.",
+  L"Loads levels on their own thread, for fewer hitches while moving.",
   400, 427, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"[Engine:/Script/Engine.StreamingSettings]s.AsyncLoadingThreadEnabled=True" }, END_CH } },
 { "loadbudget", C_STUTTER, L"Streaming and memory", L"Loading time per frame",
-  L"Caps how long each frame spends finishing loaded objects. Smaller steps mean fewer hitches while streaming.",
+  L"Finishes loaded objects in smaller steps, for fewer hitches.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Smoother", L"[Engine:/Script/Engine.StreamingSettings]s.AsyncLoadingTimeLimit=3\n[Engine:/Script/Engine.StreamingSettings]s.PriorityAsyncLoadingExtraTime=10" }, END_CH } },
 { "gc", C_STUTTER, L"Streaming and memory", L"Memory clean-up timing",
-  L"Cleans up unused objects less often and skips the forced clean-up after each streamed area, a common cause of traversal hitches.",
+  L"Clears unused objects less often, a common cause of hitches while moving.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Less often", L"gc.TimeBetweenPurgingPendingKillObjects=90\ns.ForceGCAfterLevelStreamedOut=0" }, END_CH } },
 { "residency", C_STUTTER, L"Streaming and memory", L"Graphics memory swapping",
-  L"Stops the engine moving graphics memory on and off the card while you play, which causes hitches. From the Ishimura Patch for Dead Space. Can crash a game that runs out of graphics memory.",
+  L"Keeps graphics memory in place; can crash a game that runs out of it.",
   422, 9999, N_VRAM16 | N_DX12, F_EXPERIMENTAL, { 0, 0, 0 }, { GAME_OWN, { L"Off", L"^D3D12.ResidencyManagement=0" }, END_CH } },
 { "pool", C_STUTTER, L"Streaming and memory", L"Texture memory",
-  L"Sizes the texture pool for your graphics card, so textures don't stall or blur while streaming.",
+  L"Stops textures stalling or blurring as they load.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Match my graphics card", L"r.Streaming.PoolSize={POOL}\nr.Streaming.LimitPoolSizeToVRAM=1" }, END_CH } },
 
 { "areas", C_STUTTER, L"Streaming and memory", L"Bring in new areas in smaller steps",
-  L"Spends less time per frame adding a new area to the world, which hitches as you move. Things far ahead can appear a moment later. Least stutter turns it on.",
+  L"Fewer hitches while moving; distant things can appear a moment later.",
   400, 9999, 0, 0, { 0, 0, 0 }, { GAME_OWN, { L"On", L"[Engine:/Script/Engine.StreamingSettings]s.LevelStreamingActorsUpdateTimeLimit=2" }, END_CH } },
 
 // ======================================================== Clarity
 { "ca", C_CLARITY, L"Lens effects", L"Chromatic aberration",
-  L"The red and blue color fringing towards the edges of the screen.",
+  L"Red and blue color fringes near the edges of the screen.",
   400, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"Off", L"r.SceneColorFringeQuality=0\nr.SceneColorFringe.Max=0" }, END_CH } },
 { "vignette", C_CLARITY, L"Lens effects", L"Vignette and film grain",
-  L"Darkened screen corners and the noise pattern laid over the image.",
+  L"Dark screen corners and noise over the picture.",
   400, 9999, 0, 0, { 2, 2, 2 }, { GAME_OWN, { L"No film grain", L"r.Tonemapper.Quality=3\nr.FilmGrain=0" },
                                    { L"Neither", L"r.Tonemapper.Quality=1\nr.FilmGrain=0" }, END_CH } },
 { "flares", C_CLARITY, L"Lens effects", L"Lens flares",
@@ -78,32 +78,34 @@ const Tweak TWEAKS[] = {
   400, 9999, 0, 0, { 0, 2, 2 }, { GAME_OWN, { L"Reduced", L"r.MotionBlur.Amount=0.25\nr.MotionBlur.Max=2" },
                                    { L"Off", L"r.MotionBlurQuality=0" }, END_CH } },
 { "animrate", C_CLARITY, L"Motion", L"Animation at a distance",
-  L"Animates distant characters at the full frame rate instead of skipping updates, which looks choppy.",
+  L"Animates distant characters at the full frame rate.",
   400, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"Full rate", L"a.URO.Enable=0" }, END_CH } },
 { "sharpen", C_CLARITY, L"Sharpness", L"Sharpening",
-  L"Restores detail softened by temporal anti-aliasing and upscalers.",
+  L"Brings back detail that anti-aliasing and upscalers soften.",
   400, 9999, 0, 0, { 0, 1, 2 }, { GAME_OWN, { L"Light", L"r.Tonemapper.Sharpen=0.5" }, { L"Medium", L"r.Tonemapper.Sharpen=1" },
                                    { L"Strong", L"r.Tonemapper.Sharpen=1.5" }, END_CH } },
-{ "upscalersharp", C_CLARITY, L"Sharpness", L"Upscaler's own sharpening",
-  L"Turns off DLSS and FSR sharpening, which halos edges. Use the sharpening above instead.",
+
+// ======================================================== Upscaler
+// The lines come from choice_lines, because each game has other upscalers and other numbers for the same setting.
+{ "upscaler", C_UPSCALER, L"Upscaling", L"Upscaler",
+  L"Lists only what's built into this game, and stays when you switch presets.",
+  400, 9999, 0, F_KEEP | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"DLSS", L"" }, { L"FSR", L"" }, { L"XeSS", L"" }, { L"Unreal's own", L"" }, END_CH } },
+{ "upscalemode", C_UPSCALER, L"Upscaling", L"Upscaler quality",
+  L"Native draws every pixel; each step after it is faster and softer.",
+  400, 9999, 0, F_KEEP | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Native", L"" }, { L"Quality", L"" }, { L"Balanced", L"" }, { L"Performance", L"" }, { L"Ultra", L"" } } },
+{ "dlssmodel", C_UPSCALER, L"Upscaling", L"DLSS model",
+  L"K for Native to Balanced, M for Performance, L for Ultra.",
+  400, 9999, 0, F_KEEP | F_DLSS, { 0, 0, 0 }, { GAME_OWN, { L"K", L"" }, { L"L", L"" }, { L"M", L"" }, END_CH } },
+{ "upscalersharp", C_UPSCALER, L"Sharpness", L"Upscaler's own sharpening",
+  L"Turns off DLSS and FSR sharpening, which leaves halos; use Sharpening under Clarity instead.",
   400, 9999, 0, F_MENU, { 0, 1, 1 }, { GAME_OWN, { L"Off", L"r.NGX.DLSS.Sharpness=0\nr.FidelityFX.FSR2.Sharpness=0\nr.FidelityFX.FSR3.Sharpness=0\nr.FidelityFX.FSR.RCAS.Sharpness=0" }, END_CH } },
-{ "tsrhistory", C_CLARITY, L"Sharpness", L"Temporal upscaler detail",
-  L"Keeps Unreal's own upscaler (TSR) history at double resolution, so fine detail stays sharp in motion.",
+{ "tsrhistory", C_UPSCALER, L"Sharpness", L"Temporal upscaler detail",
+  L"Keeps fine detail sharper in motion with Unreal's own upscaler (TSR).",
   500, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"Sharper", L"r.TSR.History.ScreenPercentage=200" }, END_CH } },
 
 // ======================================================== Quality
-// Upscaling: the lines come from choice_lines, because each game has other upscalers and other numbers for the same setting.
-{ "upscaler", C_QUALITY, L"Upscaling", L"Upscaler",
-  L"Which upscaler the game uses. Only the ones built into this game are listed. Your choice stays when you switch presets.",
-  400, 9999, 0, F_KEEP | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"DLSS", L"" }, { L"FSR", L"" }, { L"XeSS", L"" }, { L"Unreal's own", L"" }, END_CH } },
-{ "upscalemode", C_QUALITY, L"Upscaling", L"Upscaler quality",
-  L"How much of your screen's resolution the game draws before upscaling: Native 100%, Quality 67%, Balanced 59%, Performance 50%, Ultra 33%. Lower is faster and softer.",
-  400, 9999, 0, F_KEEP | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Native", L"" }, { L"Quality", L"" }, { L"Balanced", L"" }, { L"Performance", L"" }, { L"Ultra", L"" } } },
-{ "dlssmodel", C_QUALITY, L"Upscaling", L"DLSS model",
-  L"K suits Native, Quality and Balanced. M is made for Performance and L for Ultra; both are slower on RTX 20 and 30 cards. An override in the NVIDIA app wins over this.",
-  400, 9999, 0, F_KEEP | F_DLSS, { 0, 0, 0 }, { GAME_OWN, { L"K", L"" }, { L"L", L"" }, { L"M", L"" }, END_CH } },
 { "shadowres", C_QUALITY, L"Shadows", L"Shadow detail",
-  L"Sharper shadow edges, close up and far away. Lower saves graphics memory: Least stutter uses it on cards with less than 8 GB.",
+  L"Sharper shadow edges; Lower saves graphics memory.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN,
     { L"High", L"r.Shadow.MaxResolution=4096\nr.Shadow.MaxCSMResolution=4096\n{500-}r.Shadow.Virtual.ResolutionLodBiasDirectional=-1.5\n{500-}r.Shadow.Virtual.ResolutionLodBiasLocal=-0.5" },
     { L"Highest", L"r.Shadow.MaxResolution=4096\nr.Shadow.MaxCSMResolution=4096\nr.Shadow.RadiusThreshold=0.01\n{500-}r.Shadow.Virtual.ResolutionLodBiasDirectional=-2\n{500-}r.Shadow.Virtual.ResolutionLodBiasLocal=-1" },
@@ -112,69 +114,69 @@ const Tweak TWEAKS[] = {
   L"Draws shadows further from the camera.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN, { L"Further", L"r.Shadow.DistanceScale=1.5" }, { L"Furthest", L"r.Shadow.DistanceScale=2" }, END_CH } },
 { "viewdist", C_QUALITY, L"Distance and detail", L"View distance",
-  L"Draws objects further away before they fade out. Nearer gives the processor less to do: Least stutter uses it on processors with up to 4 cores.",
+  L"How far away objects are drawn; Nearer eases the processor.",
   400, 9999, 0, 0, { 0, 1, 2 }, { GAME_OWN, { L"Further", L"r.ViewDistanceScale=1.5" }, { L"Furthest", L"r.ViewDistanceScale=3" }, { L"Nearer", L"r.ViewDistanceScale=0.8" }, END_CH } },
 { "lod", C_QUALITY, L"Distance and detail", L"Model detail at a distance",
-  L"Keeps full-detail models and foliage further away, so less visible pop-in.",
+  L"Keeps full-detail models and plants further away, for less pop-in.",
   400, 9999, 0, F_COSTLY, { 0, 1, 2 }, { GAME_OWN, { L"Higher", L"r.StaticMeshLODDistanceScale=0.5\nfoliage.LODDistanceScale=2" },
                                           { L"Highest", L"r.StaticMeshLODDistanceScale=0.25\nfoliage.LODDistanceScale=3" }, END_CH } },
 // Dead Island 2 (4.25): a player's grass fix, tested in the game as a whole. All five names are in the game's program. It comes after
 // "viewdist" and "lod" because later lines win. The fg.CullDistanceScale.* lines often posted with it belong to Stalker 2.
 { "di2_grass", C_QUALITY, L"Distance and detail", L"Grass and trees far away",
-  L"Made for Dead Island 2: keeps grass, bushes and trees detailed much further out. Fire, gas and other effects stay as they are. Used instead of View distance and Model detail above.",
+  L"Keeps plants detailed much further away; replaces View distance and Model detail.",
   0, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN,
     { L"On", L"r.ViewDistanceScale=3\nr.StaticMeshLODDistanceScale=0.1\nfoliage.LODDistanceScale=5\nfoliage.DensityScale=1\ngrass.DensityScale=1" }, END_CH },
   L"project:DeadIsland" },
 { "lights", C_QUALITY, L"Distance and detail", L"Light draw distance",
-  L"Keeps small lights on further away instead of fading them out.",
+  L"Keeps small lights on further away.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Further", L"r.LightMaxDrawDistanceScale=2" }, END_CH } },
 // Never 3 before 5.4: the highest there is 2, and 3 makes fire, gas and electricity disappear (seen in Dead Island 2).
 { "detailmode", C_QUALITY, L"Distance and detail", L"Scene detail",
-  L"Shows the extra props and effects that are meant only for the highest settings.",
+  L"Shows the props and effects meant for the highest settings.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Highest", L"{-503}r.DetailMode=2\n{504-}r.DetailMode=3" }, END_CH } },
 { "aniso", C_QUALITY, L"Distance and detail", L"Texture filtering",
-  L"Sharp textures on surfaces seen at an angle, such as floors and roads.",
+  L"Sharper floors and roads seen at an angle.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"16x", L"r.MaxAnisotropy=16" }, END_CH } },
 { "ssr", C_QUALITY, L"Effects", L"Screen-space reflections",
-  L"Highest-quality reflections on wet and glossy surfaces, where the game uses them.",
+  L"Highest-quality reflections on wet and glossy surfaces.",
   400, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"Highest", L"r.SSR.Quality=4" }, END_CH } },
 { "fog", C_QUALITY, L"Effects", L"Volumetric fog detail",
   L"Smoother light shafts and fog with less flicker.",
   410, 9999, 0, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"Higher", L"r.VolumetricFog.GridPixelSize=4" }, END_CH } },
 { "cinematic", C_QUALITY, L"Effects", L"Above the game's highest preset",
-  L"Unreal's Cinematic level for shadows, effects, foliage, textures and post-processing. Replaces those menu settings.",
+  L"Unreal's Cinematic level for shadows, effects, plants, textures and post-processing.",
   400, 9999, 0, F_COSTLY | F_MENU, { 0, 0, 1 }, { GAME_OWN,
     { L"Cinematic", L"sg.ShadowQuality=4\nsg.PostProcessQuality=4\nsg.TextureQuality=4\nsg.EffectsQuality=4\nsg.FoliageQuality=4\n{426-}sg.ShadingQuality=4" }, END_CH } },
 
 // ======================================================== Lighting (upgrades what the game ships with; gated by its capabilities)
 { "hwlumen", C_LIGHTING, L"Lighting engine", L"Ray-traced lighting",
-  L"Switches the lighting from its software approximation to hardware ray tracing: sharper reflections, more accurate bounce light, and often faster on RTX and RX 7000 cards.",
+  L"Uses hardware ray tracing for sharper reflections and more accurate light.",
   500, 9999, N_RT | N_LUMEN, F_COSTLY, { 0, 1, 1 }, { GAME_OWN, { L"On", L"r.Lumen.HardwareRayTracing=1" }, END_CH } },
 { "hitlighting", C_LIGHTING, L"Lighting engine", L"Reflection quality",
-  L"Reflections show the real materials of what they reflect, so mirrors and water look like mirrors.",
+  L"Best shows real materials in mirrors and water.",
   500, 9999, N_HWRT_LUMEN, F_COSTLY, { 0, 0, 2 }, { GAME_OWN,
     { L"Standard", L"r.Lumen.HardwareRayTracing.LightingMode=0\n{-503}r.Lumen.Reflections.HardwareRayTracing.LightingMode=0" },
     { L"Best (mirror-like)", L"r.Lumen.HardwareRayTracing.LightingMode=2\n{-503}r.Lumen.Reflections.HardwareRayTracing.LightingMode=2" }, END_CH } },
 { "farfield", C_LIGHTING, L"Lighting engine", L"Distant lighting",
-  L"Traces lighting and reflections against far-away scenery too, so distant areas stop going flat.",
+  L"Lights and reflects far-away scenery too.",
   501, 9999, N_HWRT_LUMEN, 0, { 0, 1, 1 }, { GAME_OWN, { L"On", L"r.LumenScene.FarField=1" }, END_CH } },
 { "lumenquality", C_LIGHTING, L"Lighting engine", L"Lighting quality",
-  L"Global illumination and reflection quality. Epic is the game's highest menu level; Cinematic goes past it.",
+  L"Epic is the game's highest menu level; Cinematic goes past it.",
   500, 9999, N_LUMEN, F_COSTLY | F_MENU, { 0, 1, 2 }, { GAME_OWN, { L"Epic", L"sg.GlobalIlluminationQuality=3\nsg.ReflectionQuality=3" },
                                                        { L"Cinematic", L"sg.GlobalIlluminationQuality=4\nsg.ReflectionQuality=4" }, END_CH } },
 { "translucent", C_LIGHTING, L"Lighting engine", L"Reflections on glass and water",
   L"Gives see-through surfaces full reflections instead of blurry ones.",
   502, 9999, N_LUMEN, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"On", L"r.Lumen.TranslucencyReflections.FrontLayer.Allow=1\nr.Lumen.TranslucencyReflections.FrontLayer.EnableForProject=1" }, END_CH } },
 { "dlssrr", C_LIGHTING, L"Noise clean-up", L"DLSS Ray Reconstruction",
-  L"Hands the clean-up of ray-traced lighting to DLSS Ray Reconstruction, which this game ships but leaves off. Sharper, steadier reflections and shadows than the engine's own.",
+  L"DLSS cleans up ray-traced lighting, for sharper, steadier reflections and shadows.",
   0, 9999, N_DLSS_RR, F_DLSS | F_EXPERIMENTAL, { 0, 0, 0 }, { GAME_OWN,
     { L"On", L"r.NGX.DLSS.DenoiserMode=1\nr.Shadow.Denoiser=0\n{500-}r.Lumen.Reflections.Temporal=0\n{500-}r.Lumen.Reflections.BilateralFilter=0\n{500-}r.Lumen.Reflections.ScreenSpaceReconstruction=0" }, END_CH } },
 { "addlumen", C_LIGHTING, L"Lighting engine", L"Add modern lighting to this game",
-  L"Turns on Unreal's modern lighting (Lumen) in a game that shipped without it. Works best with ray tracing built in; without it, results depend on how the game was built. Check how it looks.",
+  L"Adds Unreal's modern lighting (Lumen); check how the game looks with it.",
   500, 9999, N_NO_LUMEN, F_COSTLY | F_EXPERIMENTAL | F_RISKY, { 0, 0, 0 }, { GAME_OWN,
     { L"On", L"r.DynamicGlobalIlluminationMethod=1\nr.ReflectionMethod=1" }, END_CH } },
 { "rtreflections", C_LIGHTING, L"Ray tracing", L"Ray-traced reflections",
-  L"Real reflections on every surface, instead of screen-space ones that vanish at the screen edge.",
+  L"Real reflections that don't vanish at the screen's edge.",
   422, 427, N_RT, F_COSTLY, { 0, 1, 1 }, { GAME_OWN, { L"On", L"r.RayTracing.Reflections=1" }, END_CH } },
 { "rtshadows", C_LIGHTING, L"Ray tracing", L"Ray-traced shadows",
   L"Shadows that soften with distance from the object, like real ones.",
@@ -183,83 +185,83 @@ const Tweak TWEAKS[] = {
   L"Accurate contact shadows in corners and under objects.",
   422, 427, N_RT, F_COSTLY, { 0, 1, 1 }, { GAME_OWN, { L"On", L"r.RayTracing.AmbientOcclusion=1" }, END_CH } },
 { "rtgi", C_LIGHTING, L"Ray tracing", L"Ray-traced global illumination",
-  L"Light bounces off surfaces and colors the scene around them.",
+  L"Light bounces off surfaces and colors what's around them.",
   422, 427, N_RT, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"On", L"r.RayTracing.GlobalIllumination=1" }, END_CH } },
 { "rttranslucency", C_LIGHTING, L"Ray tracing", L"Ray-traced glass",
   L"Correct refraction and reflections through glass and water.",
   422, 427, N_RT, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"On", L"r.RayTracing.Translucency=1" }, END_CH } },
 { "nanitert", C_LIGHTING, L"Geometry and shadows", L"Ray tracing at full detail",
-  L"Ray traces against the full-detail models instead of simplified stand-ins, so shadows and reflections match the geometry.",
+  L"Shadows and reflections match the full-detail models.",
   504, 9999, N_RT | N_NANITE, F_COSTLY | F_EXPERIMENTAL, { 0, 0, 0 }, { GAME_OWN, { L"On", L"r.RayTracing.Nanite.Mode=1" }, END_CH } },
 { "nanitedetail", C_LIGHTING, L"Geometry and shadows", L"Geometry detail",
-  L"Draws the game's high-detail models with twice the triangle density.",
+  L"Draws high-detail models with twice the triangle density.",
   500, 9999, N_NANITE, F_COSTLY, { 0, 0, 1 }, { GAME_OWN, { L"Higher", L"r.Nanite.MaxPixelsPerEdge=0.5" }, END_CH } },
 { "vsm", C_LIGHTING, L"Geometry and shadows", L"Virtual shadow maps",
-  L"Switches the game to Unreal Engine 5's high-detail shadow system. Check how it looks: some games weren't set up for it.",
+  L"Unreal Engine 5's high-detail shadows; check how the game looks with them.",
   500, 9999, 0, F_COSTLY | F_EXPERIMENTAL, { 0, 0, 0 }, { GAME_OWN, { L"On", L"r.Shadow.Virtual.Enable=1" }, END_CH } },
 
 // ======================================================== Input lag and fixes
 { "framequeue", C_INPUT, L"Latency", L"Frames queued ahead",
-  L"Fewer frames waiting for the screen means the game reacts sooner to your input.",
+  L"Fewer waiting frames, so the game reacts sooner.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Fewer", L"^RHI.MaximumFrameLatency=1" },
                                    { L"Fewest", L"^RHI.MaximumFrameLatency=1\nr.OneFrameThreadLag=0\n{426-}r.GTSyncType=1" }, END_CH } },
 { "tearing", C_INPUT, L"Latency", L"Variable refresh rate in borderless",
-  L"Lets G-Sync, FreeSync and uncapped frame rates work in borderless windowed mode.",
+  L"Lets G-Sync, FreeSync and uncapped frame rates work in borderless windows.",
   420, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"On", L"^r.D3D12.UseAllowTearing=1\n^r.D3D11.UseAllowTearing=1" }, END_CH } },
 { "mouse", C_INPUT, L"Latency", L"Mouse smoothing and acceleration",
-  L"Raw mouse movement: the camera turns exactly as far as you move.",
+  L"Off means the camera turns exactly as far as you move.",
   400, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"Off", L"[Input:/Script/Engine.InputSettings]bEnableMouseSmoothing=False\n[Input:/Script/Engine.InputSettings]bViewAccelerationEnabled=False" }, END_CH } },
 { "fpscap", C_INPUT, L"Startup and display", L"Frame-rate cap",
-  L"Uncapped removes the engine's cap and smoothing; some games tie physics or animation to it. Below refresh caps at 3 under your screen's refresh rate, for an even frame rate with G-Sync or FreeSync.",
+  L"Below refresh suits G-Sync and FreeSync; uncapping can break some games' physics.",
   400, 9999, 0, F_RISKY | F_MENU, { 0, 0, 0 }, { GAME_OWN, { L"Uncapped", L"t.MaxFPS=0\n[Engine:/Script/Engine.Engine]bSmoothFrameRate=False\n[Engine:/Script/Engine.Engine]bUseFixedFrameRate=False" }, { L"Below refresh", L"t.MaxFPS={CAP}" }, END_CH } },
 { "intros", C_INPUT, L"Startup and display", L"Intro videos",
   L"Skips the logo videos at startup.",
   400, 9999, 0, 0, { 0, 1, 1 }, { GAME_OWN, { L"Skip", L"[Game:/Script/MoviePlayer.MoviePlayerSettings]bWaitForMoviesToComplete=False\n[Game:/Script/MoviePlayer.MoviePlayerSettings]bMoviesAreSkippable=True\n[Game:/Script/MoviePlayer.MoviePlayerSettings]!StartupMovies=ClearArray" }, END_CH } },
 { "ultrawide", C_INPUT, L"Startup and display", L"Ultrawide field of view",
-  L"Widens the view on ultrawide screens instead of cutting off the top and bottom.",
+  L"Widens the view on ultrawide screens instead of cropping it.",
   400, 9999, 0, F_ULTRAWIDE, { 1, 1, 1 }, { GAME_OWN, { L"Widen", L"[Engine:/Script/Engine.LocalPlayer]AspectRatioAxisConstraint=AspectRatio_MaintainYFOV" }, END_CH } },
 // ======================================================== Unity (boot.config in <Game>_Data, and the player's documented launch options)
 { "u_gfxjobs", C_STUTTER, L"Processor load", L"Use more processor cores for drawing",
-  L"Spreads the game's drawing work over more processor cores (Unity's graphics jobs). Can reduce stutter when the processor is the limit. Some games crash or hold their frame rate down with it: turn it off if the game won't start.",
+  L"Helps when the processor is the limit; turn it off if the game won't start.",
   504, 999999, 0, F_EXPERIMENTAL, { 0, 0, 0 }, { GAME_OWN, { L"On", L"[Boot]gfx-enable-gfx-jobs=1\n[Boot]gfx-enable-native-gfx-jobs=1" }, END_CH }, nullptr, E_UNITY },
 { "u_api", C_STUTTER, L"Graphics mode", L"Graphics mode",
-  L"Which graphics API the game starts with. The game's own is safest. DirectX 11 is often the smoothest in Unity games; DirectX 12 and Vulkan can help when the processor is the limit. A game that doesn't include the one you pick starts with its usual one.",
+  L"Try DirectX 11 for stutter, or DirectX 12 or Vulkan for a busy processor.",
   0, 999999, 0, F_ARGS, { 0, 0, 0 }, { GAME_OWN, { L"DirectX 11", L"[Args]-force-d3d11" }, { L"DirectX 12", L"[Args]-force-d3d12" }, { L"Vulkan", L"[Args]-force-vulkan" }, END_CH }, nullptr, E_UNITY },
 { "u_window", C_INPUT, L"Display", L"Fullscreen mode",
-  L"Exclusive fullscreen gives the game the screen to itself: usually the least input lag, and G-Sync or FreeSync work in older games. Borderless makes switching windows with Alt+Tab instant. Unity games remember the mode they last used: to go back, choose Game's own here and change it in the game's own display menu.",
+  L"Exclusive has the least input lag; Borderless switches windows instantly.",
   201801, 999999, 0, F_ARGS, { 0, 0, 0 }, { GAME_OWN, { L"Exclusive", L"[Args]-screen-fullscreen 1\n[Args]-window-mode exclusive" }, { L"Borderless", L"[Args]-screen-fullscreen 1\n[Args]-window-mode borderless" }, END_CH }, nullptr, E_UNITY },
 { "u_monitor", C_INPUT, L"Display", L"Open on screen",
-  L"For games that open on the wrong screen. Numbers usually follow Windows' display order (Settings > System > Display > Identify). The game may remember the screen afterwards.",
+  L"For games that open on the wrong screen.",
   0, 999999, 0, F_ARGS, { 0, 0, 0 }, { GAME_OWN, { L"1", L"[Args]-monitor 1" }, { L"2", L"[Args]-monitor 2" }, { L"3", L"[Args]-monitor 3" }, END_CH }, nullptr, E_UNITY },
 
 // ======================================================== Frostbite (user.cfg next to the game; Dead Space: Ishimura Patch's own file)
 { "is_suballoc", C_STUTTER, L"Ishimura Patch", L"Memory packing",
-  L"Ishimura Patch's main fix: it packs small graphics memory requests together so the game stops hitching as it streams new areas. Turning it off keeps the patch's other fixes.",
+  L"The patch's main fix for hitches in new areas; Off keeps its other fixes.",
   0, 9999, N_ISHIMURA, 0, { 0, 0, 0 }, { GAME_OWN, { L"Off", L"[Ishimura:Fix]Suballocate=0" }, END_CH }, L"exe:Dead Space.exe", E_FROSTBITE },
 { "is_cap", C_STUTTER, L"Ishimura Patch", L"Frame-rate cap",
-  L"Ishimura Patch's own cap. An even cap feels smoother than a higher but uneven frame rate; Below refresh is 3 under your screen's refresh rate, which keeps G-Sync and FreeSync working.",
+  L"An even cap feels smoother than a higher, uneven frame rate.",
   0, 9999, N_ISHIMURA, 0, { 1, 1, 1 }, { GAME_OWN, { L"Below refresh", L"[Ishimura:FrameRate]MaxFps={CAP}" }, { L"60", L"[Ishimura:FrameRate]MaxFps=60" }, { L"120", L"[Ishimura:FrameRate]MaxFps=120" }, END_CH }, L"exe:Dead Space.exe", E_FROSTBITE },
 { "fb_ahead", C_STUTTER, L"Frame pacing", L"Frames prepared ahead",
-  L"How many frames the processor prepares before the graphics card shows them. 3 evens out stutter, the fix Dead Space players set in NVIDIA's settings, so presets use it there; 1 gives the least input lag.",
+  L"3 evens out stutter; 1 gives the least input lag.",
   0, 9999, 0, F_LAG, { 3, 3, 3 }, { GAME_OWN, { L"1", L"[UserCfg]RenderDevice.RenderAheadLimit=1" }, { L"2", L"[UserCfg]RenderDevice.RenderAheadLimit=2" }, { L"3", L"[UserCfg]RenderDevice.RenderAheadLimit=3" }, END_CH }, nullptr, E_FROSTBITE },
 { "fb_cap", C_STUTTER, L"Frame pacing", L"Frame-rate cap",
-  L"An even cap feels smoother than a higher but uneven frame rate. Below refresh is 3 under your screen's refresh rate, which keeps G-Sync and FreeSync working.",
+  L"An even cap feels smoother than a higher, uneven frame rate.",
   0, 9999, N_NO_ISHIMURA, 0, { 1, 1, 1 }, { GAME_OWN, { L"Below refresh", L"[UserCfg]GameTime.MaxVariableFps={CAP}" }, { L"60", L"[UserCfg]GameTime.MaxVariableFps=60" }, { L"120", L"[UserCfg]GameTime.MaxVariableFps=120" }, END_CH }, nullptr, E_FROSTBITE },
 { "fb_graph", C_STUTTER, L"Testing", L"Show frame-time graph",
-  L"Shows Frostbite's own frame-rate counter and frame-time graph in a corner, so stutter spikes are easy to see. If it appears, the game reads Surreal's file.",
+  L"Shows frame rate and stutter spikes in a corner.",
   0, 9999, 0, 0, { 0, 0, 0 }, { GAME_OWN, { L"On", L"[UserCfg]PerfOverlay.DrawFps=1\n[UserCfg]PerfOverlay.DrawGraph=1" }, END_CH }, nullptr, E_FROSTBITE },
 { "fb_blur", C_CLARITY, L"Blur", L"Motion blur",
-  L"Turns off the engine's motion blur, for a sharper picture when the camera moves.",
+  L"Sharper picture when the camera moves.",
   0, 9999, 0, 0, { 1, 1, 1 }, { GAME_OWN, { L"Off", L"[UserCfg]WorldRender.MotionBlurEnable=0" }, END_CH }, nullptr, E_FROSTBITE },
 { "fb_triple", C_INPUT, L"Latency", L"Triple buffering",
-  L"With V-Sync on, triple buffering adds a frame of input lag. Off lowers it; with V-Sync off this changes nothing.",
+  L"Lowers input lag when V-Sync is on.",
   0, 9999, 0, 0, { 0, 0, 0 }, { GAME_OWN, { L"Off", L"[UserCfg]RenderDevice.TripleBufferingEnable=0" }, END_CH }, nullptr, E_FROSTBITE },
 };
 const int TWEAK_COUNT = sizeof(TWEAKS) / sizeof(TWEAKS[0]);
 
 const wchar_t* const PROFILE_NAMES[] = { L"Game's own", L"Fixes only", L"Recommended", L"Max quality", L"Custom", L"Least stutter" };
 const wchar_t* cat_name(int c) {
-    switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input lag"; }
+    switch (c) { case C_STUTTER: return L"Stutter"; case C_CLARITY: return L"Clarity"; case C_QUALITY: return L"Quality"; case C_LIGHTING: return L"Lighting"; case C_INPUT: return L"Input lag"; case C_UPSCALER: return L"Upscaler"; }
     return L"";
 }
 bool tweak_for_game(const Tweak& t, const Game& g) {
@@ -351,13 +353,13 @@ static void upscaling_available(const Tweak& t, const Game& g, Availability& a) 
     bool any = false;
     for (int i = 1; i < t.count() && program_has(g, PN_READABLE); ++i) any = any || choice_usable(t, i, g);
     if (any) {
-        if (!strcmp(t.id, "upscaler") && game_has_file(g, L"OptiScaler.ini")) a.why = L"OptiScaler is in this game. It needs one of these on, and replaces it with the one picked in its own menu.";
+        if (!strcmp(t.id, "upscaler") && game_has_file(g, L"OptiScaler.ini")) a.why = L"OptiScaler replaces this with the one picked in its own menu.";
         return;
     }
     a.usable = false;
     a.why = !program_tried(g) ? L"Checking which upscalers this game has..."
-          : !program_has(g, PN_READABLE) ? L"Surreal can't read which upscalers this game has. Use the game's own menu."
-          : model ? L"This game's DLSS is too old to pick a model here. The NVIDIA app can: Graphics > Program settings > this game > DLSS Override."
+          : !program_has(g, PN_READABLE) ? L"Surreal can't read this game's upscalers. Use the game's own menu."
+          : model ? L"This game's DLSS is too old for this. DLSSX or the NVIDIA app can."
           : L"This game has no upscaler Surreal can set. Use the game's own menu.";
 }
 
@@ -371,7 +373,7 @@ Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
     if ((t.needs & N_VRAM16) && vram < 15500) { a.shown = false; a.usable = false; return a; }
     if ((t.needs & N_DLSS_RR) && (!nvidia_gpu() || !game_has_file(g, L"nvngx_dlssd.dll"))) { a.shown = false; a.usable = false; return a; }
     if ((t.needs & N_VRAM12) && vram && vram < 11500)
-        a.why = L"Your graphics card has less than 12 GB of memory. Digital Foundry found this makes stutter worse on such cards, so presets leave it off.";
+        a.why = L"Off in presets: it makes stutter worse with under 12 GB of graphics memory.";
     if (!strcmp(t.id, "pool") && pool_mb() == 0) { a.shown = false; a.usable = false; return a; }
     if ((t.needs & N_ISHIMURA) && !ishimura_installed_cached(g)) { a.shown = false; a.usable = false; return a; }
     if ((t.flags & F_ARGS) && (g.store == ST_XBOX || g.store == ST_EPIC || g.store == ST_EA)) {
@@ -381,17 +383,17 @@ Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
         for (int i = 1; i < t.count(); ++i) {
             for (auto& l : split(t.ch[i].lines, L'\n')) if (starts_with_i(l, L"[Args]")) { if (!opts.empty()) opts += L", "; opts += l.substr(6); }
         }
-        if (g.store == ST_XBOX) a.why = L"The Xbox app can't pass start-up options to games, so this can't be set.";
-        else if (g.store == ST_EPIC) a.why = L"Epic games must start from the Epic Games Launcher. Set it there instead: Library, the game's three dots, Manage, Launch Options. Options: " + opts + L".";
-        else a.why = L"EA app games must start from the EA app. Set it there instead: Library, the game's three dots, View properties, Advanced launch options. Options: " + opts + L".";
+        if (g.store == ST_XBOX) a.why = L"The Xbox app can't pass start-up options to games.";
+        else if (g.store == ST_EPIC) a.why = L"Set it in the Epic Games Launcher instead: Library, three dots, Manage, Launch Options. Options: " + opts + L".";
+        else a.why = L"Set it in the EA app instead: Library, three dots, View properties, Advanced launch options. Options: " + opts + L".";
         return a;
     }
     if ((t.needs & N_NO_ISHIMURA) && ishimura_game(g) && ishimura_installed_cached(g)) { a.usable = false; a.why = L"Handled by Ishimura Patch's own cap above."; return a; }
     if (!strcmp(t.id, "is_suballoc") && vram >= 7000 && vram < 12800)
-        a.why = L"Off in presets on cards with 8 to 12 GB of graphics memory, like yours: the patch's author reports crashes with it on.";
+        a.why = L"Off in presets for your card: the patch's author reports crashes with 8 to 12 GB.";
     if ((t.needs & N_NO_LUMEN) && c.lumen_gi == T_YES) { a.shown = false; a.usable = false; return a; }
     if (t.needs & (N_RT | N_HWRT_LUMEN)) {
-        if (c.rt == T_NO) { a.usable = false; a.why = L"This game shipped without ray tracing, so it can't be turned on from outside."; return a; }
+        if (c.rt == T_NO) { a.usable = false; a.why = L"This game was built without ray tracing."; return a; }
     }
     if (t.needs & (N_LUMEN | N_HWRT_LUMEN)) {
         if (c.lumen_gi == T_NO && c.lumen_refl == T_NO) { a.usable = false; a.why = L"This game doesn't use Lumen."; return a; }
@@ -399,7 +401,7 @@ Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
     if ((t.needs & N_NANITE) && c.nanite == T_NO) { a.usable = false; a.why = L"This game doesn't use Nanite."; return a; }
     bool unknown = ((t.needs & (N_RT | N_HWRT_LUMEN)) && c.rt == T_UNKNOWN) || ((t.needs & (N_LUMEN | N_HWRT_LUMEN | N_NO_LUMEN)) && c.lumen_gi == T_UNKNOWN)
                    || ((t.needs & N_NANITE) && c.nanite == T_UNKNOWN);
-    if (unknown && a.why.empty()) a.why = L"Not checked yet. Turn on the in-game check (Verify) and start the game once to see if this game supports it. Until then it's applied and does nothing if unsupported.";
+    if (unknown && a.why.empty()) a.why = L"Not checked in this game yet. It does nothing if the game doesn't support it.";
     return a;
 }
 // Least stutter: Recommended's stutter fixes, Fixes only for the rest, and what this PC needs on top. Unknown hardware counts as enough.

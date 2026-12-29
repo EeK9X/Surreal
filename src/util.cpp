@@ -369,7 +369,7 @@ bool copy_to_clipboard(HWND owner, const wstr& text) {
 }
 
 // Runs a program without a window and waits for it. out: what it wrote (UTF-8 or the system's code page).
-static int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr& out, DWORD timeout_ms) {
+int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr& out, DWORD timeout_ms) {
     SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;

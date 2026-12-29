@@ -132,6 +132,7 @@ bool json_parse(const str& text, Json& out);
 extern wstr g_app_dir;      // folder of Surreal.exe
 extern wstr g_data_dir;     // <app>\Data\ (portable) — the only place Surreal keeps its own files
 void log_line(const wstr& line);
+int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr& out, DWORD timeout_ms);   // without a window, waits for it; its exit code, -1 if it didn't start
 wstr app_ini();             // Data\Surreal.ini
 wstr ini_read(const wstr& file, const wstr& sec, const wstr& key, const wstr& def = L"");
 bool ini_write(const wstr& file, const wstr& sec, const wstr& key, const wstr* value);   // value null deletes

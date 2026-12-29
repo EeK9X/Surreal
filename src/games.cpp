@@ -367,7 +367,7 @@ bool game_from_path(const wstr& path, Game& g, wstr& why) {
         else if (ends_with_i(p, L".exe")) { g.install_dir = with_slash(d); as_other(g, p); }
         else { why = L"Pick the game's program file (.exe) or its folder."; return false; }
     } else if (is_dir(p)) {
-        if (!fill_game(g, p) && !detect_other_engine(g, p)) { why = L"No Unreal Engine, Unity, Frostbite or RE Engine game was found in that folder. To add any other game, pick its program file (.exe)."; return false; }
+        if (!fill_game(g, p) && !detect_other_engine(g, p)) { why = L"No game Surreal knows was found there. Pick the game's program file (.exe)."; return false; }
     } else { why = L"That path doesn't exist."; return false; }
     g.store = ST_MANUAL;
     g.id = L"manual:" + widen(sha256_bytes(narrow(lower(g.exe))).substr(0, 12));

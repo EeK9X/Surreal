@@ -214,7 +214,7 @@ static bool ensure_ue4ss(wstr& extracted, const std::function<void(const wstr&, 
     }
     if (!genuine(zip)) {
         if (local.empty()) delete_file(zip);
-        err = L"The UE4SS download didn't match the official file, so Surreal didn't use it. Try again later.";
+        err = L"The UE4SS download wasn't the official file, so it wasn't used. Try again.";
         return false;
     }
     if (progress) progress(L"Unpacking helper", 1);
@@ -343,7 +343,7 @@ static bool remove_ours(const Game& g) {
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err) {
     if (!g.anticheat.empty()) { err = L"Live mode isn't available for games with anti-cheat (" + g.anticheat + L")."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
-    if (!dir_writable(g.bin_dir)) { err = L"Surreal can't write to the game's folder (" + g.bin_dir + L"). Run Surreal as administrator for this game, or move the game out of a protected folder."; return false; }
+    if (!dir_writable(g.bin_dir)) { err = L"Surreal can't write to the game's folder (" + g.bin_dir + L"). Run Surreal as administrator, or move the game."; return false; }
     if (!settle_folder(g, err)) return false;   // so uninstall knows about it, whatever happens next
     LiveState st = live_state(g);
     if (!st.ue4ss) {
@@ -351,7 +351,7 @@ bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& e
         wstr ex;
         if (!ensure_ue4ss(ex, progress, err)) return false;
         if (progress) progress(L"Adding Surreal's mod to the game", 1);
-        if (exists(g.bin_dir + PROXY)) { err = L"Another mod already uses dwmapi.dll in this game's folder, so UE4SS can't load. Remove that mod first, or install UE4SS yourself."; return false; }
+        if (exists(g.bin_dir + PROXY)) { err = L"Another mod uses dwmapi.dll in this game's folder. Remove it first."; return false; }
         wstr dir = g.bin_dir + L"ue4ss\\";
         std::vector<wstr> all, files;
         list_tree(ex, L"", all);

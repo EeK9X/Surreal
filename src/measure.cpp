@@ -115,7 +115,7 @@ bool measure_capture(const Game& g, const wstr& csv, const std::function<void()>
     HANDLE hold = CreateFileW(pm.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     auto refuse = [&](const wstr& why) { if (hold != INVALID_HANDLE_VALUE) CloseHandle(hold); err = why; return false; };
     if (hold == INVALID_HANDLE_VALUE || !pm_genuine(pm)) {
-        refuse(L"PresentMon in Surreal's Data folder isn't the official file, so it wasn't run. Measure again to download it fresh.");
+        refuse(L"PresentMon wasn't the official file, so it wasn't run. Measure again.");
         delete_file(pm);
         return false;
     }
@@ -148,7 +148,7 @@ bool measure_capture(const Game& g, const wstr& csv, const std::function<void()>
         CloseHandle(se.hProcess);
     }
     if (!is_file(csv) || file_size(csv) < 64) {
-        err = fmt(L"PresentMon didn't record any frames from %s (code %lu). Keep the game running and switch to it within %d seconds.", file_part(g.exe).c_str(), code, MEASURE_LEAD);
+        err = fmt(L"No frames recorded from %s (code %lu). Switch to the game within %d seconds.", file_part(g.exe).c_str(), code, MEASURE_LEAD);
         return false;
     }
     return true;
@@ -196,7 +196,7 @@ bool analyze_frames(const wstr& csv, const wstr& exe_name, double skip_seconds, 
     std::vector<double> ft;
     double t = 0;
     for (double v : all) { t += v; if (t > skip_seconds * 1000) ft.push_back(v); }
-    if (ft.size() < 100) { err = fmt(L"Too few frames from %s were recorded (%d). Keep the game in front for the whole minute.", exe_name.c_str(), (int)ft.size()); return false; }
+    if (ft.size() < 100) { err = fmt(L"Too few frames from %s (%d). Keep the game in front for the minute.", exe_name.c_str(), (int)ft.size()); return false; }
     double total = 0, worst = 0;
     for (double v : ft) { total += v; worst = std::max(worst, v); }
     std::vector<double> s = ft;

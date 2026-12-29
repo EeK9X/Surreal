@@ -11,7 +11,7 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 <table>
 <tr>
 <td align="center"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="420" alt="Overview tab. What Surreal changes in a game, tab by tab, and what the in-game check confirmed."></a><br><sub>Overview: what Surreal changes in a game, tab by tab, and what the in-game check confirmed.</sub></td>
-<td align="center"><a href="docs/screenshots/stutter.png"><img src="docs/screenshots/stutter.png" width="420" alt="Stutter tab. Shader caching, streaming and memory fixes, each with a plain explanation."></a><br><sub>Stutter: shader caching, streaming and memory fixes, each with a plain explanation.</sub></td>
+<td align="center"><a href="docs/screenshots/stutter.png"><img src="docs/screenshots/stutter.png" width="420" alt="Stutter tab. Shader caching, streaming and memory fixes, each explained in a line."></a><br><sub>Stutter: shader caching, streaming and memory fixes, each explained in a line.</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/clarity.png"><img src="docs/screenshots/clarity.png" width="420" alt="Clarity tab. Turn off chromatic aberration, vignette, film grain and other lens effects."></a><br><sub>Clarity: turn off chromatic aberration, vignette, film grain and other lens effects.</sub></td>
@@ -22,8 +22,12 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 <td align="center"><a href="docs/screenshots/input-lag.png"><img src="docs/screenshots/input-lag.png" width="420" alt="Input lag tab. Frames queued ahead, frame-rate cap, intro videos."></a><br><sub>Input lag: frames queued ahead, frame-rate cap, intro videos.</sub></td>
 </tr>
 <tr>
+<td align="center"><a href="docs/screenshots/upscaler.png"><img src="docs/screenshots/upscaler.png" width="420" alt="Upscaler tab. DLSS, FSR or XeSS, their quality and the DLSS model."></a><br><sub>Upscaler: DLSS, FSR or XeSS, their quality and the DLSS model.</sub></td>
+<td align="center"><a href="docs/screenshots/hdr.png"><img src="docs/screenshots/hdr.png" width="420" alt="HDR tab. Windows HDR now, and a switch to turn it on for one game."></a><br><sub>HDR: Windows HDR now, and a switch to turn it on for one game.</sub></td>
+</tr>
+<tr>
 <td align="center"><a href="docs/screenshots/verify.png"><img src="docs/screenshots/verify.png" width="420" alt="Verify tab. What the running game actually uses, setting by setting."></a><br><sub>Verify: what the running game actually uses, setting by setting.</sub></td>
-<td align="center"><a href="docs/screenshots/tools.png"><img src="docs/screenshots/tools.png" width="420" alt="Tools tab. SCSKiller, Universal Unreal Engine Unlocker and the upscalers found in the game."></a><br><sub>Tools: SCSKiller, Universal Unreal Engine Unlocker and the upscalers found in the game.</sub></td>
+<td align="center"><a href="docs/screenshots/tools.png"><img src="docs/screenshots/tools.png" width="420" alt="Tools tab. SCSKiller, Universal Unreal Engine Unlocker, backups and Restore."></a><br><sub>Tools: SCSKiller, Universal Unreal Engine Unlocker, backups and Restore.</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/my-setup.png"><img src="docs/screenshots/my-setup.png" width="420" alt="My setup tab. Keep your own tuning, compare it with Surreal's and switch with one click."></a><br><sub>My setup: keep your own tuning, compare it with Surreal's and switch with one click.</sub></td>
@@ -55,6 +59,8 @@ The one exception is optional: on first run Surreal asks whether to keep a backu
 
 ## How to use it
 
+The [guide](docs/GUIDE.md) explains every tab. The Guide link at the top right of each tab opens its section.
+
 1. Pick a game on the left. Steam, Epic Games, GOG, the Xbox app and the EA app are found automatically. Use Add game for anything else: pick the game's program file (.exe).
 2. Choose a profile: Fixes only, Least stutter, Recommended or Max quality. Fine-tune any tab if you want.
 3. Press Apply (or Apply & Play).
@@ -66,9 +72,13 @@ Some games get fixes made just for them. Star Wars Jedi: Survivor has the hidden
 
 ## Upscalers
 
-The Quality tab can set the game's upscaler (DLSS, FSR, XeSS or Unreal's own), how much it upscales, and the DLSS model (K, L or M). Surreal reads the game's program to see which ones are built in and lists only those. Your choice stays when you switch profiles; Game's own clears it.
+The Upscaler tab sets the game's upscaler (DLSS, FSR, XeSS or Unreal's own), its quality and the DLSS model (K, L or M). Surreal reads the game's program and lists only what's built in. Your choice stays when you switch profiles; Game's own clears it.
 
-DLSS needs an RTX card. The model choice needs a game with a recent DLSS version. If OptiScaler is in the game, keep one of the game's own upscalers on here and pick the final one in OptiScaler's menu.
+A game's own menu usually wins over settings files. With the in-game check on, Surreal's choice wins instead.
+
+The tab also lists the DLSS, FSR, XeSS, Reflex and frame-generation files the game ships, with their versions. If you have DLSSX, another app by EeK9X, pick your copy there once. Surreal then uses it to set the DLSS model and quality in the NVIDIA driver, to update the game's DLSS files and to put the originals back.
+
+DLSS needs an RTX card. When a game ships DLSS Ray Reconstruction but leaves it off, the Lighting tab offers to turn it on.
 
 ## Least stutter
 
@@ -81,9 +91,9 @@ This profile turns on the stutter fixes and leaves out upgrades that cost frame 
 
 ## HDR
 
-Tools shows whether Windows HDR is on for your main screen, what the game's settings file says about its own HDR, and whether RenoDX is installed. RenoDX needs Windows HDR on before the game starts.
+The HDR tab shows whether Windows HDR is on for your main screen and turns it on or off. It also shows what the game's settings file says about its own HDR, and whether RenoDX is installed. RenoDX needs Windows HDR on before the game starts.
 
-There is also an experimental switch per game, off by default. It turns Windows HDR on when you press Play in Surreal and off again when the game closes. If HDR was already on, Surreal leaves it on. If you close Surreal while playing, HDR goes off the next time you open it.
+An experimental switch per game, off by default, turns Windows HDR on when you press Play in Surreal, before the game starts, and off again when the game closes. If HDR was already on, Surreal leaves it on. If you close Surreal while playing, HDR goes off the next time you open it.
 
 ## My setup
 
@@ -94,7 +104,7 @@ For Unreal Engine games you've already tuned (by hand, or with another tool or m
 3. **In the game now** switches between three states with one click: **Game's own** (your lines and Surreal's switched off, not deleted), **My setup** (your saved files put back byte for byte, Surreal adds nothing) and **Surreal's settings** (the game's own settings plus Surreal's profile). Run the stutter check in each to compare.
 4. **Add to Surreal** takes one of your lines (or all of them) into Surreal's settings for that game, so they come with Surreal's settings from then on.
 
-Only settings files change, always with a backup first. DLL swaps (such as a newer DLSS), pak mods and game files are never touched. Save again replaces the copy and keeps the previous one, which you can put back. Restore and uninstall turn any lines that Game's own switched off back on.
+Only settings files change, always with a backup first. It never touches DLL files, pak mods or other game files. Save again replaces the copy and keeps the previous one, which you can put back. Restore and uninstall turn any lines that Game's own switched off back on.
 
 ## Other engines
 
@@ -112,9 +122,7 @@ Every line Surreal changes in these files is recorded with what it was before, s
 
 Verify > Stutter check measures one minute of play and counts stutters and freezes, with the average frame rate and the slowest 1% of frames. Start the game, press Measure one minute, allow the Windows permission prompt (reading frame timing needs administrator rights), switch to the game within 10 seconds and play somewhere it usually stutters. A chime plays when it's done. Measure the same route with Game's own and with your Surreal settings to see the difference. It uses PresentMon, Intel's free frame-timing tool, downloaded once from GitHub (about 1 MB, checked against the official file) into `Data\Cache`.
 
-## Upscalers
-
-Tools > Upscalers in this game lists the DLSS, FSR, XeSS, Reflex and frame-generation files the game ships, with their versions, and says when the NVIDIA app or AMD's driver can use a newer version. When a game ships DLSS Ray Reconstruction but leaves it off, the Lighting tab offers to turn it on (NVIDIA cards, with DLSS chosen in the game's menu).
+## Other tools
 
 Tools has SCSKiller (pre-compiles shaders, a separate free app) and UUU (a separate paid app for games that ignore settings files). Surreal finds and drives them; it doesn't include them.
 
@@ -143,7 +151,8 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | `winmm.dll` renamed to `dinput8.dll` (Ishimura Patch's loader) | Dead Space's game folder | Only when you press Switch to EA app version | Switch back, or uninstall |
 | The game's shader cache, moved | RE Engine game folder to `Data\Backups` | Only when you press Rebuild shader cache | Put the old one back |
 | UE4SS and Surreal's mod | The game's `Binaries\Win64` folder (`dwmapi.dll`, `ue4ss\`) | Only with the in-game check on | Turning it off, Restore, or uninstall. Mods you added to that UE4SS stay in `ue4ss\Mods` |
-| Windows HDR on the main screen | A Windows display setting | Only with the experimental switch on, when you press Play | Surreal, when the game closes, the next time it opens, or at uninstall |
+| Windows HDR on the main screen | A Windows display setting | When you press Turn on or Turn off, or Play with the experimental switch on | Your own choice stays. For the switch: Surreal, when the game closes, the next time it opens, or at uninstall |
+| The game's DLSS files, and its DLSS settings in the NVIDIA driver, changed by DLSSX | The game folder and the NVIDIA driver's profile for the game | Only when you press those buttons on the Upscaler tab | Put originals back and Default there, or DLSSX's own uninstall. Uninstalling Surreal leaves them |
 | PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\Surreal-PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
 | Settings backup | `%APPDATA%\Surreal Settings`, or `Surreal Settings` inside a chosen folder (1.8.3 and older: the chosen folder itself) | Only if you opt in, or when you uninstall and keep your settings | Uninstall with "delete everything", which deletes only Surreal's files there |
 | Update download, settings copy before an update | `Data\update`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |

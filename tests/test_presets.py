@@ -72,7 +72,7 @@ check("r.FidelityFX.FSR2.Enabled=1" in open(ini, encoding="utf-8", errors="ignor
 exe = os.path.join(C, "Games", "DeadIsland2", "DeadIsland", "Binaries", "Win64", "DeadIsland-Win64-Shipping.exe")
 os.rename(exe, exe + ".bak"); os.symlink("/proc/self/mem", exe)
 o = run("--apply", DI)
-check("can't read this game's program right now" in o and "r.FidelityFX.FSR2.Enabled=1" in open(ini, encoding="utf-8", errors="ignore").read(), "a program that can't be read now: Apply stops instead of dropping the upscaler")
+check("can't read this game's program" in o and "r.FidelityFX.FSR2.Enabled=1" in open(ini, encoding="utf-8", errors="ignore").read(), "a program that can't be read now: Apply stops instead of dropping the upscaler")
 run("--entries", DI, "--set-pick", "mblur=1")
 os.remove(exe); os.rename(exe + ".bak", exe)
 check("r.FidelityFX.FSR2.Enabled=1" in lines(DI), "changing another setting meanwhile keeps the upscaler")
@@ -92,6 +92,31 @@ check(not any(l.startswith("t.MaxFPS") for l in lines(DI, "--profile", "5")), "a
 menu("0.000000", "False")
 check("t.MaxFPS=141" in lines(DI, "--profile", "5"), "no cap in the menu: Surreal's")
 
+# ---- the game's own menu wins over files, so Apply offers to hold an upscaler inside the game
+o = run("--shot", r"C:\surreal-presets\s.png", "--game", DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2", "--dialog", "apply")
+check("dialog Turn on the in-game check too?" in o and "menu" in o, "Apply with an upscaler picked offers the in-game check")
+run("--apply", DI, "--profile", "3", "--pick", "upscaler=2,upscalemode=2", "--live", "1")
+held = [os.path.join(d, "list.txt") for d, _, f in os.walk(os.path.join(C, "Games", "DeadIsland2")) if "list.txt" in f]
+held = open(held[0]).read() if held else ""
+check("S\tr.FidelityFX.FSR2.Enabled\t1" in held and "S\tr.FidelityFX.FSR2.QualityMode\t1" in held, "the in-game check holds the upscaler and its quality")
+run("--restore", DI)
+
+# ---- DLSSX, with a stand-in that answers like version 2.8.3
+fake = os.path.join(APP, "DLSSX.exe"); here = os.path.dirname(os.path.abspath(__file__))
+subprocess.run(["x86_64-w64-mingw32-windres", os.path.join(here, "fake_dlssx.rc"), "-O", "coff", "-o", fake + ".o"], check=True)
+subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-o", fake, os.path.join(here, "fake_dlssx.c"), fake + ".o"], check=True)
+def dx(do): return run("--dlssx", JD, "--do", do)
+def calls(): p = os.path.join(APP, "dlssx-calls.txt"); return open(p).read() if os.path.exists(p) else ""
+check("no DLSSX" in dx("look") and not calls(), "DLSSX isn't run until it's been picked")
+with open(os.path.join(APP, "Data", "Surreal.ini"), "a", encoding=("utf-16-le" if b"\0" in open(os.path.join(APP, "Data", "Surreal.ini"), "rb").read() else "utf-8")) as f: f.write("\n[Tools]\nDLSSX=C:\\surreal-presets\\DLSSX.exe\n")
+check("preset=Default scale=Default dll=game originals=0 blocked=0 old=0 error=\n" in dx("look").replace("\r", ""), "DLSSX's answers are read")
+check("preset=K " in dx('--driver {game} --preset "K"') and "scale=Ultra Performance " in dx('--driver {game} --scale "Ultra Performance"'), "the driver's model and quality are set through DLSSX")
+check("originals=1" in dx("--swap {game}") and "originals=0" in dx("--restore {game}"), "DLSS files are updated and put back through DLSSX")
+check(all(r"C:\Games\Jedi|" in l for l in calls().splitlines()), "DLSSX only gets the selected game's folder")
+check(not os.path.exists(os.path.join(APP, "Data", "dlssx.log")), "its answer file is deleted")
+open(os.path.join(APP, "dlssx-state.txt"), "w").write("K\nDefault\ngame\n0 1")
+check("error=Can't write to the game's folder. Do it in DLSSX" in dx("--swap {game}"), "what DLSSX couldn't do is shown")
+
 # ---- Windows HDR
 scr = os.path.join(APP, "screen.txt"); os.environ["SURREAL_TEST_HDR"] = r"C:\surreal-presets\screen.txt"
 def screen(v=None):
@@ -109,6 +134,15 @@ hdr("on"); o = hdr("play")
 check(screen() == "1" and "waiting=DeadIsland-Win64-Shipping.exe" in o, "with the switch on, Play turns HDR on and notes it")
 o = hdr("closed")
 check(screen() == "0" and "waiting= " in o, "after the game it goes off again, also from another Surreal")
+for mode, what in ("late", "a screen that switches a second after Windows says yes"), ("ignored", "a screen that only listens to the older call"):
+    screen("0"); os.environ["SURREAL_TEST_HDR_MODE"] = mode; o = hdr("play")
+    check(screen() == "1" and "ok=1" in o and "waiting=DeadIsland" in o, "HDR stays on for " + what)
+    o = hdr("closed")
+    check(screen() == "0" and "waiting= " in o, "and goes off again")
+del os.environ["SURREAL_TEST_HDR_MODE"]
+check("Windows HDR on, newer call" in open(os.path.join(APP, "Data", "Logs", "surreal.log"), encoding="utf-8", errors="ignore").read(), "Windows' answers are in the log")
+hdr("play"); hdr("now"); check(screen() == "0", "the HDR tab's button turns it off"); o = hdr("now")
+check(screen() == "1" and "waiting= " in o, "HDR turned on by hand isn't turned off after a game")
 screen("1"); hdr("play"); hdr("closed")
 check(screen() == "1", "HDR that was already on stays on")
 screen("0"); hdr("play"); o = hdr("play", HB)

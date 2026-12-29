@@ -322,13 +322,13 @@ bool settle_folder(const Game& g, wstr& err) { return leave_old_folder(g, err) &
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     if (!g.unreal()) return apply_other(g, s, c);
     ApplyResult r;
-    if (g.config_dir.empty()) { r.ok = false; r.error = L"Surreal doesn't know where this game keeps its settings yet. Start the game once, then come back."; return r; }
-    if (game_running(g)) { r.ok = false; r.error = L"Close the game first. It can rewrite its config files when it exits, and settings take effect at the next start."; return r; }
+    if (g.config_dir.empty()) { r.ok = false; r.error = L"Start the game once first, so Surreal can find its settings."; return r; }
+    if (game_running(g)) { r.ok = false; r.error = L"Close the game first. Settings take effect at its next start."; return r; }
     if (!settle_folder(g, r.error)) { r.ok = false; return r; }
     program_read(g);
     if (!program_known(g))
         for (int i = 0; i < TWEAK_COUNT; ++i) if (auto it = s.pick.find(TWEAKS[i].id); (TWEAKS[i].flags & F_KEEP) && it != s.pick.end() && it->second > 0) {
-            r.ok = false; r.error = L"Surreal can't read this game's program right now, so it can't tell which upscalers it has. If the game is updating, try again when that's done."; return r;
+            r.ok = false; r.error = L"Surreal can't read this game's program. If it's updating, try again afterwards."; return r;
         }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
