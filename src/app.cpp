@@ -1134,6 +1134,7 @@ static void delete_backup(const wstr& dir) {
     RemoveDirectoryW(join(dir, L"Games").c_str());
     if (ieq(file_part(dir), BK_NAME) || starts_with_i(file_part(dir), BK_OLD)) RemoveDirectoryW(dir.c_str());
 }
+static bool saved_check_at_startup() { return ini_read(app_ini(), L"App", L"CheckAtStartup", L"1") != L"0"; }
 static bool restore_from(const wstr& picked, wstr& err) {
     wstr dir = no_slash(picked);
     if (is_file(join(dir, BK_NAME) + L"\\Surreal.ini")) dir = join(dir, BK_NAME);
@@ -1145,6 +1146,7 @@ static bool restore_from(const wstr& picked, wstr& err) {
     if (!keep.empty()) ini_write(app_ini(), L"Backup", L"Folder", &keep);
     g_typed.clear();   // lines that couldn't be saved before don't go over the restored ones
     for (auto& o : A.order) o.clear();   // read again from the restored file
+    A.check_at_startup = saved_check_at_startup();
     return true;
 }
 // Keeps the copy in dir from now on ("" = no copy). note: where an earlier copy found there went.
@@ -1177,7 +1179,7 @@ static void use_backup(const wstr& dir) {
 void open_settings_backup_choice(bool first_run) {
     wstr body = L"Deleting the Surreal folder also deletes your settings. A backup in your user folder survives that.";
     show_dialog(first_run ? L"Keep a backup of your settings?" : L"Settings backup", body,
-        { L"No backup", L"Restore from a backup\x2026", L"Choose a folder\x2026", L"Keep a backup (recommended)" }, 3, [](int b) {
+        { L"No backup", L"Restore from a backup", L"Choose a folder", L"Keep a backup (recommended)" }, 3, [](int b) {
             if (b == 0) use_backup(L"");
             else if (b == 3) use_backup(default_backup());
             else if (b == 2) { wstr d = pick(true, L"Choose where to keep a copy of Surreal's settings", nullptr, nullptr); if (!d.empty()) use_backup(backup_dir_in(d)); }
@@ -1288,7 +1290,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
         if (n_live) content += L"\n\nThe in-game check (UE4SS and Surreal's mod) is removed from every game it was added to.";
         wstr keep_detail = L"A copy of your choices goes to " + keep_dir;
         TdButton b[] = { { 100, L"Uninstall and keep my settings", keep_detail.c_str(), TD_NORMAL },
-                         { 101, L"Keep my settings in another folder...", L"Choose where the copy goes", TD_NORMAL },
+                         { 101, L"Keep my settings in another folder", L"Choose where the copy goes", TD_NORMAL },
                          { 102, L"Uninstall and delete everything", L"Also deletes any settings backup Surreal made", TD_DANGER },
                          { IDCANCEL, L"Cancel", nullptr, TD_NORMAL } };
         int check = 1;
@@ -1356,7 +1358,7 @@ void uninstall_flow() {
     if (run_uninstall(A.hwnd, 0, -1) && A.hwnd) DestroyWindow(A.hwnd);
 }
 
-// ---------------------------------------------------------------- updates (only when the user clicks)
+// ---------------------------------------------------------------- updates
 static void install_update(UpdateInfo info) {
     g_http_cancel = false;
     show_progress(L"Installing Surreal " + info.version, L"Surreal downloads it, checks it, backs up your settings and restarts.");
@@ -1375,35 +1377,53 @@ static void install_update(UpdateInfo info) {
         });
     }).detach();
 }
+static void update_checked(const UpdateCheck& r) {
+    post_ui([r] {
+        bool quiet = A.update_silent || A.dlg || A.busy;   // something else is on screen by now: the button still shows a newer version
+        A.update_checking = A.update_silent = false;
+        if (r.state != UpdateCheck::FAILED) A.update_known = r.state == UpdateCheck::NEWER ? r.info.version : wstr();
+        invalidate();
+        if (quiet) return;
+        if (r.state == UpdateCheck::FAILED) { show_dialog(L"Couldn't check for updates", r.message, { L"OK" }, 0, nullptr); return; }
+        if (r.state == UpdateCheck::UP_TO_DATE) { show_toast(L"You have the newest version."); return; }
+        // Long notes are cut so the dialog stays on screen; the full notes are on GitHub.
+        wstr notes = trim(r.info.notes);
+        auto nl = split(replace_all(notes, L"\r", L""), L'\n');
+        if (nl.size() > 12 || notes.size() > 900) {
+            wstr cut; for (size_t i = 0; i < nl.size() && i < 12 && cut.size() < 900; ++i) cut += (i ? L"\n" : L"") + nl[i];
+            notes = cut.substr(0, 900) + L"\n\x2026";
+        }
+        wstr bullets;
+        for (auto& l : split(replace_all(notes, L"\r", L""), L'\n')) if (!trim(l).empty()) bullets += L"\n  \x2022 " + trim(l);
+        show_dialog(L"Surreal " + r.info.version + L" is available",
+            L"You have " SURREAL_VERSION L"." + (bullets.empty() ? wstr() : L"\n\nWhat's new:" + bullets) +
+            (r.info.sha256.empty() ? wstr(L"\n\nSurreal downloads it, backs up your settings and restarts.")
+                                   : wstr(L"\n\nSurreal downloads it, checks it, backs up your settings and restarts.")) +
+            L" If anything goes wrong, you keep " SURREAL_VERSION L".",
+            { L"Not now", L"Install update" }, 1, [r](int b) { if (b == 1) install_update(r.info); });
+    });
+}
 void check_updates_flow() {
-    if (A.update_checking || A.busy) return;
-    A.update_checking = true; A.update_status = L"Checking\x2026";
+    if (A.busy) return;
+    if (A.update_checking) { A.update_silent = false; invalidate(); return; }   // the one at startup still runs: now its result shows
+    A.update_checking = true;
     g_http_cancel = false;   // left on by an earlier canceled download
     invalidate();
+    std::thread([] { update_checked(update_check()); }).detach();
+}
+static void check_updates_at_startup() {
+    if (!A.check_at_startup || A.update_checking || !update_check_due()) return;
+    A.update_checking = A.update_silent = true;
     std::thread([] {
-        UpdateCheck r = update_check();
-        post_ui([r] {
-            A.update_checking = false;
-            if (r.state == UpdateCheck::FAILED) { A.update_status.clear(); show_dialog(L"Couldn't check for updates", r.message, { L"OK" }, 0, nullptr); return; }
-            if (r.state == UpdateCheck::UP_TO_DATE) { A.update_status = L"Surreal " SURREAL_VERSION L" is the newest version."; show_toast(A.update_status); return; }
-            A.update_status = L"Surreal " + r.info.version + L" is available.";
-            // Long notes are cut so the dialog stays on screen; the full notes are on GitHub.
-            wstr notes = trim(r.info.notes);
-            auto nl = split(replace_all(notes, L"\r", L""), L'\n');
-            if (nl.size() > 12 || notes.size() > 900) {
-                wstr cut; for (size_t i = 0; i < nl.size() && i < 12 && cut.size() < 900; ++i) cut += (i ? L"\n" : L"") + nl[i];
-                notes = cut.substr(0, 900) + L"\n\x2026";
-            }
-            wstr bullets;
-            for (auto& l : split(replace_all(notes, L"\r", L""), L'\n')) if (!trim(l).empty()) bullets += L"\n  \x2022 " + trim(l);
-            show_dialog(L"Surreal " + r.info.version + L" is available",
-                L"You have " SURREAL_VERSION L"." + (bullets.empty() ? wstr() : L"\n\nWhat's new:" + bullets) +
-                (r.info.sha256.empty() ? wstr(L"\n\nSurreal downloads it, backs up your settings and restarts.")
-                                       : wstr(L"\n\nSurreal downloads it, checks it, backs up your settings and restarts.")) +
-                L" If anything goes wrong, you keep " SURREAL_VERSION L".",
-                { L"Not now", L"Install update" }, 1, [r](int b) { if (b == 1) install_update(r.info); });
-        });
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        update_checked(update_check(true));
     }).detach();
+}
+void set_check_at_startup(bool on) {
+    A.check_at_startup = on;
+    wstr v = on ? L"1" : L"0";
+    ini_write(app_ini(), L"App", L"CheckAtStartup", &v);
+    settings_changed();
 }
 // ---------------------------------------------------------------- window
 // Layout is designed for a 1320 x 860 window at 100%. The whole UI scales with the window's width (dragging wider makes
@@ -1665,6 +1685,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == TM_TICK) tick();
         else if (wp == TM_SAVE) save_typed();
+        else if (wp == TM_UPDATE) { KillTimer(h, wp); check_updates_at_startup(); }
         else { if (wp != TM_FRAMES || (!A.scanning && !A.busy)) KillTimer(h, wp); invalidate(); }
         return 0;
     case WM_APP_RUN: { auto* f = (std::function<void()>*)lp; (*f)(); delete f; return 0; }
@@ -1733,6 +1754,8 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     out(ok ? L"shot " + path : L"shot failed");
     if (A.dlg) out(L"dialog " + A.dlg->title + L"|" + replace_all(A.dlg->body, L"\n", L" "));
     for (auto& t : A.spots) out(L"spot " + t.first + fmt(L" %.1f %.1f", t.second.cx(), t.second.cy()));
+    out(L"update " + A.update_label + fmt(L"|%.1f %.1f %.1f %.1f of %.0f %.0f", A.r_update.x, A.r_update.y, A.r_update.r(), A.r_update.b(), ui.W, ui.H));
+    if (settings) out(fmt(L"startup %.1f %.1f %.1f %.1f %d", A.r_startup.x, A.r_startup.y, A.r_startup.r(), A.r_startup.b(), A.check_at_startup));
     if (settings) out(fmt(L"slider %.1f %.1f %.1f", A.r_slider.x, A.r_slider.r(), A.r_slider.y));
     out(fmt(L"settingsbtn %.1f %.1f", A.r_settings_btn.cx(), A.r_settings_btn.cy()));
     if (settings) out(fmt(L"kofi %d %d %d %d of %d", (int)A.r_kofi.x, (int)A.r_kofi.y, (int)A.r_kofi.w, (int)A.r_kofi.h, (int)ui.W));
@@ -2050,6 +2073,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     update_forget_token();
     A.theme_pref = ini_read(app_ini(), L"App", L"Theme", L"dark");
     A.text_size = clamp_text_size(_wtoi(ini_read(app_ini(), L"App", L"TextSize", L"100").c_str()));
+    A.check_at_startup = saved_check_at_startup();
+    A.update_known = update_known();
     apply_theme_pref();
     if (uninstall) return run_uninstall(nullptr, 0, -1) ? 0 : 1;
     if (cli_mode) { int r = cli(argc, argv); if (g_out) fclose(g_out); return r; }
@@ -2075,6 +2100,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ShowWindow(h, SW_SHOWMAXIMIZED);
     UpdateWindow(h);
     start_scan();
+    SetTimer(h, TM_UPDATE, 10000, nullptr);
     if (first_run) post_ui([] { first_run_flow(); });
     if (upd_from) {
         update_signal_started(upd_from);

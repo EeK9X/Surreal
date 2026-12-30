@@ -14,6 +14,9 @@ report "US English spelling" "$(files '*.cpp' '*.h' '*.hpp' '*.c' '*.rc' '*.md' 
 # Themed dialogs only: no MessageBox or TaskDialog calls in app code (APP_RULES "Dark mode").
 report "no MessageBox/TaskDialog" "$(files 'src/**' | xargs -r grep -nE '\b(MessageBox(A|W|ExA|ExW)?|TaskDialog(Indirect)?)\s*\(' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*//')"
 
+# No ellipsis at the end of a button's text, progress included (APP_RULES). Shortened text ("\n\x2026") is something else.
+report "no ellipsis on buttons" "$(grep -nE '[A-Za-z][A-Za-z](\\x2026|\.\.\.)"' src/app.cpp src/views.cpp)"
+
 # Drawing never reads files or asks Windows for them: refresh_derived and find_tools do, and the screens show the result.
 report "no file checks while drawing" "$(grep -nE '\b(live_state|proof_test_on|has_surreal_blocks|list_backups|uuu_client|uuu_dump_path|scs_folder|scs_cli)\(' src/views.cpp)"
 

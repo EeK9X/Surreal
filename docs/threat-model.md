@@ -14,7 +14,7 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 
 | Input | What Surreal does with it |
 |---|---|
-| Updates (`latest.json` and the zip on GitHub) | HTTPS only, and the SHA-256 checksum and version inside must match. If anything fails, the old version stays. |
+| Updates (`latest.json` and the zip on GitHub) | HTTPS only, and the SHA-256 checksum and version inside must match. If anything fails, the old version stays. The check at startup (at most once a day, can be turned off) only reads `latest.json`; a download needs a click. GitHub sees the internet address and Surreal's version, nothing else. |
 | UE4SS and PresentMon downloads | Checked against a checksum built into Surreal. PresentMon runs as administrator, so it is checked again before every run, can't be swapped while it starts, and has its folder to itself. |
 | Game folders and store files (names, paths, versions) | Read as plain data. Names are cleaned before they go into a command line. |
 | Game settings files | Edited line by line; every other byte stays as it is. A file Surreal can't read, or couldn't write back exactly, is left alone. |

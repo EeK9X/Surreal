@@ -149,3 +149,9 @@ One setting per line. Your lines come after Surreal's and win over them.
 In Unity games each line is `key=value` for `boot.config`, for example `job-worker-count=6`. Start-up options start with `[Args]`, for example `[Args]-force-d3d11`. In Frostbite games each line is a console command, for example `GameTime.MaxVariableFps 90`. Ishimura Patch settings name their section: `[Ishimura:Fix]Suballocate=0`.
 
 **Launch options** are used when you press Play in Surreal. `-dx12` forces DirectX 12, which ray tracing needs. Steam adds its own launch options as well and asks once to confirm Surreal's. To start from Steam instead, copy them into Steam: right-click the game > Properties > Launch Options. Restore can't remove those, so delete them there.
+
+## Updates
+
+**Check for updates**, at the bottom left, asks GitHub for a newer version. Surreal also asks by itself about 10 seconds after it opens, at most once a day. Settings > About > **Check at startup** turns that off.
+
+When there is a newer version, the button says so. Press it to read what changed and install it. Nothing is downloaded before that, and your settings are kept.

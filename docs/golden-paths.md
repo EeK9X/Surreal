@@ -65,6 +65,10 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | It works when | Checked by |
 |---|---|
 | A newer version is found, also at GitHub's hourly limit | `test_update.py` |
+| Surreal asks GitHub by itself at most once a day, never when Check at startup is off, and says nothing when offline | `test_update.py` |
+| The check at startup downloads nothing; only the button does, after a question | `test_update.py` |
+| The button names the newer version, also after a restart, and nothing moves | `test_update.py`, `test_ui.py` |
+| The button fits at every text size at 4K / 300% | `test_ui.py` |
 | A download with the wrong name, version or SHA-256 is refused | `test_update.py` |
 | A failed or interrupted update leaves the old version working | `test_update.py` |
 | Settings survive an update, and other programs' files in the folder aren't touched | `test_update.py` |

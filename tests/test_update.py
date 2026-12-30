@@ -3,11 +3,12 @@
 # newer, offline, unsafe file name, SHA-256 mismatch, wrong version inside the zip, install with settings backup,
 # GitHub's hourly limit (the plain address takes over; both limited; a replaced zip), clean-up by the new copy,
 # uninstall removes leftovers.
+# The window: the check at startup (once a day, silent, off, offline) and the sidebar button up to the installed update.
 # Also: missing checksum, an interrupted swap undone at the next start, and a new version that doesn't start (rolled back).
-# Usage: python3 tests/test_update.py <wine runner> <WINEPREFIX> <Surreal.exe> <Surreal.exe built as 9.9.9> <fake tar.exe> <broken 9.9.9 exe>
+# Usage: python3 tests/test_update.py <wine runner> <WINEPREFIX> <Surreal.exe> <Surreal.exe built as 9.9.9> <fake tar.exe> <broken 9.9.9 exe> <ui_drive.exe>
 import hashlib, json, os, shutil, socket, subprocess, sys, time, zipfile
 
-W, PFX, EXE, EXE9, TAR, BROKEN = sys.argv[1:7]
+W, PFX, EXE, EXE9, TAR, BROKEN, UID = sys.argv[1:8]
 C = os.path.join(PFX, "drive_c")
 APP = os.path.join(C, "surreal-upd")
 SRV = os.path.join(C, "surreal-upd-server")
@@ -184,6 +185,54 @@ try:
     check(all(rb(f) == b"about something else\r\n" for f in data) and not os.path.exists(os.path.join(APP, "Data", "update", "swapped.txt")), "and its files in a Data folder both use")
     for f in data: os.remove(f)
     os.rmdir(os.path.dirname(data[1]))
+    shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
+    # the window: at startup it asks once a day, and nothing but the button changes
+    shutil.rmtree(os.path.join(APP, "Data", "update"), ignore_errors=True)   # left empty by the test above
+    shutil.copy(UID, os.path.join(APP, "ui_drive.exe"))
+    UPD, INI = os.path.join(APP, "Data", "update.ini"), os.path.join(APP, "Data", "Surreal.ini")
+    def note():   # what Surreal saved of its last check
+        d = rb(UPD) if os.path.exists(UPD) else b""
+        d = d.decode("utf-16" if d[:2] == b"\xff\xfe" else "latin-1")
+        return dict(l.split("=", 1) for l in d.splitlines() if "=" in l)
+    def window(*cmds, port=None):   # opens Surreal, does that, closes it. Returns the paths it asked for
+        open(os.path.join(SRV, "requests.log"), "w").close()
+        r = subprocess.run(["timeout", "120", W, os.path.join(APP, "ui_drive.exe"), r"C:\surreal-upd", *[str(c) for c in cmds]], cwd=APP,
+                           env=dict(ENV, SURREAL_TEST_UPDATE_BASE="http://127.0.0.1:%d/" % (port or PORT)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # no pipe: an updated Surreal stays open and would hold it
+        if r.returncode: print("  drive: %s" % r.returncode)
+        return [l.split()[0] for l in open(os.path.join(SRV, "requests.log"))]
+    def button():
+        o = run("--shot", r"C:\surreal-upd\s.png", "--size", "1320x860")
+        l = o.split("update ", 1)[1].splitlines()[0]; x0, y0, x1, y1 = [float(v) for v in l.split("|")[1].split()[:4]]
+        return l.split("|")[0], (x0 + x1) / 2, (y0 + y1) / 2
+    START = ("wait", 11000)
+    publish("9.9.9")
+    if os.path.exists(UPD): os.remove(UPD)
+    check(window("wait", 11000, port=DEAD) == [] and note() == {} and button()[0] == "Check for updates", "at startup, offline: nothing saved, so the next start asks again")
+    asked_for = window(*START)
+    check(asked_for == ["/contents/latest.json"] and note().get("Newer") == "9.9.9" and not os.path.exists(os.path.join(APP, "Data", "update")), "at startup: asks once for latest.json only, downloads nothing (%s)" % asked_for)
+    check(button()[0] == "Update to 9.9.9", "the button names the newer version, also after a restart")
+    check(window(*START) == [], "a second start the same day doesn't ask")
+    day = 24 * 3600 * 10**7
+    def last(ago):
+        t = int((time.time() + 11644473600) * 10**7) - ago
+        open(UPD, "w").write("[Update]\r\nLastCheck=%d\r\n" % t)
+    last(day + 10**9)
+    os.rename(os.path.join(SRV, "latest.json"), os.path.join(SRV, "away.json"))
+    check(window(*START) == ["/contents/latest.json"] and window(*START) == [], "an error from GitHub counts as the day's check")
+    os.rename(os.path.join(SRV, "away.json"), os.path.join(SRV, "latest.json"))
+    last(day + 10**9)
+    check(window(*START) == ["/contents/latest.json"], "a day later it asks again")
+    ini = rb(INI); last(day + 10**9)
+    open(INI, "wb").write(ini.replace(b"[App]", b"[App]\r\nCheckAtStartup=0", 1) if ini[:2] != b"\xff\xfe" else ini.replace("[App]".encode("utf-16-le"), "[App]\r\nCheckAtStartup=0".encode("utf-16-le"), 1))
+    check(window(*START) == [], "switched off, it never asks at startup")
+    open(INI, "wb").write(ini)
+    _, bx, by = button()
+    check(window("click", bx, by, "wait", 2500, "key", 27, "wait", 500) == ["/contents/latest.json"] and rb(os.path.join(APP, "Surreal.exe")) == before, "the button asks GitHub, and Not now installs nothing")
+    window("click", bx, by, "wait", 2500, "key", 13, "wait", 9000)
+    check(rb(os.path.join(APP, "Surreal.exe")) == rb(EXE9), "the button, then Install update, installs it")
+    subprocess.run(["timeout", "30", W, "taskkill", "/f", "/im", "Surreal.exe"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2); run("--list")
+    check(button()[0] == "Check for updates", "the new version doesn't offer itself")
     shutil.copy(EXE, os.path.join(APP, "Surreal.exe"))
     # uninstall removes leftovers of an update
     shutil.copy(EXE, os.path.join(APP, "Surreal.old.exe"))

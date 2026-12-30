@@ -6,6 +6,7 @@ W, PFX, EXE, UIW, VER, UIU, UID = sys.argv[1:8]
 C = os.path.join(PFX, "drive_c")
 APP = os.path.join(C, "surreal-ui")
 fails = 0
+os.environ["SURREAL_TEST_UPDATE_BASE"] = "http://127.0.0.1:9/"   # nothing answers there: the check at startup stays off the internet
 def check(cond, what):
     global fails
     print(("PASS " if cond else "FAIL ") + what, flush=True)
@@ -86,6 +87,31 @@ drive("click", *at(s, "tab Performance"), "drag", *at(perf, "page Input lag"), "
 p = spots("--tab", "6")["page Tools"]
 drive("click", *at(s, "tab More"), "rclick", "%.1f" % p[0], "%.1f" % p[1], "click", "%.1f" % (p[0] + 40), "%.1f" % (p[1] + 4 + 34 * 2 + 17))
 check(names("page", "--tab", "6") == usual_pages and names("page", "--tab", "1") == ["Input lag", "Stutter"], "Usual order leaves the pages under other tabs alone")
+# The update button: the same place and size with and without a newer version, inside the window, at every text size (the window
+# is that many design units wide; maximized at 4K / 300% it is 1280 / zoom by 720 / zoom of them).
+UPD = os.path.join(APP, "Data", "update.ini")
+def newer(v):
+    if v: open(UPD, "w").write("[Update]\r\nNewer=%s\r\n" % v)
+    elif os.path.exists(UPD): os.remove(UPD)
+def upd(*args):
+    m = re.search(r"^update (.*)\|(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) of (\d+) (\d+)", shot("upd", *args), re.M)
+    return (m.group(1), [float(v) for v in m.groups()[1:]]) if m else ("", [])
+for pct in (70, 85, 100, 125, 150):
+    zoom = 1280 / 1320 * (pct / 100 if pct <= 100 else 1 + (pct - 100) / 200)
+    size = ["--settings", "--scale", "3", "--size", "%dx%d" % (1280 / zoom, 720 / zoom)]
+    newer(""); plain, box = upd(*size)
+    newer("99.99.99"); found, box2 = upd(*size)
+    check((plain, found) == ("Check for updates", "Update to 99.99.99") and box and box == box2, "4K / 300%%, text %d%%: the button names a newer version and doesn't move" % pct)
+    check(bool(box) and box[0] >= 0 and box[2] <= 280 and box[1] > 108 and box[3] <= box[5] - 56, "4K / 300%%, text %d%%: it fits above Add game" % pct)
+    m = re.search(r"^startup (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (\d)", shot("upd", *size), re.M)
+    check(m is not None and float(m.group(1)) > 280 and float(m.group(3)) + 60 < box[4], "4K / 300%%, text %d%%: Check at startup fits in About" % pct)
+newer("1.0.0"); check(upd()[0] == "Check for updates", "a version older than this one isn't offered")
+newer("")
+sb = re.search(r"settingsbtn (-?[\d.]+) (-?[\d.]+)", shot("upd", "--size", "1320x860"))
+st = re.search(r"^startup (-?[\d.]+) (-?[\d.]+)", shot("upd", "--settings", "--size", "1320x860"), re.M)
+flip = ["click", sb.group(1), sb.group(2), "click", str(float(st.group(1)) + 20), str(float(st.group(2)) + 10)]
+drive(*flip); check(saved("CheckAtStartup") == "0" and " 0" == shot("upd", "--settings").split("startup ")[1].splitlines()[0][-2:], "the Check at startup switch goes off and stays off")
+drive(*flip); check(saved("CheckAtStartup") == "1", "and on again")
 ini = open(INI, "rb").read(); open(INI, "wb").write(ini.replace(b"[App]", b"[App]\r\nTabOrder=HDR,Gone,HDR,Overview", 1))
 check(sorted(names("tab", "--tab", "0")) == sorted(usual) and names("tab", "--tab", "0")[0] == "HDR", "a saved order with unknown, missing and double names still shows every tab once")
 open(INI, "wb").write(ini)
