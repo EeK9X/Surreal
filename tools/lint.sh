@@ -27,6 +27,16 @@ report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\
 # changed for users and never mention access tokens (APP_RULES "Update tokens and going public").
 report "no token mentions in release notes or README" "$(grep -nHiE 'token|\bPAT\b' tools/notes.txt README.md 2>/dev/null)"
 
+# Texts in the window stay short (APP_RULES "Short text"): a setting's description is one line of up to 15 words. The rest goes in docs/GUIDE.md.
+report "setting descriptions up to 15 words" "$(python3 - <<'PY'
+import re
+for m in re.finditer(r'\{ "(\w+)", C_\w+, L"[^"]*", L"[^"]*",\n  L"((?:[^"\\]|\\.)*)"', open("src/catalog.cpp", encoding="utf-8").read()):
+    if len(m[2].split()) > 15: print(m[1] + ": " + m[2])
+PY
+)"
+# Each tab's Guide link opens a heading that is there.
+report "a guide section for every tab" "$(for t in $(grep -o 'TAB_NAMES\[\] = {.*}' src/views.cpp | grep -o 'L"[^"]*"' | sed 's/^L"//; s/"$//; s/ /_/g'); do grep -qix "## $(echo "$t" | tr _ ' ')" docs/GUIDE.md || echo "$t"; done)"
+
 # Checks can't be weakened quietly (APP_RULES "Working with Claude"): no newly added skip markers or lint-disable comments.
 # Compares with LINT_BASE (default origin/main) when that ref exists; a PR that needs one says why and gets EeK's OK.
 base="${LINT_BASE:-origin/main}"

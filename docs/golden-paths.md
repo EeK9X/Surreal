@@ -19,7 +19,7 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | Restore gives every file back byte for byte, whatever its encoding and line ends | `run_tests.py`, `test_files.py` |
 | Apply that can't read, back up or write a file leaves all files as they were | `test_files.py` |
 | Your own lines and read-only files stay yours | `test_files.py`, `test_mysetup.py` |
-| Switching between Game's own, Surreal's settings and My setup loses nothing, also when your choices can't be saved first | `test_mysetup.py` |
+| Switching between Off, Surreal's settings and My setup loses nothing, also when your choices can't be saved first | `test_mysetup.py` |
 | Lines typed under Advanced are saved, and tried again when their file is in use | `test_ui.py` |
 | A backup goes back completely | `test_safety.py` |
 | Each engine's own files (boot.config, user.cfg, Ishimura Patch) go back the same way | `run_tests.py`, `test_files.py` |
@@ -32,6 +32,14 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | An upscaler choice stays when switching presets, and presets never change it | `test_presets.py` |
 | Least stutter fits the PC's graphics memory, processor, memory, screen and the game's own frame-rate limit | `test_presets.py` |
 | A game's program that can't be read for a moment (an update) never drops the saved upscaler | `test_presets.py` |
+| An upscaler picked in Surreal is offered to, and held by, the in-game check, so the game's menu can't win | `test_presets.py` |
+| DLSSX runs only once it's been picked, only for the selected game, and its errors are shown | `test_presets.py` |
+| Improvements never change the preset and stay when switching it | `test_presets.py` |
+| Dead Island 2's logo videos are renamed only when asked, and always come back | `test_presets.py` |
+| HDR stays on while the game is still starting, however long Windows takes | `test_presets.py`, `ui_play.c` |
+| After HDR, Windows' color management is switched off and on again if it was on, and never left off | `test_presets.py` |
+| The in-game check is never put into a game it crashes (Dead Island 2) | `test_presets.py` |
+| HDR also turns on for screens that switch late, and a screen that never switches is reported | `test_presets.py` |
 | A game that doesn't start, or one without the switch, leaves HDR as the last game needs it | `test_presets.py` |
 | Windows HDR is turned on only with the switch on, and goes off again only if Surreal turned it on, also after Surreal was closed or uninstalled | `test_presets.py` |
 
@@ -42,6 +50,7 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | Nothing is loaded into a game with anti-cheat, also when an update adds it later | `run_tests.py`, `test_safety.py` |
 | Only the official UE4SS file is used | `test_safety.py` |
 | Turning it off takes out what Surreal added and nothing else | `test_files.py`, `test_safety.py` |
+| A crash of the helper inside the game is shown, with what to do | `run_tests.py` |
 | The mod changes and reports settings inside the game | `test_lua_mod.py` |
 
 ## Stutter check
@@ -73,4 +82,7 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 
 | It works when | Checked by |
 |---|---|
-| The window opens at its default size for each text size, and every screen draws | `test_ui.py`, `run_tests.py` |
+| Tabs and the smaller tabs under them can be dragged or moved with a right-click, stay there after a restart, and go back to the usual order; Esc cancels a drag | `test_ui.py` |
+| Every tab but Overview shows the preset in use, and Change preset there opens and picks them all | `test_ui.py` |
+| SCSKiller is on the Stutter page, and under Tools only for games without that page | `test_ui.py`, `run_tests.py` |
+| The window opens maximized, a second start leaves it maximized, the text size counts there too, restoring it gives the default size for each text size, and every screen draws | `test_ui.py`, `run_tests.py` |

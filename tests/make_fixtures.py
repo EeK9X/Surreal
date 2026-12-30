@@ -70,6 +70,15 @@ exe(os.path.join(root, "DeadIsland", "Binaries", "Win64", "DeadIsland-Win64-Ship
 os.makedirs(os.path.join(root, "DeadIsland", "Content", "Paks"), exist_ok=True)
 w(os.path.join(local, "DeadIsland", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini"), b"[x]\r\n")
 
+for m in ("BootAMDLogo", "BootLogo", "BootLogo_4K", "BootLoop"): w(os.path.join(root, "DeadIsland", "Content", "Movies", m + ".mp4"), m.encode())
+for m in ("Intro", "Intro_4K", "DeadIsland_Titles", "DeadIsland_Titles_4K"): w(os.path.join(root, "DeadIsland", "Content", "DI2", "Movies", m + ".mp4"), m.encode())
+
+# 5c. The same engine and upscaler in a game that listens to them
+root = os.path.join(games, "Frozen")
+exe(os.path.join(root, "FrozenZone", "Binaries", "Win64", "FrozenZone-Win64-Shipping.exe"), "++UE4+Release-4.25", ["r.ScreenPercentage", "r.FidelityFX.FSR2.Enabled", "r.NGX.DLSS.EnableOther"])
+os.makedirs(os.path.join(root, "FrozenZone", "Content", "Paks"), exist_ok=True)
+w(os.path.join(local, "FrozenZone", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini"), b"[x]\r\n")
+
 # 6. Unity 2022.3 (IL2CPP) with an existing boot.config
 root = os.path.join(games, "Valley")
 w(os.path.join(root, "Valley.exe"), b"MZ" + b"\0" * 5000)

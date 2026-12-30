@@ -369,7 +369,7 @@ bool copy_to_clipboard(HWND owner, const wstr& text) {
 }
 
 // Runs a program without a window and waits for it. out: what it wrote (UTF-8 or the system's code page).
-static int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr& out, DWORD timeout_ms) {
+int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr& out, DWORD timeout_ms) {
     SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
@@ -383,11 +383,16 @@ static int run_process(const wstr& exe, const wstr& args, const wstr& dir, wstr&
     CloseHandle(wr);
     if (!ok) { CloseHandle(rd); return -1; }
     str raw; char buf[4096]; DWORD got;
-    while (ReadFile(rd, buf, sizeof(buf), &got, nullptr) && got) raw.append(buf, got);
+    ULONGLONG t0 = GetTickCount64();
+    for (bool ended = false;;) {   // never waits for output that doesn't come
+        while (PeekNamedPipe(rd, nullptr, 0, nullptr, &got, nullptr) && got && ReadFile(rd, buf, sizeof(buf), &got, nullptr) && got) raw.append(buf, got);
+        if (ended || GetTickCount64() - t0 >= timeout_ms) break;
+        ended = WaitForSingleObject(pi.hProcess, 20) != WAIT_TIMEOUT;
+    }
     CloseHandle(rd);
     for (auto& l : split_lines(raw)) out += (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, l.data(), (int)l.size(), nullptr, 0) || l.empty() ? widen(l) : wstr(l.begin(), l.end())) + L"\r\n";
     DWORD code = (DWORD)-1;
-    if (WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_TIMEOUT) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }   // never leave it running
+    if (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }   // never leave it running
     else GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return (int)code;

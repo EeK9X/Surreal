@@ -50,7 +50,7 @@ int pending_count() {
     int n = 0;
     for (int i = 0; i < TWEAK_COUNT; ++i) if (tweak_changed(TWEAKS[i])) ++n;
     if (trim(A.s.custom) != trim(A.applied_custom)) ++n;
-    if (g->anticheat.empty() ? A.s.live != A.applied_live : A.live_left) ++n;
+    if (live_allowed(*g) ? A.s.live != A.applied_live : A.live_left) ++n;
     if (A.applied_ever && A.s.lock_file != A.applied_lock) ++n;
     if (A.applied_ever && A.s.device_profile != A.applied_dp) ++n;
     if (A.applied_ever && A.s.live && A.s.console != A.applied_console) ++n;
@@ -60,6 +60,7 @@ static void load_applied(const Game& g) {
     wstr f = game_file(g, L".ini");
     A.applied_picks.clear();
     for (auto& k : ini_keys(f, L"AppliedPicks")) A.applied_picks[narrow(k)] = _wtoi(ini_read(f, L"AppliedPicks", k).c_str());
+    if (has_movies(g)) A.applied_picks["intros"] = movies_off(g);   // the files say it better: a rename can fail
     A.applied_ever = !ini_read(f, L"Applied", L"Signature").empty();
     A.applied_live = ini_read(f, L"Applied", L"Live") == L"1";
     A.applied_lock = ini_read(f, L"Applied", L"Lock", L"1") == L"1";
@@ -96,10 +97,10 @@ static Selection unstash_surreal(const Game& g);
 void refresh_derived() {
     Game* g = G();
     if (!g) return;
-    if (!g->anticheat.empty()) A.s.live = false;
+    if (!live_allowed(*g)) A.s.live = false;
     A.ls = live_state(*g);
     A.live_err = live_problem(A.ls);
-    A.live_left = !g->anticheat.empty() && A.ls.present();
+    A.live_left = !live_allowed(*g) && A.ls.present();
     A.surreal_lines = has_surreal_blocks(*g);
     A.proof_on = proof_test_on(*g);
     A.backups = list_backups(*g);
@@ -146,9 +147,9 @@ void refresh_derived() {
     invalidate();
 }
 static void find_tools() {
-    struct Found { wstr scs, uuu; bool dump; };
-    auto look = [g = G() ? *G() : Game()] { bool any = !g.id.empty(); return Found{ scs_folder(), any && g.unreal() ? uuu_client() : wstr(), any && !uuu_dump_path(g).empty() }; };
-    auto show = [](const Found& f) { A.scs = f.scs; A.uuu = f.uuu; A.uuu_dump = f.dump; invalidate(); };
+    struct Found { wstr scs, uuu; bool dump; wstr dlssx, dlssx_version; };
+    auto look = [g = G() ? *G() : Game()] { bool any = !g.id.empty(); return Found{ scs_folder(), any && g.unreal() ? uuu_client() : wstr(), any && !uuu_dump_path(g).empty(), dlssx_exe(), dlssx_version(dlssx_exe()) }; };
+    auto show = [](const Found& f) { A.scs = f.scs; A.uuu = f.uuu; A.uuu_dump = f.dump; A.dlssx = f.dlssx; A.dlssx_version = f.dlssx_version; A.dlssx_old = compare_versions(f.dlssx_version, DLSSX_MIN) < 0; invalidate(); };
     if (!A.hwnd) { show(look()); return; }
     static int latest = 0;   // only the newest look counts
     std::thread([look, show, mine = ++latest] { Found f = look(); post_ui([show, f, mine] { if (mine == latest) show(f); }); }).detach();
@@ -173,8 +174,8 @@ static void learn_caps(Game& g) {
     if (live || log) save_caps(g, c);
     A.caps = load_caps(g);
 }
-static const wchar_t* UNREAD = L"Surreal couldn't read this game's saved choices, so it changed nothing. Another program may be using the file.";
-static const wchar_t* UNSAVED = L"Surreal couldn't save this game's choices. Another program may be using the file, or Surreal's folder is read-only.";
+static const wchar_t* UNREAD = L"Surreal couldn't read this game's saved choices, so it changed nothing. Try again.";
+static const wchar_t* UNSAVED = L"Surreal couldn't save this game's choices. Its file is in use or read-only.";
 // False when the saved choices couldn't be read when the game was selected: nothing may be saved or applied over them. Tries again, and keeps what was typed since.
 static bool choices_ready() {
     if (!A.s.unread) return true;
@@ -188,7 +189,7 @@ static bool choices_ready() {
     learn_caps(g);
     save_selection(g, A.s);
     sync_edits();
-    show_toast(L"Surreal couldn't read this game's saved choices at first. They're here now, so make your last change again.", 2);
+    show_toast(L"Your saved choices could only be read now. Make your last change again.", 2);
     return false;
 }
 bool save_sel() {
@@ -213,6 +214,10 @@ void select_game(int i) {
     load_selection(g, A.s);
     learn_caps(g);
     load_applied(g);
+    // Presets set these before 1.11.0: what's in the game stays until it's changed here.
+    if (A.applied_ever && !A.s.unread && A.s.profile != P_GAME)
+        for (int i = 0; i < TWEAK_COUNT; ++i)
+            if ((TWEAKS[i].flags & F_OWN) && !A.s.pick.count(TWEAKS[i].id) && applied_pick(TWEAKS[i])) A.s.pick[TWEAKS[i].id] = applied_pick(TWEAKS[i]);
     A.running = game_running(g);
     A.body_scroll = 0;
     ini_write(app_ini(), L"App", L"LastGame", &g.id);
@@ -220,11 +225,11 @@ void select_game(int i) {
     find_upscalers(g);
     refresh_derived();
     find_tools();
-    if (A.live_left) show_toast(g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
+    if (A.live_left) show_toast(g.anticheat.empty() ? L"The in-game check crashes " + g.name + L". Press Apply to take it out." : g.name + L" has anti-cheat now. Press Apply before you play, so Surreal takes its in-game check out.", 2);
 }
 void set_pick(const Tweak& t, int choice) {
     Game* g = G(); if (!g) return;
-    for (int i = 0; i < TWEAK_COUNT; ++i) if (!(TWEAKS[i].flags & F_KEEP)) A.s.pick[TWEAKS[i].id] = effective_choice(TWEAKS[i], A.s, *g, A.caps);   // the others can be unusable for now
+    for (int i = 0; i < TWEAK_COUNT; ++i) if (!(TWEAKS[i].flags & (F_KEEP | F_OWN))) A.s.pick[TWEAKS[i].id] = effective_choice(TWEAKS[i], A.s, *g, A.caps);   // the others can be unusable for now
     A.s.pick[t.id] = choice;
     A.s.profile = detect_profile(A.s, *g, A.caps);
     save_sel();
@@ -233,19 +238,25 @@ void set_profile(int p) {
     Game* g = G(); if (!g) return;
     auto go = [p] {
         A.s.profile = p;
-        if (p == P_GAME) A.s.pick.clear(), A.s.custom.clear(), sync_edits();
-        else keep_own_picks(A.s);
+        // Off takes the in-game check out too; the next preset brings it back.
+        if (p == P_GAME) {
+            A.s.pick.clear(); A.s.custom.clear(); sync_edits();
+            if (A.s.live) A.s.live = false, A.s.live_after_off = true;
+        } else {
+            keep_own_picks(A.s);
+            if (A.s.live_after_off) A.s.live = live_allowed(*G()), A.s.live_after_off = false;
+        }
         save_sel();
     };
     if (p != P_GAME || trim(A.s.custom).empty()) { go(); return; }
-    show_dialog(L"Clear your Advanced lines too?", L"Game's own means nothing extra is written, so the lines you typed under Advanced are cleared as well.", { L"Cancel", L"Use Game's own" }, 1,
+    show_dialog(L"Clear your Advanced lines too?", L"Off writes nothing to the game, so those lines are cleared as well.", { L"Cancel", L"Turn off" }, 1,
                 [go](int b) { if (b == 1 && G()) go(); });
 }
 void discard_changes() {
     Game* g = G(); if (!g) return;
     A.s.pick.clear();
     for (int i = 0; i < TWEAK_COUNT; ++i) A.s.pick[TWEAKS[i].id] = applied_pick(TWEAKS[i]);
-    A.s.live = A.applied_live;
+    A.s.live = A.applied_live; A.s.live_after_off = false;
     if (A.applied_ever) { A.s.lock_file = A.applied_lock; A.s.device_profile = A.applied_dp; A.s.console = A.applied_console; }
     A.s.custom = A.applied_custom;
     A.s.profile = detect_profile(A.s, *g, A.caps);
@@ -287,7 +298,9 @@ static void finish_apply(bool play_after, bool live_added = false) {
                       + L" Start-up options work when you start the game with Play here.";
     if (!r.error.empty()) show_dialog(L"Applied, with a note", r.error, { L"OK" }, 0, nullptr);
     else show_toast(msg);
-    if (play_after) do_play();
+    if (!play_after) return;
+    if (A.dlg) A.dlg->done = [](int) { do_play(); };   // a note to read first
+    else do_play();
 }
 void do_apply(bool play_after) {
     Game* g = G(); if (!g || A.busy) return;
@@ -296,9 +309,9 @@ void do_apply(bool play_after) {
     auto go = [play_after]() {
         Game* g = G();
         LiveState ls = live_state(*g);
-        if (g->unreal() && A.s.live && g->anticheat.empty() && !ls.installed) {
+        if (g->unreal() && A.s.live && live_allowed(*g) && !ls.installed) {
             g_http_cancel = false;
-            show_progress(L"Turning on in-game check", L"Surreal is downloading a small free helper (UE4SS) and adding its mod to the game folder. This happens once.");
+            show_progress(L"Turning on in-game check", L"Surreal downloads a free helper (UE4SS) into the game folder once.");
             Game copy = *g; Selection s = A.s; std::vector<Entry> es = A.entries;
             std::thread([copy, s, es, play_after] {
                 wstr err;
@@ -317,13 +330,13 @@ void do_apply(bool play_after) {
         }
         finish_apply(play_after);
     };
-    // A fix that only works inside the running game, with the in-game check off: offer it once per game.
-    if (g->unreal() && !A.s.live && g->anticheat.empty() && ini_read(game_file(*g, L".ini"), L"Selection", L"LiveAsked") != L"1") {
+    // A fix that only works inside the running game, or an upscaler that the game's menu would win over, with the in-game check off: offer it once per game.
+    if (g->unreal() && !A.s.live && live_allowed(*g) && ini_read(game_file(*g, L".ini"), L"Selection", L"LiveAsked") != L"1") {
         const Tweak* need = nullptr;
-        for (int i = 0; i < TWEAK_COUNT && !need; ++i) if ((TWEAKS[i].flags & F_LIVE) && effective_choice(TWEAKS[i], A.s, *g, A.caps) > 0) need = &TWEAKS[i];
+        for (int i = 0; i < TWEAK_COUNT && !need; ++i) if ((TWEAKS[i].flags & (F_LIVE | F_KEEP)) && effective_choice(TWEAKS[i], A.s, *g, A.caps) > 0) need = &TWEAKS[i];
         if (need) {
             show_dialog(L"Turn on the in-game check too?",
-                wstr(need->title) + L" only works when it's set inside the running game. The in-game check does that every time you play (it downloads a free helper, UE4SS, once).",
+                wstr(need->title) + (need->flags & F_KEEP ? L" can be overruled by the game's own menu." : L" only works inside the running game.") + L" The in-game check holds it there. It downloads a free helper (UE4SS) once.",
                 { L"Apply without it", L"Turn on and apply" }, 1, [play_after](int b) {
                     if (b < 0 || !G()) return;   // Esc: nothing applied, ask again next time
                     wstr one = L"1";
@@ -336,7 +349,7 @@ void do_apply(bool play_after) {
     }
     if (!g->config_confirmed) {
         show_dialog(L"Surreal hasn't seen this game's settings yet",
-            L"The game hasn't created its settings folder. Surreal can write to the usual place (" + g->config_dir + L"), but the safest way is to start the game once first so Surreal can confirm where it keeps them.",
+            L"Surreal can write to the usual place (" + g->config_dir + L"), but starting the game once first is safer.",
             { L"Cancel", L"Apply anyway", L"Start and find it" }, 2, [go](int b) { if (b == 1) go(); else if (b == 2) find_config_by_launching(); });
         return;
     }
@@ -355,9 +368,14 @@ static unsigned long long g_launched_ft = 0;   // when Surreal last started a ga
 static wstr g_launched_ft_id;
 static bool start_game(const Game& g) {
     wstr e;
-    if (A.live_left) {   // never start a game with anti-cheat with Surreal's mod still in it
-        if (!live_remove(g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + g.name + L" has anti-cheat now, so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return false; }
+    if (A.live_left) {   // never start a game with anti-cheat, or one it crashes, with Surreal's mod still in it
+        if (!live_remove(g, e)) { show_dialog(L"The in-game check is still in the game", e + L"\n\n" + (g.anticheat.empty() ? L"It crashes " + g.name : g.name + L" has anti-cheat now") + L", so Surreal won't start it like this.", { L"OK" }, 0, nullptr); return false; }
         refresh_derived();
+    }
+    if (movies_off(g) && !set_movies(g, true, e)) log_line(e);   // an update can bring them back
+    if (!env(L"SURREAL_TEST_SLOW_START").empty()) {   // tests: Windows can take seconds to start a game, and runs Surreal's timer meanwhile
+        MSG m; ULONGLONG t0 = GetTickCount64();
+        while (GetTickCount64() - t0 < 3000) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); Sleep(10); }
     }
     e = launch_game(g, play_args(g));
     if (!e.empty()) show_toast(e, 2);
@@ -368,37 +386,80 @@ static bool start_game(const Game& g) {
 // as soon as the game isn't running.
 static ULONGLONG g_hdr_play = 0, g_hdr_seen = 0;
 static bool hdr_game_starting() { return g_hdr_play && !g_hdr_seen && GetTickCount64() - g_hdr_play < 30 * 60000; }
+static bool g_starting = false;   // the game is being started: Windows can run Surreal's timer meanwhile, which would take HDR for a leftover
+static bool g_close_after_hdr = false;   // the window was closed meanwhile
+// Changes Windows HDR away from the window's thread: a screen can take seconds to switch.
+static void hdr_job(const std::function<bool()>& work, const std::function<void(bool)>& done) {
+    if (A.hdr_busy) return;
+    A.hdr_busy = true;
+    std::thread([work, done] {
+        bool ok = work();
+        post_ui([ok, done] { A.hdr_busy = false; A.hdr = hdr_state(); done(ok); invalidate(); if (g_close_after_hdr) PostMessageW(A.hwnd, WM_CLOSE, 0, 0); });
+    }).detach();
+}
 static void watch_hdr() {
+    if (A.hdr_busy || g_starting) return;
     static ULONGLONG retry = 0;
     static bool told = false;
     wstr exe = hdr_waiting_for();
-    if (exe.empty()) { retry = 0; told = false; return; }
     ULONGLONG now = GetTickCount64();
+    if (exe.empty()) {
+        told = false;
+        if (colors_waiting() && now >= retry) { retry = now + 30000; hdr_job([] { return colors_finish(); }, [](bool) {}); }
+        return;
+    }
     if (find_process(exe)) { g_hdr_seen = now; return; }
     if (hdr_game_starting() || (g_hdr_seen && now - g_hdr_seen < 10000) || now < retry) return;
-    bool ok = hdr_put_back();
-    if (ok) g_hdr_play = g_hdr_seen = 0;
-    else retry = now + 30000;   // for example, the screen is unplugged
-    A.hdr = hdr_state();
-    if (ok) show_toast(L"Windows HDR is off again.");
-    else if (!told) { told = true; show_toast(L"Windows HDR couldn't be turned back off yet. Surreal keeps trying, or turn it off in Windows' display settings.", 2); }
-    invalidate();
+    hdr_job([] { return hdr_put_back(); }, [](bool ok) {
+        if (ok) { g_hdr_play = g_hdr_seen = 0; show_toast(L"Windows HDR is off again."); return; }
+        retry = GetTickCount64() + 30000;   // for example, the screen is unplugged
+        if (!told) { told = true; show_toast(L"Windows HDR is still on. Surreal keeps trying to turn it off.", 2); }
+    });
+}
+void turn_hdr(bool on) {
+    hdr_job([on] { return hdr_turn(on); }, [on](bool ok) {
+        if (ok) show_toast(on ? L"Windows HDR is on." : L"Windows HDR is off.");
+        else show_toast(L"Windows didn't switch HDR. Try it in Windows' display settings.", 2);
+    });
+}
+void reset_colors() {
+    hdr_job([] { return colors_reset(); }, [](bool ok) {
+        if (ok) show_toast(L"Windows' color management was switched off and on again.");
+        else show_toast(L"Windows didn't switch it. Try it in Windows' display settings, under Color profile.", 2);
+    });
 }
 void toggle_hdr_switch() {
     Game* g = G(); if (!g) return;
     if (!set_hdr_switch(*g, !A.hdr_play)) show_toast(UNSAVED, 2);
     refresh_derived();
 }
-void do_play() {
+static void play_now(const wstr& before) {   // before: what hdr_waiting_for said before HDR was changed for this start
     Game* g = G(); if (!g) return;
-    wstr before = hdr_waiting_for();
-    bool hdr = hdr_before_play(*g);
-    if (!start_game(*g)) { hdr_play_failed(before); return; }
+    g_starting = true;
+    bool started = start_game(*g);
+    g_starting = false;
+    if (!started) { hdr_job([before] { hdr_play_failed(before); return true; }, [](bool) {}); return; }
     if (ieq(hdr_waiting_for(), file_part(g->exe))) { g_hdr_play = GetTickCount64(); g_hdr_seen = 0; }
-    A.hdr = hdr_state();
     g_launched_id = g->id; g_launched_running = false; g_watch_started = GetTickCount64(); g_launched_ft = now_ft(); g_launched_ft_id = g->id;
-    if (!hdr) show_toast(L"Starting " + g->name + L". Windows HDR couldn't be turned on.", 2);
-    else show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
+    show_toast(L"Starting " + g->name + L". Surreal checks the result when it closes.");
+}
+void do_play() {
+    Game* g = G(); if (!g || A.busy || A.hdr_busy || g_starting) return;
+    wstr before = hdr_waiting_for();
+    bool want = hdr_switch(*g);
+    if ((!want && before.empty()) || (want && hdr_state().on)) { hdr_before_play(*g); play_now(before); return; }
+    // The game must not start before the screen has switched.
+    show_progress(want ? L"Turning on Windows HDR" : L"Turning off Windows HDR", L"The screen can go black for a moment. Then the game starts.");
+    A.dlg->cancelable = false;
+    hdr_job([g = *g, want] { bool ok = hdr_before_play(g); if (ok && want) Sleep(1000); return ok; }, [before](bool ok) {
+        end_progress();
+        if (ok) { play_now(before); return; }
+        show_dialog(L"Windows HDR couldn't be turned on", L"Turn it on in Windows' display settings, then press Play again, or play without it.",
+                    { L"Cancel", L"Open display settings", L"Play without HDR" }, 2, [before](int b) {
+                        if (b == 1) open_shell(L"ms-settings:display");
+                        else if (b == 2) play_now(before);
+                    });
+    });
 }
 
 // ---------------------------------------------------------------- watching the game
@@ -415,7 +476,7 @@ static void on_game_closed(int i) {
     learn_caps(g);
     refresh_derived();
     if (proof_test_on(g) && !g.unreal()) {
-        show_dialog(L"Did a frame-rate counter appear?", L"With the proof test on, the game should have shown its own frame-rate counter in a corner of the screen.", { L"Ask me later", L"No counter", L"Yes, I saw it" }, 2,
+        show_dialog(L"Did a frame-rate counter appear?", L"The proof test should have shown one in a corner of the screen.", { L"Ask me later", L"No counter", L"Yes, I saw it" }, 2,
                     [](int b) { if (b == 1) proof_end(2); else if (b == 2) proof_end(1); });
         return;
     }
@@ -424,7 +485,7 @@ static void on_game_closed(int i) {
     bool ish_missing = g_launched_ft && g_launched_ft_id == g.id && (A.ish.log.empty() || A.ish.log_time + 50000000ULL < g_launched_ft);
     if (g_launched_ft_id == g.id) g_launched_ft = 0;
     if (ishimura_game(g) && A.ish.installed && ish_logs && ish_missing) {
-        show_toast(L"Ishimura Patch didn't load: it wrote no log. EA app copies of the game need its other loader name: see Tools.", 2);
+        show_toast(L"Ishimura Patch didn't load. EA app copies need the EA app version: see Tools.", 2);
         return;
     }
     if (proof_test_on(g)) {
@@ -464,7 +525,8 @@ static void watch_config() {
 }
 static void tick() {
     watch_hdr();
-    if (A.tab == TAB_TOOLS && !A.settings_open) { bool was = A.hdr.on; A.hdr = hdr_state(); if (A.hdr.on != was) invalidate(); }
+    if (A.tab == TAB_UPSCALER && !A.settings_open) dlssx_look_if_needed();
+    if (A.tab == TAB_HDR && !A.settings_open) { bool was = A.hdr.on; A.hdr = hdr_state(); if (A.hdr.on != was) invalidate(); }
     if (A.measuring) invalidate();
     Game* g = G();
     static ULONGLONG look = 0;   // a program that's being updated can be read a moment later
@@ -491,7 +553,7 @@ void find_config_by_launching() {
     A.watch_since = now_ft() - 10000000ULL;   // 1 s of slack for file time rounding
     g_watch_started = GetTickCount64();
     if (!start_game(*g)) { A.watch_since = 0; return; }
-    show_toast(L"Starting the game. Get to the main menu, then close it; Surreal is watching for its settings folder.");
+    show_toast(L"Starting the game. Get to the main menu, then close it.");
 }
 
 // ---------------------------------------------------------------- file pickers
@@ -530,7 +592,7 @@ void choose_config_folder() {
     if (d.empty()) return;
     d = with_slash(d);
     if (list_dir(d, L"*.ini").empty()) {
-        show_dialog(L"No settings files there", L"That folder has no .ini files. Unreal games keep them in ...\\Saved\\Config\\Windows (or WindowsNoEditor). Use it anyway?", { L"Cancel", L"Use it" }, 1,
+        show_dialog(L"No settings files there", L"Unreal games keep them in ...\\Saved\\Config\\Windows or WindowsNoEditor. Use this folder anyway?", { L"Cancel", L"Use it" }, 1,
             [d](int b) { if (b == 1 && G()) use_config_folder(*G(), d); });
         return;
     }
@@ -541,6 +603,43 @@ void pick_uuu_client() {
     wstr p = pick(false, L"Find UuuClient.exe", L"UuuClient.exe", L"UuuClient.exe;*.exe");
     if (p.empty()) return;
     set_uuu_client(p); settings_changed(); find_tools();
+}
+// DLSSX (EeK's own app) runs as a separate program, away from the window's thread. note: what to show when it worked.
+// files: it changes the game's files, so nothing else may happen meanwhile.
+static void dlssx_job(const std::vector<wstr>& commands, const wstr& note, bool files = false) {
+    Game* g = G(); if (!g || A.dlssx.empty()) return;
+    if (A.dlssx_busy) { show_toast(L"DLSSX is still busy. Try again in a moment.", 2); return; }
+    if (files && game_running(*g)) { A.running = true; show_toast(L"Close the game first.", 2); return; }
+    A.dlssx_busy = true; A.dlssx_stale = false;
+    if (files) { show_progress(L"Changing DLSS files", L"DLSSX is working on this game's files."); A.dlg->cancelable = false; }
+    invalidate();
+    std::thread([g = *g, exe = A.dlssx, commands, note, files] {
+        wstr err; std::vector<wstr> lines;
+        for (auto& c : commands) if (err.empty()) dlssx_run(exe, g, c, lines, err);
+        DlssxGame now = dlssx_look(exe, g);
+        post_ui([err, note, now, files] {
+            if (files) end_progress();
+            A.dlssx_busy = false; A.dlssx_now = now;
+            if (!err.empty()) show_toast(err, 2);
+            else if (!note.empty()) { show_toast(note); if (G()) { A.upscalers = game_upscalers(*G(), true); refresh_derived(); } }
+            invalidate();
+        });
+    }).detach();
+}
+void dlssx_look_if_needed() { if (!A.dlssx.empty() && !A.dlssx_old && G() && !A.dlssx_busy && (A.dlssx_stale || A.dlssx_now.id != G()->id)) dlssx_job({}, L""); }
+void dlssx_set(const wchar_t* option, const wstr& value) { dlssx_job({ wstr(L"--driver {game} ") + option + L" \"" + value + L"\"" }, L"Saved in the NVIDIA driver. It works from the game's next start."); }
+void dlssx_files_flow(bool update) {
+    Game* g = G(); if (!g) return;
+    if (!update) { dlssx_job({ L"--restore {game}" }, L"The game's original DLSS files are back.", true); return; }
+    show_dialog(L"Update this game's DLSS files?", L"DLSSX replaces them with the newest ones in its library and keeps the originals.\n\nDon't do this in a game with online anti-cheat: it can get you banned.",
+                { L"Cancel", L"Update DLSS files" }, 1, [](int b) { if (b == 1) dlssx_job({ L"--swap {game}" }, L"DLSSX is done. Look at the versions below.", true); });
+}
+void pick_dlssx() {
+    wstr p = pick(false, L"Find DLSSX.exe", L"DLSSX.exe", L"DLSSX.exe");
+    if (p.empty()) return;
+    ini_write(app_ini(), L"Tools", L"DLSSX", &p); settings_changed();
+    A.dlssx_now = DlssxGame();   // read again once it's found
+    find_tools();
 }
 void pick_scskiller() {
     wstr p = pick(false, L"Find SCSKiller.exe", L"SCSKiller.exe", L"SCSKiller.exe");
@@ -557,8 +656,9 @@ void copy_uuu_commands() {
 
 // ---------------------------------------------------------------- Live mode, proof test, restore
 void toggle_live(bool on) {
-    Game* g = G(); if (!g || !g->anticheat.empty()) return;
+    Game* g = G(); if (!g || !live_allowed(*g)) return;
     A.s.live = on;
+    A.s.live_after_off = false;   // chosen by hand now
     if (save_sel()) show_toast(on ? L"The in-game check turns on when you apply." : L"The in-game check is removed when you apply.");
 }
 void proof_start() {
@@ -577,11 +677,11 @@ void proof_end(int result) {
     refresh_derived();
     if (result == 1) show_toast(L"Proven: the game reads Surreal's settings file. The proof test is off.");
     else if (result == 2 && !g->unreal())
-        show_dialog(L"The game ignored the file", L"This game doesn't read user.cfg, so the settings Surreal writes there have no effect. The stutter check and the tools still work." +
+        show_dialog(L"The game ignored the file", L"This game doesn't read user.cfg, so those settings do nothing. The stutter check and the tools still work." +
             wstr(ishimura_game(*g) ? L" For Dead Space, Ishimura Patch's own settings still apply." : L""), { L"OK" }, 0, nullptr);
     else if (result == 2)
         show_dialog(L"The game didn't read the file", L"This game doesn't read Engine.ini from " + g->config_dir +
-            L". Let Surreal find the right folder by starting the game (Tools), or use UUU, which sets the values in the running game.",
+            L". Find the right folder under Tools, or use UUU.",
             { L"Close", L"Open Tools" }, 1, [](int b) { if (b == 1) { A.tab = TAB_TOOLS; A.body_scroll = 0; invalidate(); } });
     else show_toast(L"Proof test is off.");
 }
@@ -601,8 +701,8 @@ bool put_back_backup(const wstr& stamp, wstr& err) {
 }
 void restore_game_flow() {
     Game* g = G(); if (!g) return;
-    wstr typed = trim(A.s.custom).empty() ? L"" : L" The game's own settings mean nothing extra is written, so the lines you typed under Advanced are cleared as well.";
-    show_dialog(L"Restore the game's own settings?", (g->unreal() ? L"Surreal takes all of its lines out of " + g->name + L"'s settings files, unlocks them and removes the in-game check. A backup is made first."
+    wstr typed = trim(A.s.custom).empty() ? L"" : L" Your lines under Advanced are cleared as well.";
+    show_dialog(L"Restore the game's own settings?", (g->unreal() ? L"Surreal takes its lines out of " + g->name + L"'s settings files, unlocks them and removes the in-game check. A backup is made first."
                                                                  : L"Surreal puts back every line it changed in " + g->name + L"'s files and removes the files it created. A backup is made first.") + typed,
         { L"Cancel", L"Restore" }, -1, [](int b) {
             if (b != 1) return;
@@ -656,12 +756,12 @@ void mysetup_save_flow() {
         show_toast(n ? fmt(L"Saved My setup: %d of your lines. Nothing in the game changed.", n) : wstr(L"Saved My setup. The game's files have no lines of your own yet."));
     };
     if (!A.my.have) { go(); return; }
-    show_dialog(L"Save My setup again?", L"Surreal replaces My setup with " + g->name + L"'s files as they are now. The current copy is kept as the previous copy, so you can put it back.",
+    show_dialog(L"Save My setup again?", L"Surreal replaces My setup with " + g->name + L"'s files as they are now. You can put the current copy back later.",
                 { L"Cancel", L"Save again" }, 1, [go](int b) { if (b == 1) go(); });
 }
 void mysetup_previous_flow() {
     Game* g = G(); if (!g || A.my_prev.empty()) return;
-    show_dialog(L"Put back the previous copy?", L"My setup goes back to the copy saved " + A.my_prev + L". The current copy becomes the previous one, so this can be undone the same way. Nothing in the game changes until you switch to My setup.",
+    show_dialog(L"Put back the previous copy?", L"My setup goes back to the copy saved " + A.my_prev + L". You can undo this the same way. Nothing in the game changes until you switch.",
                 { L"Cancel", L"Put back" }, 1, [](int b) {
                     if (b != 1 || !G()) return;
                     wstr e;
@@ -709,7 +809,7 @@ void mysetup_switch_flow(int target) {
     if (target == 0) {
         title = L"Use the game's own settings?";
         body = L"Surreal takes its own lines out, and your " + fmt(L"%d", (int)A.my.lines.size()) + L" saved lines in " + files
-             + L" are switched off (kept in the file, not deleted). Choose My setup any time to turn them back on.";
+             + L" are switched off, not deleted.";
         go_label = L"Use game's own";
     } else if (target == 1) {
         title = L"Put My setup back?";
@@ -719,10 +819,10 @@ void mysetup_switch_flow(int target) {
         Selection b = unstash_surreal(*g);
         int p = detect_profile(b, *g, A.caps);
         title = L"Use Surreal's settings?";
-        body = wstr(L"Your saved lines are switched off (kept in the file, not deleted), then Surreal applies its ") + PROFILE_NAMES[p] + L" profile on the game's own settings.";
+        body = wstr(L"Your saved lines are switched off, not deleted. Then Surreal applies its ") + PROFILE_NAMES[p] + L" preset.";
         go_label = L"Use Surreal's";
     }
-    body += L"\n\nYour mods and game files are not touched: only the settings files change. A backup is made first.";
+    body += L"\n\nOnly settings files change. A backup is made first.";
     auto confirm = [title, body, go_label, target] {
         show_dialog(title, body, { L"Cancel", go_label }, 1, [target](int b) { if (b == 1) mysetup_switch_now(target); });
     };
@@ -799,10 +899,25 @@ void mysetup_remove(const CmpRow& r) {
 }
 
 // ---------------------------------------------------------------- other engines
+// ---------------------------------------------------------------- tab order
+std::vector<wstr> tab_order(const wchar_t* key, const std::vector<wstr>& all) {
+    std::vector<wstr> out;
+    auto in = [](const std::vector<wstr>& v, const wstr& s) { return std::find(v.begin(), v.end(), s); };
+    for (auto& s : split(ini_read(app_ini(), L"App", key), L',')) if (in(all, s) != all.end() && in(out, s) == out.end()) out.push_back(s);
+    for (size_t i = 0; i < all.size(); ++i) if (in(out, all[i]) == out.end()) out.insert(i ? in(out, all[i - 1]) + 1 : out.begin(), all[i]);
+    return out;
+}
+void save_tab_order(const wchar_t* key, const std::vector<wstr>& order) {
+    wstr v; for (auto& s : order) v += (v.empty() ? L"" : L",") + s;
+    ini_write(app_ini(), L"App", key, order.empty() ? nullptr : &v);
+    settings_changed();
+}
 bool tab_shown(int tab) {
     Game* g = G();
     if (tab == TAB_MYSETUP) return g && g->unreal();
+    if (tab == TAB_IMPROVE) return g && tab_count_for(*g, C_IMPROVE) > 0;
     if (!g || g->unreal()) return true;
+    if (tab == TAB_TOOLS) return engine_has_tweaks(*g) || g->engine == E_RE;   // nothing there for the others
     if (tab >= TAB_STUTTER && tab <= TAB_INPUT) return tab_count_for(*g, tab - TAB_STUTTER) > 0;
     return true;
 }
@@ -827,7 +942,7 @@ void ishimura_switch_flow() {
     bool back = A.ish.loader == L"dinput8.dll" && A.ish_switched;
     show_dialog(back ? L"Switch Ishimura Patch back?" : L"Switch Ishimura Patch to the EA app version?",
         back ? L"Surreal renames dinput8.dll back to winmm.dll in the game folder, as the patch ships."
-             : L"Surreal renames winmm.dll to dinput8.dll in the game folder, as the patch's author advises for the EA app. You can switch back here.",
+             : L"Surreal renames winmm.dll to dinput8.dll in the game folder, as the patch's author advises. You can switch back here.",
         { L"Cancel", back ? L"Switch back" : L"Switch" }, 1, [](int b) {
             if (b != 1 || !G()) return;
             wstr e;
@@ -838,7 +953,7 @@ void ishimura_switch_flow() {
 void rebuild_cache_flow() {
     Game* g = G(); if (!g) return;
     show_dialog(L"Rebuild the shader cache?",
-        L"Surreal moves " + file_part(A.shader_cache) + L" into its backups. The game builds a new one on its next start, which can take a few minutes and stutter at first. You can put the old one back from Tools.",
+        L"Surreal moves " + file_part(A.shader_cache) + L" into its backups. The game's next start can take a few minutes and stutter at first.",
         { L"Cancel", L"Rebuild" }, 1, [](int b) {
             if (b != 1 || !G()) return;
             wstr e;
@@ -870,9 +985,9 @@ void restore_cache_flow() {
 // ---------------------------------------------------------------- stutter check
 static wstr settings_label() {
     Game* g = G();
-    if (!g) return L"Game's own";
+    if (!g) return SURREAL_OFF;
     bool mine_on = A.my.have && !A.mys.mine_off && !A.my.lines.empty();
-    if (!A.applied_ever || !has_surreal_blocks(*g)) return mine_on && A.mys.matches ? L"My setup" : mine_on ? L"My setup (changed)" : L"Game's own";
+    if (!A.applied_ever || !has_surreal_blocks(*g)) return mine_on && A.mys.matches ? L"My setup" : mine_on ? L"My setup (changed)" : SURREAL_OFF;
     if (pending_count() > 0) return L"Surreal, applied " + time_text(A.applied_when);
     int p = detect_profile(A.s, *g, A.caps);
     return wstr(p >= 0 && p < P_COUNT ? PROFILE_NAMES[p] : L"Custom") + (mine_on ? L" + your lines" : L"");
@@ -907,7 +1022,7 @@ static void measure_go() {
         if (captured && !ok && !game_running(copy)) err = L"The game closed before the minute was up. Nothing was saved.";
         post_ui([ok, err, r, copy, gen, label]() mutable {
             if (gen != g_measure_gen) return;
-            if (ok) { r.when = now_ft(); r.label = label; if (!save_run(copy, r)) { ok = false; err = L"Measured, but Surreal couldn't save the result. Another program may be using its file of earlier results."; } }
+            if (ok) { r.when = now_ft(); r.label = label; if (!save_run(copy, r)) { ok = false; err = L"Measured, but the result couldn't be saved. Its file may be in use."; } }
             A.measuring = false; A.measuring_id.clear();
             MessageBeep(ok ? MB_ICONASTERISK : MB_ICONEXCLAMATION);
             FLASHWINFO fw = { sizeof(fw), A.hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG, 3, 0 };
@@ -940,7 +1055,7 @@ void measure_flow() {
         return;
     }
     show_dialog(L"Measure one minute of play",
-        fmt(L"Windows will ask for permission: reading frame timing needs administrator rights.\n\nThen switch to the game within %d seconds and play somewhere it usually stutters. A chime plays when the minute is up.", MEASURE_LEAD),
+        fmt(L"Windows asks for permission: frame timing needs administrator rights.\n\nSwitch to the game within %d seconds and play where it stutters. A chime ends the minute.", MEASURE_LEAD),
         { L"Cancel", L"Start" }, 1, [](int b) { if (b == 1) measure_after_download(); });
 }
 void clear_runs_flow() {
@@ -957,7 +1072,7 @@ void game_settings_flow() {
 }
 void rescan_upscalers() {
     Game* g = G(); if (!g) return;
-    A.upscalers = game_upscalers(*g, true);
+    A.upscalers = game_upscalers(*g, true); A.dlssx_stale = true;
     refresh_derived();   // Ray Reconstruction rows depend on what was found
     show_toast(A.upscalers.empty() ? L"Still no DLSS, FSR or XeSS files in the game folder." : fmt(L"Found %d.", (int)A.upscalers.size()));
 }
@@ -1029,12 +1144,13 @@ static bool restore_from(const wstr& picked, wstr& err) {
     for (auto& f : game_files_in(dir)) copy_file(join(dir, L"Games\\" + f), g_data_dir + L"Games\\" + f);
     if (!keep.empty()) ini_write(app_ini(), L"Backup", L"Folder", &keep);
     g_typed.clear();   // lines that couldn't be saved before don't go over the restored ones
+    for (auto& o : A.order) o.clear();   // read again from the restored file
     return true;
 }
 // Keeps the copy in dir from now on ("" = no copy). note: where an earlier copy found there went.
 static bool set_backup(const wstr& dir, wstr& note, wstr& err) {
     if (dir.empty()) { ini_write(app_ini(), L"Backup", L"Folder", nullptr); invalidate(); return true; }
-    if (starts_with_i(with_slash(dir), g_data_dir)) { err = L"That folder is part of Surreal and goes away with it. Pick a folder somewhere else."; return false; }
+    if (starts_with_i(with_slash(dir), g_data_dir)) { err = L"That folder goes away with Surreal. Pick one somewhere else."; return false; }
     if (!ieq(dir, backup_in_use()) && is_file(join(dir, L"Surreal.ini"))) {
         // Someone's earlier settings: move them aside instead of writing over them.
         SYSTEMTIME t; GetLocalTime(&t);
@@ -1059,7 +1175,7 @@ static void use_backup(const wstr& dir) {
     else if (!dir.empty()) show_toast(L"A copy is kept in " + dir + L"." + note);
 }
 void open_settings_backup_choice(bool first_run) {
-    wstr body = L"Surreal keeps everything in its own folder, so deleting the folder removes it completely. A backup in your user folder survives that, and a new copy of Surreal can restore it.";
+    wstr body = L"Deleting the Surreal folder also deletes your settings. A backup in your user folder survives that.";
     show_dialog(first_run ? L"Keep a backup of your settings?" : L"Settings backup", body,
         { L"No backup", L"Restore from a backup\x2026", L"Choose a folder\x2026", L"Keep a backup (recommended)" }, 3, [](int b) {
             if (b == 0) use_backup(L"");
@@ -1124,7 +1240,7 @@ static std::vector<Touched> touched_games() {
         g.config_dir = ini_read(p, L"Game", L"ConfigDir"); g.saved_dir = ini_read(p, L"Game", L"SavedDir"); g.platform = ini_read(p, L"Game", L"Platform");
         g.project = ini_read(p, L"Game", L"Project"); g.install_dir = ini_read(p, L"Game", L"InstallDir");
         g.engine = _wtoi(ini_read(p, L"Game", L"Engine", L"0").c_str()); g.data_dir = ini_read(p, L"Game", L"DataDir");
-        Touched t; t.g = g; t.blocks = has_surreal_blocks(g) || proof_test_on(g) || (g.unreal() && mysetup_state(g, MySetup()).mine_off);
+        Touched t; t.g = g; t.blocks = has_surreal_blocks(g) || proof_test_on(g) || (g.unreal() && mysetup_state(g, MySetup()).mine_off) || movies_off(g);
         t.live = g.unreal() && live_state(g).present();
         t.switched = ini_read(p, L"Ishimura", L"Switched") == L"1" && ishimura_state(g).loader == L"dinput8.dll";   // not when the user renamed it back
         if (t.blocks || t.live || t.switched) out.push_back(t);
@@ -1138,7 +1254,7 @@ static void delete_data() {
         for (auto& f : list_dir(d, L"*", dirs, !dirs)) if (ours(f)) delete_tree(d + f);   // a file here, or a folder of ours
         RemoveDirectoryW(no_slash(d).c_str());
     };
-    delete_file(app_ini()); delete_file(g_data_dir + L"hdr.ini");
+    delete_file(app_ini()); delete_file(g_data_dir + L"hdr.ini"); delete_file(g_data_dir + L"colors.ini");
     each(L"Games", false, [](const wstr& f) { return game_named(f) && (wild(L"*.ini", f.c_str()) || wild(L"*.txt", f.c_str()) || wild(L"*.was", f.c_str()) || wild(L"*.surreal-tmp", f.c_str())); });
     each(L"Backups", true, game_named);
     each(L"Reports", false, game_named);
@@ -1197,6 +1313,7 @@ static int run_uninstall(HWND owner, int mode, int revert) {
     }
     wstr report;
     if (!hdr_put_back()) report += L"\nWindows HDR couldn't be turned back off. You can do it in Windows' display settings.";
+    if (!colors_finish()) report += L"\nWindows' \"Automatically manage color for apps\" couldn't be switched off and on again after HDR. Check that it's on in Windows' display settings.";
     int reverted = 0, lived = 0;
     for (auto& t : games) {
         if (revert_b && t.blocks) { ApplyResult r = restore_game(t.g); if (r.ok) ++reverted; else report += L"\n" + t.g.name + L": " + r.error; }
@@ -1242,7 +1359,7 @@ void uninstall_flow() {
 // ---------------------------------------------------------------- updates (only when the user clicks)
 static void install_update(UpdateInfo info) {
     g_http_cancel = false;
-    show_progress(L"Installing Surreal " + info.version, L"Surreal downloads the new version from its GitHub repository, checks it, backs up your settings and restarts.");
+    show_progress(L"Installing Surreal " + info.version, L"Surreal downloads it, checks it, backs up your settings and restarts.");
     std::thread([info] {
         wstr err;
         bool ok = update_install(info, err, [](const wstr& t, double f) {
@@ -1282,7 +1399,7 @@ void check_updates_flow() {
             show_dialog(L"Surreal " + r.info.version + L" is available",
                 L"You have " SURREAL_VERSION L"." + (bullets.empty() ? wstr() : L"\n\nWhat's new:" + bullets) +
                 (r.info.sha256.empty() ? wstr(L"\n\nSurreal downloads it, backs up your settings and restarts.")
-                                       : wstr(L"\n\nSurreal downloads it, makes sure the download is complete and unchanged, backs up your settings and restarts.")) +
+                                       : wstr(L"\n\nSurreal downloads it, checks it, backs up your settings and restarts.")) +
                 L" If anything goes wrong, you keep " SURREAL_VERSION L".",
                 { L"Not now", L"Install update" }, 1, [r](int b) { if (b == 1) install_update(r.info); });
         });
@@ -1290,8 +1407,8 @@ void check_updates_flow() {
 }
 // ---------------------------------------------------------------- window
 // Layout is designed for a 1320 x 860 window at 100%. The whole UI scales with the window's width (dragging wider makes
-// everything larger); height only shows more or less. Surreal always opens at the default size for the text size,
-// made smaller only when the screen is too small for it. A dragged size is never saved.
+// everything larger); height only shows more or less. Surreal always opens maximized. Restored, it has the
+// default size for the text size, made smaller only when the screen is too small for it. A dragged size is never saved.
 static const float DESIGN_W = 1320, DESIGN_H = 860, MIN_ZOOM = 0.5f, MAX_ZOOM = 4.f;
 const int TEXT_STOPS[TEXT_STOP_COUNT] = { 70, 85, 100, 125, 150 };
 int clamp_text_size(int v) { for (int t : TEXT_STOPS) if (t == v) return v; return v > 150 && v <= 200 ? 150 : 100; }
@@ -1314,13 +1431,34 @@ static void default_window(const RECT& wa, float dpi, int text_size, float& zoom
     h = std::min<int>((int)lroundf(DESIGN_H * dpi * zoom) + f.cy, wa.bottom - wa.top);
 }
 static void apply_zoom(float zoom);
+// Maximized, 100% fills the screen's width (less on ultrawide screens, or too little would fit in the height). Above 100%
+// it grows half as fast, so every size still fits.
+static float maximized_zoom(float w, float h, int text_size) {
+    float fill = std::min(w / DESIGN_W, h / 640.f);
+    return fill * (text_size <= 100 ? text_size / 100.f : 1 + (text_size - 100) / 200.f);
+}
+static void fit_zoom(HWND h) {
+    RECT rc; GetClientRect(h, &rc);
+    float w = rc.right / A.dpi, hh = rc.bottom / A.dpi;
+    if (w > 0) apply_zoom(std::max(MIN_ZOOM, std::min(MAX_ZOOM, IsZoomed(h) ? maximized_zoom(w, hh, A.text_size) : w / DESIGN_W)));
+}
+// Maximized, it stays that way, and this is the size it goes back to.
 static void size_to_default(HWND h, bool keep_corner) {
+    WINDOWPLACEMENT wpl = { sizeof(wpl) }; GetWindowPlacement(h, &wpl);
+    MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+    int ox = mi.rcWork.left - mi.rcMonitor.left, oy = mi.rcWork.top - mi.rcMonitor.top;   // rcNormalPosition leaves the taskbar out
     RECT cur; GetWindowRect(h, &cur);
+    if (IsZoomed(h)) { cur = wpl.rcNormalPosition; OffsetRect(&cur, ox, oy); }
     RECT wa = work_area(h);
     float z; int w, hh; default_window(wa, A.dpi, A.text_size, z, w, hh);
     int x = keep_corner ? cur.left : wa.left + (wa.right - wa.left - w) / 2, y = keep_corner ? cur.top : wa.top + (wa.bottom - wa.top - hh) / 2;
     x = std::max<int>(wa.left, std::min<int>(x, wa.right - w)); y = std::max<int>(wa.top, std::min<int>(y, wa.bottom - hh));
-    if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+    if (IsZoomed(h)) {
+        wpl.rcNormalPosition = RECT{ x - ox, y - oy, x - ox + w, y - oy + hh };
+        SetWindowPlacement(h, &wpl);
+        fit_zoom(h);
+        return;
+    }
     apply_zoom(z);
     SetWindowPos(h, nullptr, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -1333,6 +1471,7 @@ void set_text_size(int percent) {
     if (A.hwnd && !A.shot) size_to_default(A.hwnd, true);
     invalidate();
 }
+void reset_window() { ShowWindow(A.hwnd, SW_RESTORE); size_to_default(A.hwnd, true); invalidate(); }
 static void create_rt() {
     if (g_rt) return;
     RECT rc; GetClientRect(A.hwnd, &rc);
@@ -1342,7 +1481,7 @@ static void create_rt() {
 }
 static void place_edit(HWND e, const R& r) {
     if (!e) return;
-    bool show = r.w > 0 && !A.dlg;
+    bool show = r.w > 0 && !A.dlg && !A.presets_open && A.tab_menu.strip < 0;
     if (show) {
         int x = (int)lroundf(r.x * A.scale), y = (int)lroundf(r.y * A.scale), w = (int)lroundf(r.w * A.scale), h = (int)lroundf(r.h * A.scale);
         RECT cur; GetWindowRect(e, &cur); MapWindowPoints(nullptr, A.hwnd, (POINT*)&cur, 2);
@@ -1428,12 +1567,12 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         SetTimer(h, TM_TICK, 1500, nullptr);
         return 0;
     }
-    case WM_ACTIVATE: if (LOWORD(wp) != WA_INACTIVE) find_tools(); break;
+    case WM_ACTIVATE: if (LOWORD(wp) != WA_INACTIVE) { find_tools(); A.dlssx_stale = true; } break;   // back from DLSSX, for example
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); paint(); return 0; }
     case WM_SIZE:
         if (wp != SIZE_MINIMIZED && LOWORD(lp) > 0)
-            apply_zoom(std::max(MIN_ZOOM, std::min(MAX_ZOOM, LOWORD(lp) / (DESIGN_W * A.dpi))));
+            fit_zoom(h);
         if (g_rt) g_rt->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
         invalidate(); return 0;
     case WM_GETMINMAXINFO: {
@@ -1456,6 +1595,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (g_rt) { g_rt->Release(); g_rt = nullptr; bitmaps_reset(); }
         RECT* r = (RECT*)lp;
         SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        fit_zoom(h);
         make_fonts();
         invalidate();
         return 0;
@@ -1472,13 +1612,21 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
         SetCapture(h); SetFocus(h);
         ui.mx = GET_X_LPARAM(lp) / A.scale; ui.my = GET_Y_LPARAM(lp) / A.scale;
-        ui.mouse_down = true; ui.pressed = ui.top_hit(ui.mx, ui.my);
+        ui.mouse_down = true; ui.pressed = ui.top_hit(ui.mx, ui.my); ui.press_x = ui.mx; ui.press_y = ui.my;
         invalidate(); return 0;
     case WM_LBUTTONUP:
-        ReleaseCapture();
         ui.mx = GET_X_LPARAM(lp) / A.scale; ui.my = GET_Y_LPARAM(lp) / A.scale;
         if (ui.mouse_down && ui.pressed && ui.top_hit(ui.mx, ui.my) == ui.pressed) ui.clicked = ui.pressed;
         ui.mouse_down = false; ui.pressed = 0;
+        ReleaseCapture();
+        invalidate(); return 0;
+    case WM_CAPTURECHANGED:   // the button came up somewhere else: nothing is pressed or dropped
+        if (ui.mouse_down) { ui.mouse_down = false; ui.pressed = 0; A.drag = TabDrag(); invalidate(); }
+        return 0;
+    case WM_RBUTTONUP:
+        SetFocus(h);   // so Esc closes the menu
+        ui.mx = GET_X_LPARAM(lp) / A.scale; ui.my = GET_Y_LPARAM(lp) / A.scale;
+        if (!ui.mouse_down) ui.rclicked = ui.top_hit(ui.mx, ui.my);
         invalidate(); return 0;
     case WM_MOUSEWHEEL: {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ScreenToClient(h, &p);
@@ -1491,6 +1639,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE && A.dlg && !A.dlg->progress) { auto cb = A.dlg->done; A.dlg.reset(); if (cb) cb(-1); invalidate(); return 0; }
+        if (wp == VK_ESCAPE && !A.dlg) { if (A.drag.on) ui.pressed = 0; A.drag = TabDrag(); A.tab_menu = TabMenu(); A.presets_open = false; invalidate(); return 0; }
         if (wp == VK_RETURN && A.dlg && !A.dlg->progress && A.dlg->primary >= 0) { int k = A.dlg->primary; auto cb = A.dlg->done; A.dlg.reset(); if (cb) cb(k); invalidate(); return 0; }
         if (wp == 'F' && (GetKeyState(VK_CONTROL) & 0x8000)) { SetFocus(A.ed_search); return 0; }
         break;
@@ -1527,6 +1676,8 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE:
         if (A.busy) return 0;
+        if (g_starting) return 0;
+        if (A.hdr_busy) { g_close_after_hdr = true; return 0; }
         save_typed();
         if (wstr exe = hdr_waiting_for(); !exe.empty() && !hdr_game_starting() && !find_process(exe)) hdr_put_back();
         { WINDOWPLACEMENT wpl = { sizeof(wpl) }; GetWindowPlacement(h, &wpl);   // where it was, not its size
@@ -1554,10 +1705,14 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     A.shot = true;
     if (game >= 0) select_game(game); else A.sel = -1;
     A.tab = tab; A.settings_open = settings;
+    if (tab == TAB_UPSCALER && game >= 0 && !A.dlssx.empty()) A.dlssx_now = dlssx_look(A.dlssx, *G());
     if (dialog == L"firstrun") open_settings_backup_choice(true);
     else if (dialog == L"confirm") restore_game_flow();
     else if (dialog == L"switch") { A.mys.matches = true; mysetup_switch_flow(0); }   // as if the files were edited after the game was selected
-    else if (dialog == L"progress") { show_progress(L"Turning on in-game check", L"Surreal is downloading a small free helper (UE4SS) and adding its mod to the game folder. This happens once."); A.dlg->frac = 0.42; A.dlg->detail = L"Downloading helper  \x00B7  3.7 of 8.8 MB"; }
+    else if (dialog == L"progress") { show_progress(L"Turning on in-game check", L"Surreal downloads a free helper (UE4SS) into the game folder once."); A.dlg->frac = 0.42; A.dlg->detail = L"Downloading helper  \x00B7  3.7 of 8.8 MB"; }
+    else if (dialog == L"apply") do_apply(false);   // what Apply asks first
+    else if (dialog == L"presets") A.presets_open = true;
+    else if (dialog == L"tabmenu") A.tab_menu = { STRIP_TABS, 1, 420, 190 };
     else if (dialog == L"cfg") cfg_steps_dialog();
     else if (dialog == L"toast") show_toast(L"Applied 27 settings. They take effect next time the game starts.");
     IWICBitmap* bmp = nullptr;
@@ -1577,6 +1732,7 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     rt->Release(); bmp->Release();
     out(ok ? L"shot " + path : L"shot failed");
     if (A.dlg) out(L"dialog " + A.dlg->title + L"|" + replace_all(A.dlg->body, L"\n", L" "));
+    for (auto& t : A.spots) out(L"spot " + t.first + fmt(L" %.1f %.1f", t.second.cx(), t.second.cy()));
     if (settings) out(fmt(L"slider %.1f %.1f %.1f", A.r_slider.x, A.r_slider.r(), A.r_slider.y));
     out(fmt(L"settingsbtn %.1f %.1f", A.r_settings_btn.cx(), A.r_settings_btn.cy()));
     if (settings) out(fmt(L"kofi %d %d %d %d of %d", (int)A.r_kofi.x, (int)A.r_kofi.y, (int)A.r_kofi.w, (int)A.r_kofi.h, (int)ui.W));
@@ -1620,6 +1776,7 @@ static int cli(int argc, wchar_t** argv) {
         if (!p.empty()) { A.s.profile = _wtoi(p.c_str()); A.s.pick.clear(); }
         for (auto& kv : split(arg(L"--pick"), L',')) { auto q = split(kv, L'='); if (q.size() == 2) A.s.pick[narrow(q[0])] = _wtoi(q[1].c_str()); }
         if (wstr to = arg(L"--switch-profile"); !to.empty()) set_profile(_wtoi(to.c_str()));   // as in the window: keeps the upscaler
+        if (flag(L"--discard")) discard_changes();
         if (auto q = split(arg(L"--set-pick"), L'='); q.size() == 2) if (int t = tweak_index(narrow(q[0]).c_str()); t >= 0) set_pick(TWEAKS[t], _wtoi(q[1].c_str()));   // as a click does
         wstr lv = arg(L"--live"); if (!lv.empty()) A.s.live = lv == L"1";
         wstr cu = arg(L"--custom"); if (!cu.empty()) A.s.custom = replace_all(cu, L"\\n", L"\n");
@@ -1648,14 +1805,14 @@ static int cli(int argc, wchar_t** argv) {
         prep(i);
         for (auto& e : A.entries) out(e.file + L"|" + e.section + L"|" + e.key + L"=" + e.value + L"|" + widen(e.tweak) + (e.startup ? L"|startup" : L""));
         if (!A.entry_errors.empty()) out(L"errors " + A.entry_errors);
-        out(fmt(L"count %d pending %d profile %d", (int)A.entries.size(), pending_count(), detect_profile(A.s, *G(), A.caps)));
+        out(fmt(L"count %d pending %d profile %d live=%d", (int)A.entries.size(), pending_count(), detect_profile(A.s, *G(), A.caps), A.s.live));
         return 0;
     }
     if (!arg(L"--apply").empty()) {
         int i = game_arg(L"--apply"); if (i < 0) return 1;
         prep(i);
         bool live_added = false;
-        if (A.s.live && !live_state(*G()).installed && G()->anticheat.empty()) {
+        if (A.s.live && !live_state(*G()).installed && live_allowed(*G())) {
             wstr e;
             live_added = live_install(*G(), A.s, A.entries, nullptr, e);
             out(live_added ? L"live installed" : L"live error " + e);
@@ -1751,6 +1908,7 @@ static int cli(int argc, wchar_t** argv) {
         for (auto& row : r.rows) out(row.name + L"|" + row.wanted + L"|" + row.got + fmt(L"|%d|", row.stat) + row.note);
         out(L"caps rt=" + tri_s(A.caps.rt) + L" lumen=" + tri_s(A.caps.lumen_gi) + L" hwlumen=" + tri_s(A.caps.hw_lumen) + L" nanite=" + tri_s(A.caps.nanite) + L" readback=" + tri_s(A.caps.readback) + L" source=" + A.caps.source);
         out(fmt(L"pending %d status %d", pending_count(), A.status[i]));
+        out(L"helper " + A.live_err);
         return 0;
     }
     if (!arg(L"--engine").empty()) {   // --engine <id>: what Surreal found for a non-Unreal game
@@ -1807,6 +1965,8 @@ static int cli(int argc, wchar_t** argv) {
         out(fmt(L"textsize %d", clamp_text_size(_wtoi(arg(L"--textsize").c_str()))));
         wstr l; for (int t : TEXT_STOPS) l += fmt(L"%d ", t);
         out(L"stops " + l);
+        if (wstr sz = arg(L"--size"); !sz.empty())   // the zoom of a maximized window with that much room
+            out(fmt(L"zoom %.3f", maximized_zoom((float)_wtoi(sz.c_str()), (float)_wtoi(sz.c_str() + sz.find(L'x') + 1), clamp_text_size(_wtoi(arg(L"--textsize").c_str())))));
         return 0;
     }
     if (!arg(L"--scs-command").empty()) {   // what "Compile shaders now" would run for a game
@@ -1814,14 +1974,24 @@ static int cli(int argc, wchar_t** argv) {
         out(scs_command(A.games[i], L"scskiller.exe"));
         return 0;
     }
-    if (!arg(L"--hdr").empty()) {   // --do on|off (the switch), play, failed (a Play that didn't start the game), closed
+    if (!arg(L"--hdr").empty()) {   // --do on|off (the switch), play, failed (a Play that didn't start the game), closed, now (the HDR tab's button)
         int i = game_arg(L"--hdr"); if (i < 0) return 1;
         const Game& g = A.games[i];
         wstr what = arg(L"--do");
         wstr before = hdr_waiting_for();
-        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() : true;
+        bool ok = what == L"on" || what == L"off" ? set_hdr_switch(g, what == L"on") : what == L"play" ? hdr_before_play(g) : what == L"failed" ? (hdr_before_play(g), hdr_play_failed(before), true) : what == L"closed" ? hdr_put_back() && colors_finish() : what == L"colors" ? colors_reset() : what == L"now" ? hdr_turn(!hdr_state().on) : true;
         HdrState h = hdr_state();
         out(fmt(L"ok=%d supported=%d on=%d switch=%d waiting=%s game=%d renodx=%d", ok, h.supported, h.on, hdr_switch(g), hdr_waiting_for().c_str(), game_hdr(g), renodx_installed(g)));
+        return 0;
+    }
+    if (!arg(L"--dlssx").empty()) {   // --do look, or what DLSSX is asked, such as "--swap {game}"
+        int i = game_arg(L"--dlssx"); if (i < 0) return 1;
+        wstr exe = dlssx_exe(), what = arg(L"--do"), err; std::vector<wstr> lines;
+        if (exe.empty()) { out(L"no DLSSX"); return 1; }
+        if (what != L"look") dlssx_run(exe, A.games[i], what, lines, err);
+        DlssxGame d = dlssx_look(exe, A.games[i]);
+        program_read(A.games[i]);
+        out(L"preset=" + d.preset + L" scale=" + d.scale + L" dll=" + d.dll + fmt(L" originals=%d blocked=%d old=%d mod=%d error=", d.originals, d.blocked, compare_versions(dlssx_version(exe), DLSSX_MIN) < 0, dlss_from_mod(A.games[i])) + (err.empty() ? d.error : err));
         return 0;
     }
     if (!arg(L"--upscalers").empty()) {
@@ -1842,7 +2012,7 @@ static int cli(int argc, wchar_t** argv) {
         int w = _wtoi(sz.c_str()), h = _wtoi(sz.c_str() + sz.find(L'x') + 1);
         int gi = arg(L"--game").empty() ? -1 : find_game(arg(L"--game"));
         A.search = arg(L"--search");
-        if (!arg(L"--profile").empty() && gi >= 0) { select_game(gi); A.s.profile = _wtoi(arg(L"--profile").c_str()); A.s.pick.clear(); save_selection(*G(), A.s); }
+        if (!arg(L"--profile").empty() && gi >= 0) prep(gi);
         if (flag(L"--tech")) A.show_tech = true;
         return shot(arg(L"--shot"), gi, _wtoi(arg(L"--tab", L"0").c_str()), w, h, (float)_wtof(arg(L"--scale", L"1").c_str()), flag(L"--settings"), arg(L"--dialog"), (float)_wtof(arg(L"--scroll", L"0").c_str()));
     }
@@ -1851,7 +2021,7 @@ static int cli(int argc, wchar_t** argv) {
 }
 
 // ---------------------------------------------------------------- entry
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_STANDARD_CLASSES }; InitCommonControlsEx(&icc);
@@ -1884,14 +2054,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (uninstall) return run_uninstall(nullptr, 0, -1) ? 0 : 1;
     if (cli_mode) { int r = cli(argc, argv); if (g_out) fclose(g_out); return r; }
     // One window: bring an open one forward.
-    if (HWND other = upd_from ? nullptr : FindWindowW(CLASS, nullptr)) { ShowWindow(other, SW_RESTORE); SetForegroundWindow(other); return 0; }
+    if (HWND other = upd_from ? nullptr : FindWindowW(CLASS, nullptr)) { if (IsIconic(other)) ShowWindow(other, SW_RESTORE); SetForegroundWindow(other); return 0; }
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.style = CS_DBLCLKS; wc.lpfnWndProc = wnd; wc.hInstance = inst; wc.lpszClassName = CLASS;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, 0);
     wc.hbrBackground = CreateSolidBrush(RGB(13, 15, 19));
     RegisterClassExW(&wc);
-    // Opens at the default size for the text size, at its last place (top-left corner) when that is still on a screen.
+    // Opens maximized, on the screen it was last on. Restored, it has the default size for the text size at its last place.
     POINT at = { 0, 0 }; bool placed = false;
     auto wp = split(ini_read(app_ini(), L"App", L"Window"), L' ');
     if (wp.size() >= 2) { at = POINT{ _wtoi(wp[0].c_str()), _wtoi(wp[1].c_str()) }; placed = MonitorFromPoint(at, MONITOR_DEFAULTTONULL) != nullptr; }
@@ -1902,7 +2072,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (!h) return 1;
     A.dpi = GetDpiForWindow(h) / 96.f;
     size_to_default(h, placed);
-    ShowWindow(h, show == SW_SHOWMAXIMIZED ? SW_SHOWNORMAL : show);
+    ShowWindow(h, SW_SHOWMAXIMIZED);
     UpdateWindow(h);
     start_scan();
     if (first_run) post_ui([] { first_run_flow(); });

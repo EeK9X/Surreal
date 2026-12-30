@@ -62,7 +62,7 @@ wstr launch_uri(const Game& g, const wstr& args);   // through the game's store;
 wstr launch_game(const Game& g, const wstr& args);   // returns an error text, empty on success
 
 // ---------------------------------------------------------------- tweak catalog
-enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_COUNT };
+enum Cat { C_STUTTER, C_CLARITY, C_QUALITY, C_LIGHTING, C_INPUT, C_UPSCALER, C_IMPROVE, C_COUNT };
 enum Need : unsigned { N_RT = 1, N_LUMEN = 2, N_NANITE = 4, N_HWRT_LUMEN = 8, N_NO_LUMEN = 16, N_DX12 = 32,
                       N_DLSS_RR = 64,      // the game ships DLSS Ray Reconstruction and this PC has an NVIDIA card
                       N_VRAM12 = 128,      // not preset below 12 GB of graphics memory (shown with a warning)
@@ -74,6 +74,7 @@ enum TFlag : unsigned { F_COSTLY = 1, F_EXPERIMENTAL = 2, F_MENU = 4, F_ULTRAWID
                         F_LAG = 64,        // adds some input lag
                         F_DLSS = 128,      // needs DLSS chosen in the game's menu
                         F_KEEP = 512,      // the user's own choice: presets leave it alone, and it stays when switching between them
+                        F_OWN = 1024,      // like F_KEEP for presets, for one of the Improvements
                         F_ARGS = 256 };    // a launch option: only when the game is started from Surreal
 enum Profile { P_GAME, P_FIXES, P_RECOMMENDED, P_MAX, P_CUSTOM, P_STUTTER, P_COUNT };   // saved as numbers: new ones go last
 
@@ -119,6 +120,7 @@ struct Selection {
     std::map<str, int> pick;     // tweak id -> choice
     wstr custom;                 // Advanced: extra lines (same syntax as the catalog)
     bool live = false;           // Live mode (UE4SS + Surreal's Lua mod)
+    bool live_after_off = false;   // the preset Off took the in-game check out; the next preset brings it back
     bool lock_file = true;       // set Engine.ini read-only after writing
     bool device_profile = true;  // also write CVars into DeviceProfiles.ini (beats the game's device profile)
     bool console = false;        // unlock the in-game console (Live mode)
@@ -134,7 +136,8 @@ bool save_selection(const Game& g, const Selection& s);   // false: not all of i
 Caps load_caps(const Game& g);
 void save_caps(const Game& g, const Caps& c);
 int effective_choice(const Tweak& t, const Selection& s, const Game& g, const Caps& c);
-void keep_own_picks(Selection& s);               // drops the picks a preset replaces, keeps the F_KEEP ones
+void keep_own_picks(Selection& s);               // drops the picks a preset replaces, keeps the F_KEEP and F_OWN ones
+bool dlss_from_mod(const Game& g);               // DLSS files in the folder of a game that can't use them itself
 int detect_profile(const Selection& s, const Game& g, const Caps& c);   // P_CUSTOM when picks differ from every preset
 bool hw_lumen_active(const Selection& s, const Game& g, const Caps& c);
 int pool_mb();                                   // texture pool for this PC's graphics card, 0 if unknown
@@ -231,10 +234,12 @@ struct LiveState {
     bool present() const { return installed || ours; }   // something of Surreal's to take out
 };
 LiveState live_state(const Game& g);
+bool live_allowed(const Game& g);                // false: anti-cheat, or a game the helper crashes
 wstr live_problem(const LiveState& s);           // from UE4SS.log: why it didn't start, empty if it did
 // Downloads (or reuses) UE4SS, installs it with Surreal's mod. progress(text, fraction)
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err);
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err);
+bool live_pause_scale(const Game& g, bool pause);   // for the proof test
 bool live_remove(const Game& g, wstr& err);
 wstr ue4ss_cache_dir();
 void delete_ue4ss_cache();
@@ -248,21 +253,30 @@ bool game_has_file(const Game& g, const wchar_t* file_name);               // fr
 bool nvidia_gpu();
 
 // ---------------------------------------------------------------- Windows HDR (hdr.cpp)
-struct HdrState { bool supported = false, on = false; wstr screen; };
+struct HdrState { bool supported = false, on = false, colors = false; wstr screen; };   // colors: Windows manages color for apps
 HdrState hdr_state();                            // the main screen
 bool hdr_switch(const Game& g);                  // turn Windows HDR on for this game (Experimental, off by default)
 bool set_hdr_switch(const Game& g, bool on);
+bool hdr_turn(bool on);                          // now, by hand. This and the next three can wait for the screen for seconds: not on the window's thread
 bool hdr_before_play(const Game& g);             // false: it's wanted but couldn't be turned on
 wstr hdr_waiting_for();                          // the program Surreal turned HDR on for; empty: nothing to put back
 bool hdr_put_back();                             // off again, if Surreal turned it on
+bool colors_reset();                            // Windows' color management off and on again: it can stop working after HDR. Waits, like the ones above
+bool colors_waiting();                          // that's still to be done for a screen after HDR
+bool colors_finish();                           // does it. False: not everywhere, for example a screen isn't connected
 void hdr_play_failed(const wstr& before);        // the game didn't start: back to what hdr_waiting_for said before Play
+// Improvements outside the settings files (improve.cpp)
+bool has_movies(const Game& g);                 // intro videos that only go away by renaming them
+bool movies_off(const Game& g);                 // Surreal renamed them
+bool set_movies(const Game& g, bool off, wstr& err);
 Tri game_hdr(const Game& g);                     // the game's own HDR switch, from its settings file
 bool renodx_installed(const Game& g);
 
 // ---------------------------------------------------------------- stutter measurement (PresentMon, MIT, Intel; downloaded once)
+#define SURREAL_OFF L"Surreal off"
 struct Run {
     unsigned long long when = 0;   // file time
-    wstr label;                    // the settings in effect ("Game's own settings", "Recommended", ...)
+    wstr label;                    // the settings in effect (SURREAL_OFF, "Recommended", ...)
     double seconds = 0, avg_fps = 0, low1 = 0, low01 = 0, stutter_pct = 0, worst_ms = 0;
     int frames = 0, stutters = 0, freezes = 0;
 };
@@ -283,6 +297,14 @@ wstr scs_cli();
 wstr scs_command(const Game& g, const wstr& cli);
 bool scs_compile(const Game& g, wstr& err);
 bool scs_cache_size(wstr& err);
+// DLSSX: EeK's own app for DLSS files and the NVIDIA driver's DLSS settings. Surreal only runs the copy the user picked, and DLSSX keeps
+// what it changes and undoes it itself.
+extern const wchar_t* const DLSSX_MIN;   // the oldest version Surreal works with
+struct DlssxGame { wstr id, preset, scale, dll, error; bool originals = false, blocked = false; };   // originals: it can put files back; blocked: anti-cheat, or files it doesn't manage
+wstr dlssx_exe();
+wstr dlssx_version(const wstr& exe);
+bool dlssx_run(const wstr& exe, const Game& g, const wstr& command, std::vector<wstr>& lines, wstr& err);   // {game} becomes its folder. Waits for it.
+DlssxGame dlssx_look(const wstr& exe, const Game& g);
 wstr uuu_client();                       // UuuClient.exe chosen once, empty if none
 void set_uuu_client(const wstr& p);
 wstr uuu_command_line(const std::vector<Entry>& entries);   // commands chained with '|'

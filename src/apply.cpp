@@ -322,13 +322,13 @@ bool settle_folder(const Game& g, wstr& err) { return leave_old_folder(g, err) &
 ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     if (!g.unreal()) return apply_other(g, s, c);
     ApplyResult r;
-    if (g.config_dir.empty()) { r.ok = false; r.error = L"Surreal doesn't know where this game keeps its settings yet. Start the game once, then come back."; return r; }
-    if (game_running(g)) { r.ok = false; r.error = L"Close the game first. It can rewrite its config files when it exits, and settings take effect at the next start."; return r; }
+    if (g.config_dir.empty()) { r.ok = false; r.error = L"Start the game once first, so Surreal can find its settings."; return r; }
+    if (game_running(g)) { r.ok = false; r.error = L"Close the game first. Settings take effect at its next start."; return r; }
     if (!settle_folder(g, r.error)) { r.ok = false; return r; }
     program_read(g);
     if (!program_known(g))
         for (int i = 0; i < TWEAK_COUNT; ++i) if (auto it = s.pick.find(TWEAKS[i].id); (TWEAKS[i].flags & F_KEEP) && it != s.pick.end() && it->second > 0) {
-            r.ok = false; r.error = L"Surreal can't read this game's program right now, so it can't tell which upscalers it has. If the game is updating, try again when that's done."; return r;
+            r.ok = false; r.error = L"Surreal can't read this game's program. If it's updating, try again afterwards."; return r;
         }
     wstr errs;
     std::vector<Entry> es = build_entries(g, s, c, &errs);
@@ -383,11 +383,12 @@ ApplyResult apply_game(const Game& g, const Selection& s, const Caps& c) {
     // A game update can add anti-cheat later: then the in-game check comes out, whatever the setting says.
     {
         LiveState ls = live_state(g);
-        bool on = s.live && g.anticheat.empty();
+        bool on = s.live && live_allowed(g);
         wstr le;
         if (on && ls.installed) live_write_list(g, s, es, le);
         else if (!on && ls.present()) live_remove(g, le);
         r.error = le;
+        if (!set_movies(g, effective_choice(TWEAKS[tweak_index("intros")], s, g, c) > 0, le)) r.error += (r.error.empty() ? L"" : L"\n\n") + le;
     }
     for (auto& e : es) if (!ieq(e.file, L"DeviceProfiles")) ++r.count;
     wstr sig = L"1", when = fmt(L"%llu", now_ft());   // Signature: only whether it's there counts
@@ -403,6 +404,7 @@ ApplyResult restore_game(const Game& g) {
     ApplyResult r;
     if (g.config_dir.empty()) return r;
     if (game_running(g)) { r.ok = false; r.error = L"Close the game first."; return r; }
+    if (!set_movies(g, false, r.error)) { r.ok = false; return r; }
     if (!leave_old_folder(g, r.error) || !take_out(g, r.files, r.error)) { r.ok = false; r.files.clear(); return r; }
     if (LiveState ls = live_state(g); ls.present()) { wstr e; if (!live_remove(g, e)) r.error = e; }
     ini_write(game_file(g, L".ini"), L"Applied", L"Signature", nullptr);
@@ -430,7 +432,10 @@ bool proof_test(const Game& g, bool on, wstr& err) {
         if (!on && t.blank() && ini_read(gf, L"Created", f) == L"1") { c.gone = true; c.now.clear(); }
         changes.push_back(c);
     }
-    return (!on || make_backup(g, err)) && commit(changes, err);
+    if (on && !make_backup(g, err)) return false;
+    if (!live_pause_scale(g, on)) { err = L"Couldn't write the in-game check's list in the game folder."; return false; }
+    if (!commit(changes, err)) { live_pause_scale(g, !on); return false; }
+    return true;
 }
 
 // ---------------------------------------------------------------- verification

@@ -169,7 +169,7 @@ wstr launch_args_for(const Selection& s, const std::vector<Entry>& entries) {
     return a;
 }
 
-static const wchar_t* NO_RECORD = L"Surreal couldn't save its record of the original lines, so it stopped. Is the disk full?";
+static const wchar_t* NO_RECORD = L"Surreal couldn't save the original lines, so it stopped. Is the disk full?";
 
 // ---------------------------------------------------------------- Ishimura Patch
 bool ishimura_game(const Game& g) { return g.engine == E_FROSTBITE && ieq(file_part(g.exe), L"Dead Space.exe"); }
@@ -226,7 +226,7 @@ bool ishimura_switch_loader(const Game& g, wstr& err) {
         log_line(L"Ishimura Patch: dinput8.dll renamed back to winmm.dll in " + d);
         return true;
     }
-    err = s.loader.empty() ? L"Ishimura Patch's loader (winmm.dll) isn't in the game folder. Install the patch again from its page."
+    err = s.loader.empty() ? L"Ishimura Patch's winmm.dll is missing. Install the patch again."
                            : L"The patch already uses " + s.loader + L", and Surreal didn't rename it, so it leaves it alone.";
     return false;
 }
@@ -285,7 +285,7 @@ static wstr write_failed(const Game& g, const wstr& path) {
     if (g.store == ST_XBOX || contains_i(path, L"\\WindowsApps\\"))
         return L"Couldn't write " + path + L". Xbox app games are locked by Windows, so Surreal can't change their files.";
     if (contains_i(path, L"\\Program Files"))
-        return L"Couldn't write " + path + L". Games under Program Files need administrator rights: close Surreal, right-click Surreal.exe, choose \"Run as administrator\" and try again.";
+        return L"Couldn't write " + path + L". Right-click Surreal.exe, choose \"Run as administrator\" and try again.";
     return L"Couldn't write " + path + L". Is the file open in another program, or marked read-only?";
 }
 // Key of a line in this file's format; empty for comments, headers and blanks.
@@ -588,7 +588,7 @@ Report other_report(const Game& g, const std::vector<Entry>& wanted) {
     for (auto& e : wanted) {
         VRow row; row.name = e.key; row.wanted = e.value.empty() ? L"On" : e.value; row.tweak = e.tweak; row.stat = V_NOT_CHECKED;
         if (ieq(e.file, L"Args")) row.note = L"A launch option: only when the game is started with Play in Surreal";
-        else if (g.engine == E_FROSTBITE) row.note = L"Frostbite doesn't report settings back. Run the proof test under Verify to see that the game reads the file.";
+        else if (g.engine == E_FROSTBITE) row.note = L"Frostbite doesn't report settings back. Run the proof test under Verify.";
         else row.note = L"Not in the game's log";
         if (fresh && e.tweak == "u_api") {
             wstr want = e.key == L"-force-d3d11" ? L"DirectX 11" : e.key == L"-force-d3d12" ? L"DirectX 12" : e.key == L"-force-vulkan" ? L"Vulkan" : wstr();
@@ -598,7 +598,7 @@ Report other_report(const Game& g, const std::vector<Entry>& wanted) {
         if (fresh && e.tweak == "u_gfxjobs" && ieq(e.key, L"gfx-enable-gfx-jobs") && !u.jobs.empty()) {
             row.wanted = L"On"; row.got = u.jobs == L"on" ? L"On" : L"Off";
             row.stat = u.jobs == L"on" ? V_CONFIRMED : V_OVERRIDDEN;
-            row.note = row.stat == V_CONFIRMED ? L"" : L"The game didn't turn graphics jobs on. Its Unity version or graphics API may not support them.";
+            row.note = row.stat == V_CONFIRMED ? L"" : L"The game didn't turn this on. It may not support it.";
         }
         r.rows.push_back(row);
     }

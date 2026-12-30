@@ -3,7 +3,7 @@
 #include "surreal.h"
 #include "ui.h"
 
-enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP };   // drawn in tab_order (views.cpp); numbers kept for --tab
+enum Tab { TAB_OVERVIEW, TAB_STUTTER, TAB_CLARITY, TAB_QUALITY, TAB_LIGHTING, TAB_INPUT, TAB_VERIFY, TAB_TOOLS, TAB_ADVANCED, TAB_MYSETUP, TAB_UPSCALER, TAB_HDR, TAB_IMPROVE };   // grouped in GROUPS (views.cpp); numbers kept for --tab
 enum BtnKind { K_PRIMARY, K_SECONDARY, K_GHOST, K_DANGER };
 enum GameStatus { GS_NONE, GS_APPLIED, GS_VERIFIED, GS_WARN };
 
@@ -22,8 +22,12 @@ struct Dialog {
 
 static const float GRIP = 16;       // size of the bottom-right resize grip, in design units
 #define KOFI_TEXT L"Support me on Ko-fi: ko-fi.com/eek9x"
+#define GUIDE_URL L"https://github.com/EeK9X/Surreal/blob/main/docs/GUIDE.md#"
 #define KOFI_URL L"https://ko-fi.com/eek9x"
 
+enum { STRIP_TABS, STRIP_PAGES };   // the main tabs; the pages of the tab in use
+struct TabDrag { int strip = -1, key = -1; bool on = false; };
+struct TabMenu { int strip = -1, key = -1; float x = 0, y = 0; };
 struct AppState {
     HWND hwnd = nullptr;
     float scale = 1;                // pixels per design unit: dpi * zoom
@@ -51,6 +55,11 @@ struct AppState {
     float body_scroll = 0, body_max = 0, side_scroll = 0, side_max = 0;
     wstr search;
     std::unique_ptr<Dialog> dlg;
+    bool presets_open = false;      // the preset cards, opened from the bar on the other tabs
+    TabDrag drag;                   // a tab being moved
+    std::vector<wstr> order[2];     // of each strip, by name: read once, saved on each change
+    TabMenu tab_menu;               // right-click on a tab
+    std::vector<std::pair<wstr, R>> spots;   // where tabs and presets are in a picture (tests press them)
     wstr toast; ULONGLONG toast_until = 0; int toast_kind = 0;
     wstr tip; float tip_x = 0, tip_y = 0;   // tooltip under the mouse this frame
     wstr tip_shown; ULONGLONG tip_since = 0; // the tooltip text being timed: shows after 500 ms, hides after 8 s
@@ -74,6 +83,7 @@ struct AppState {
     ULONGLONG measure_t0 = 0, measure_ms = 0;
     std::vector<Upscaler> upscalers;
     HdrState hdr;                   // Windows HDR on the main screen
+    bool hdr_busy = false;          // it's being switched
     bool hdr_play = false, renodx = false;   // for the selected game: the HDR switch; RenoDX is in its folder
     Tri game_hdr = T_UNKNOWN;       // the game's own HDR setting
     // other engines (refreshed with the rest in refresh_derived)
@@ -90,6 +100,11 @@ struct AppState {
     std::vector<wstr> backups;      // newest first
     // Other tools: looked for when a game is picked and when the window gets the focus (find_tools)
     wstr scs, uuu;                  // SCSKiller's folder, UuuClient.exe; empty if not found
+    wstr dlssx, dlssx_version;      // DLSSX.exe picked by the user
+    bool dlssx_old = false;         // too old to work with
+    bool dlssx_busy = false;        // it's running for Surreal
+    bool dlssx_stale = false;       // ask again: it may have changed something meanwhile
+    DlssxGame dlssx_now;            // what it said about the selected game
     bool uuu_dump = false;          // UUU left a dump next to the game
     bool live_left = false;         // the game has anti-cheat now, but the in-game check is still in it
     wstr proof_result;              // "yes" / "no" / "" from the last proof test (read once per refresh, not per frame)
@@ -107,7 +122,7 @@ struct AppState {
     wstr my_prev;                   // when the previous copy was saved (file time text), empty if none
 };
 extern AppState A;
-enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE };   // the window's timers
+enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE, TM_ANIM };   // the window's timers
 
 Game* G();
 void select_game(int i);
@@ -116,6 +131,8 @@ int pending_count();
 bool tweak_changed(const Tweak& t);
 void set_pick(const Tweak& t, int choice);
 void set_profile(int p);
+std::vector<wstr> tab_order(const wchar_t* key, const std::vector<wstr>& all);   // the saved order; tabs it doesn't know go after their usual neighbor
+void save_tab_order(const wchar_t* key, const std::vector<wstr>& order);         // empty: back to the usual one
 bool save_sel();                   // the selected game's choices, then refresh_derived. False: they couldn't be read before, so the change wasn't kept
 void discard_changes();
 void do_apply(bool play_after);
@@ -134,7 +151,8 @@ void apply_theme_pref();
 #define TEXT_STOP_COUNT 5
 extern const int TEXT_STOPS[TEXT_STOP_COUNT];   // Settings > Text size: the 5 stops, 100% in the middle
 int clamp_text_size(int percent);   // a stop; 175% and 200% (older versions) become 150%, anything else 100%
-void set_text_size(int percent);  // saves it and resizes the window to that size's default at once
+void set_text_size(int percent);  // saves it and shows it at once
+void reset_window();              // not maximized, at the text size's default size
 void proof_start();
 void proof_end(int result);    // 0: cancel, 1: looked blurry, 2: looked normal
 void toggle_live(bool on);
@@ -143,6 +161,10 @@ void restore_game_flow();
 void copy_uuu_commands();
 void pick_uuu_client();
 void pick_scskiller();
+void pick_dlssx();
+void dlssx_look_if_needed();
+void dlssx_set(const wchar_t* option, const wstr& value);   // the game's NVIDIA driver settings
+void dlssx_files_flow(bool update);     // the game's DLSS files: update them, or put the originals back
 void update_status(int i);
 void measure_flow();
 void measure_stop();
@@ -150,6 +172,8 @@ void clear_runs_flow();
 void game_settings_flow();
 void rescan_upscalers();
 void toggle_hdr_switch();
+void turn_hdr(bool on);           // Windows HDR now
+void reset_colors();              // Windows' color management off and on again
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)
 void ishimura_switch_flow();
 void rebuild_cache_flow();

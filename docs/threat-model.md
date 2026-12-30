@@ -7,7 +7,7 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 - **Your files.** Surreal changes only the files in the README's "Writes outside its folder" table, makes a backup first, and can put them back. If a backup or a write fails, nothing is changed. It deletes only what it made.
 - **Your game accounts.** Nothing is ever loaded into a game that has anti-cheat.
 - **Your settings.** Updates, uninstall and moving the settings backup must not lose them.
-- **Your display.** Surreal changes Windows HDR only with the experimental switch on, notes it first, and turns off only what it turned on, also after a crash.
+- **Your display.** Surreal changes Windows HDR only when you press the button for it or with the experimental switch on. For the switch it notes the change first, and turns off only what it turned on, also after a crash.
 - **Your PC.** Nothing Surreal downloads may run unless it's the exact file it expects.
 
 ## Where outside input comes in
@@ -19,6 +19,7 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 | Game folders and store files (names, paths, versions) | Read as plain data. Names are cleaned before they go into a command line. |
 | Game settings files | Edited line by line; every other byte stays as it is. A file Surreal can't read, or couldn't write back exactly, is left alone. |
 | Advanced lines you type | Checked for form, then written to that game's settings files and nowhere else. |
+| DLSSX's answers | Read as text and shown, never run. |
 | Reports from the in-game check and PresentMon | Read as text and shown, never run. |
 
 ## What is trusted
@@ -26,7 +27,7 @@ What Surreal protects, from whom, and what it leaves out on purpose. Read it bef
 - Windows, and GitHub over HTTPS.
 - This repository and the people who can publish from it.
 - The one UE4SS release and the one PresentMon release Surreal is built to use.
-- Programs you installed yourself and open through Surreal: SCSKiller, UUU, game launchers.
+- Programs you installed yourself and open through Surreal: SCSKiller, UUU, game launchers, and the copy of DLSSX you picked. Surreal never looks for DLSSX itself, because it runs it without a window.
 
 ## Administrator rights
 

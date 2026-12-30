@@ -112,7 +112,7 @@ void Ui::begin() {
 }
 void Ui::end() {
     last_hits = hits; last_tips = tips;
-    clicked = 0;
+    clicked = rclicked = 0;
     wheel = 0;
 }
 bool Ui::hit(int id, const R& r0, bool hand) {
@@ -296,8 +296,8 @@ void Ui::icon(Icon i, float cx, float cy, float sz, Col c, float w) {
     }
     case I_TARGET: ring(cx, cy, 6.3f * u, c, w); ring(cx, cy, 3.2f * u, c, w); circle(cx, cy, 1 * u, c); return;
     case I_SHIELD: p.move(X(8), Y(1.5f)); p.to(X(13.5f), Y(3.5f)); p.to(X(13.5f), Y(8)); p.to(X(8), Y(14.5f)); p.to(X(2.5f), Y(8)); p.to(X(2.5f), Y(3.5f)); p.close(); break;
-    case I_REFRESH: p.move(X(13), Y(8)); p.arc(X(8), Y(3), 5 * u, false, true); p.move(X(8), Y(3)); p.to(X(10.5f), Y(1.2f)); p.move(X(8), Y(3)); p.to(X(10.5f), Y(4.8f)); break;
-    case I_RESTORE: p.move(X(3), Y(8)); p.arc(X(8), Y(13), 5 * u, false, true); p.move(X(3), Y(8)); p.to(X(1.3f), Y(5.5f)); p.move(X(3), Y(8)); p.to(X(5.5f), Y(6.5f)); break;
+    case I_REFRESH: p.move(X(13), Y(8)); p.arc(X(8), Y(3), 5 * u, true, true); p.move(X(8), Y(3)); p.to(X(5.5f), Y(1.2f)); p.move(X(8), Y(3)); p.to(X(5.5f), Y(4.8f)); break;
+    case I_RESTORE: p.move(X(3), Y(8)); p.arc(X(8), Y(13), 5 * u, true, true); p.move(X(3), Y(8)); p.to(X(1.3f), Y(5.5f)); p.move(X(3), Y(8)); p.to(X(5.5f), Y(6.5f)); break;
     case I_COPY: stroke(R(X(5), Y(5), 9 * u, 9 * u), c, 2 * u, w); p.move(X(3), Y(10.5f)); p.to(X(2), Y(10.5f)); p.to(X(2), Y(2)); p.to(X(10.5f), Y(2)); p.to(X(10.5f), Y(3)); break;
     case I_TOOL: p.move(X(3), Y(13)); p.to(X(8.5f), Y(7.5f)); p.draw(c, w * 1.6f); ring(X(10.5f), Y(5.5f), 3 * u, c, w); return;
     case I_LOCK: stroke(R(X(3), Y(7), 10 * u, 7.5f * u), c, 2 * u, w); p.move(X(5.2f), Y(7)); p.to(X(5.2f), Y(5)); p.arc(X(10.8f), Y(5), 2.8f * u); p.to(X(10.8f), Y(7)); break;

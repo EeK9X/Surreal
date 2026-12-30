@@ -25,7 +25,7 @@ REFramework (by praydog)
   links to its official releases page.
 
 Universal Unreal Engine Unlocker (UUU)
-  A separate paid app by Otis_Inf. Not included. Surreal finds it if you have it and prepares commands for it.
+  A separate app by Otis_Inf (version 3 is free, newer ones are paid). Not included. Surreal finds it if you have it and prepares commands for it.
 
 Ideas, not code
   Some fixes follow published findings: Digital Foundry (Star Wars Jedi: Survivor's interpolated rendering and

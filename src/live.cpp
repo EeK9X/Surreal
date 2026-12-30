@@ -105,6 +105,7 @@ local function pass()
         local want = num(it.value)
         local got = read(it.name)
         if first then it.before = got end
+        if want ~= nil and same(got, want) then it.tries = 0 end   -- it held: the game changing it again later is a new start
         if it.kind == "S" and want ~= nil and not same(got, want) and it.tries < 5 then
             exec(it.name .. " " .. it.value)
             it.tries = it.tries + 1
@@ -149,8 +150,13 @@ LiveState live_state(const Game& g) {
     s.installed = s.ue4ss && is_file(mod_dir(s) + L"Scripts\\main.lua");
     return s;
 }
-// Why the helper didn't start, from UE4SS.log. Read again only when the log changed. For the window's thread.
+// Dead Island 2's engine is changed so much that UE4SS 4.0.0 looks for functions in the wrong places and crashes while starting.
+bool live_allowed(const Game& g) { return g.anticheat.empty() && !ieq(g.project, L"DeadIsland"); }
+// Why the helper didn't start, or that it crashed the game. The log is read again only when it changed. For the window's thread.
 wstr live_problem(const LiveState& s) {
+    // UE4SS leaves a crash_*.dmp next to itself. One from before the last Apply is an old story.
+    if (s.installed) for (auto& f : list_dir(s.ue4ss_dir, L"crash_*.dmp"))
+        if (file_time(s.ue4ss_dir + f) > file_time(mod_dir(s) + L"list.txt")) return L"it crashed with the game. Switch this off and press Apply.";
     static wstr path, found; static unsigned long long when = 0, size = 0;
     wstr p = s.ue4ss_dir + L"UE4SS.log";
     if (s.ue4ss_dir.empty() || !is_file(p)) return wstr();
@@ -214,7 +220,7 @@ static bool ensure_ue4ss(wstr& extracted, const std::function<void(const wstr&, 
     }
     if (!genuine(zip)) {
         if (local.empty()) delete_file(zip);
-        err = L"The UE4SS download didn't match the official file, so Surreal didn't use it. Try again later.";
+        err = L"The UE4SS download wasn't the official file, so it wasn't used. Try again.";
         return false;
     }
     if (progress) progress(L"Unpacking helper", 1);
@@ -295,6 +301,21 @@ static bool write_mods_txt(const wstr& dir, bool own, bool include, bool console
     } else if (t.blank()) return delete_file(t.path);
     return t.bytes() == before || write_file(t.path, t.bytes());
 }
+static const char* PAUSED = "#proof# ";
+// The proof test shows the settings file's 25% resolution, so the mod must not set its own over it meanwhile.
+bool live_pause_scale(const Game& g, bool pause) {
+    LiveState st = live_state(g);
+    wstr f = mod_dir(st) + L"list.txt", err;
+    TextFile t;
+    if (!st.installed || !is_file(f)) return true;
+    if (!t.load(f, err)) return false;
+    wstr mark = widen(PAUSED);
+    for (auto& l : t.lines) {
+        if (starts_with_i(l, mark)) l = l.substr(mark.size());
+        if (pause && l.find(L"\tr.ScreenPercentage\t") == 1) l = mark + l;
+    }
+    return write_file(f, t.bytes());
+}
 bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>& entries, wstr& err) {
     LiveState st = live_state(g);
     if (!st.installed) { err = L"Live mode isn't installed in this game."; return false; }
@@ -303,6 +324,7 @@ bool live_write_list(const Game& g, const Selection& s, const std::vector<Entry>
         if (ieq(e.file, L"DeviceProfiles")) continue;
         bool engine_cvar = ieq(e.file, L"Engine") && (ieq(e.section, L"SystemSettings") || ieq(e.section, L"ConsoleVariables")) && e.key.find(L'.') != wstr::npos;
         if (!engine_cvar) continue;
+        if (ieq(e.key, L"r.ScreenPercentage") && proof_test_on(g)) o += PAUSED;
         o += narrow((e.cvar && !e.startup ? L"S\t" : L"V\t") + e.key + L"\t" + e.value) + "\n";
     }
     if (!write_file(mod_dir(st) + L"list.txt", o)) { err = L"Couldn't write Live mode's list in the game folder."; return false; }
@@ -342,8 +364,9 @@ static bool remove_ours(const Game& g) {
 }
 bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& entries, const std::function<void(const wstr&, double)>& progress, wstr& err) {
     if (!g.anticheat.empty()) { err = L"Live mode isn't available for games with anti-cheat (" + g.anticheat + L")."; return false; }
+    if (!live_allowed(g)) { err = L"The in-game check isn't available for this game: its helper (UE4SS) crashes it."; return false; }
     if (game_running(g)) { err = L"Close the game first."; return false; }
-    if (!dir_writable(g.bin_dir)) { err = L"Surreal can't write to the game's folder (" + g.bin_dir + L"). Run Surreal as administrator for this game, or move the game out of a protected folder."; return false; }
+    if (!dir_writable(g.bin_dir)) { err = L"Surreal can't write to the game's folder (" + g.bin_dir + L"). Run Surreal as administrator, or move the game."; return false; }
     if (!settle_folder(g, err)) return false;   // so uninstall knows about it, whatever happens next
     LiveState st = live_state(g);
     if (!st.ue4ss) {
@@ -351,7 +374,7 @@ bool live_install(const Game& g, const Selection& s, const std::vector<Entry>& e
         wstr ex;
         if (!ensure_ue4ss(ex, progress, err)) return false;
         if (progress) progress(L"Adding Surreal's mod to the game", 1);
-        if (exists(g.bin_dir + PROXY)) { err = L"Another mod already uses dwmapi.dll in this game's folder, so UE4SS can't load. Remove that mod first, or install UE4SS yourself."; return false; }
+        if (exists(g.bin_dir + PROXY)) { err = L"Another mod uses dwmapi.dll in this game's folder. Remove it first."; return false; }
         wstr dir = g.bin_dir + L"ue4ss\\";
         std::vector<wstr> all, files;
         list_tree(ex, L"", all);
