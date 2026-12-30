@@ -283,6 +283,7 @@ void Ui::icon(Icon i, float cx, float cy, float sz, Col c, float w) {
     case I_PLAY: p.move(X(5), Y(3.5f), true); p.to(X(13), Y(8)); p.to(X(5), Y(12.5f)); p.close(); p.draw(c, w, true); return;
     case I_FOLDER: p.move(X(2), Y(4)); p.to(X(6.5f), Y(4)); p.to(X(8), Y(5.5f)); p.to(X(14), Y(5.5f)); p.to(X(14), Y(12.5f)); p.to(X(2), Y(12.5f)); p.close(); break;
     case I_SEARCH: ring(X(7), Y(7), 4.2f * u, c, w); line(X(10.2f), Y(10.2f), X(13.5f), Y(13.5f), c, w); return;
+    case I_CHEVRON_D: p.move(X(3.5f), Y(6)); p.to(X(8), Y(10.5f)); p.to(X(12.5f), Y(6)); break;
     case I_CHEVRON_R: p.move(X(6), Y(3.5f)); p.to(X(10.5f), Y(8)); p.to(X(6), Y(12.5f)); break;
     case I_BOLT: p.move(X(9.5f), Y(1.5f)); p.to(X(3.5f), Y(9)); p.to(X(8), Y(9)); p.to(X(6.5f), Y(14.5f)); p.to(X(12.5f), Y(7)); p.to(X(8), Y(7)); p.close(); break;
     case I_EYE:

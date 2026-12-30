@@ -50,6 +50,7 @@ struct AppState {
     unsigned long long applied_when = 0;
     int tab = TAB_OVERVIEW;
     bool settings_open = false;
+    bool credits_open = false;      // the Credits line in About
     bool scanning = false;
     wstr scan_text;
     float body_scroll = 0, body_max = 0, side_scroll = 0, side_max = 0;
@@ -179,6 +180,8 @@ void rescan_upscalers();
 void toggle_hdr_switch();
 void turn_hdr(bool on);           // Windows HDR now
 void reset_colors();              // Windows' color management off and on again
+void open_guide(const wstr& section);   // a heading of docs/GUIDE.md, in the browser
+void open_licenses();
 void cfg_steps_dialog();          // Control Flow Guard steps (Windows Security; Surreal changes nothing)
 void ishimura_switch_flow();
 void rebuild_cache_flow();

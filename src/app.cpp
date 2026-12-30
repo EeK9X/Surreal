@@ -925,17 +925,22 @@ void cfg_steps_dialog() {
     Game* g = G(); if (!g) return;
     wstr exe = g->exe;
     show_dialog(L"Turn off Control Flow Guard for this game",
-        L"1. Click Open Windows Security below.\n"
-        L"2. Click App & browser control, then Exploit protection settings near the bottom.\n"
-        L"3. Click the Program settings tab, then Add program to customize > Choose exact file path.\n"
-        L"4. Paste the game's path into the File name box and click Open. Copy game path puts it on the clipboard:\n    " + exe + L"\n"
-        L"5. Scroll to Control flow guard (CFG). Tick Override system settings and switch it Off.\n"
-        L"6. Click Apply. If Windows asks for permission, click Yes. Restart the game if it was running.\n\n"
-        L"Only this game is affected. To undo: Program settings > click the game > Remove.",
-        { L"Close", L"Copy game path", L"Open Windows Security" }, 2, [exe](int b) {
-            if (b == 1) { copy_to_clipboard(A.hwnd, exe); show_toast(L"Copied the game's path."); cfg_steps_dialog(); }
-            else if (b == 2) { if (!open_shell(L"windowsdefender://exploitprotection")) open_shell(L"windowsdefender:"); cfg_steps_dialog(); }
+        L"In Windows Security, open App & browser control > Exploit protection > Program settings, add this game and switch Control flow guard (CFG) Off. "
+        L"This game becomes less protected. The Guide has every step.",
+        { L"Close", L"Guide", L"Copy game path", L"Open Windows Security" }, 3, [exe](int b) {
+            if (b < 1) return;
+            if (b == 1) open_guide(L"control-flow-guard");
+            else if (b == 2) { copy_to_clipboard(A.hwnd, exe); show_toast(L"Copied the game's path."); }
+            else if (!open_shell(L"windowsdefender://exploitprotection")) open_shell(L"windowsdefender:");
+            cfg_steps_dialog();
         });
+}
+void open_guide(const wstr& section) {
+    if (!open_shell(GUIDE_URL + replace_all(section, L" ", L"-"))) show_toast(L"Couldn't open the browser.", 2);
+}
+void open_licenses() {   // the file next to Surreal.exe, or the same one online when it's gone
+    for (auto& f : surreal_docs()) if (file_part(f) == L"THIRD-PARTY-NOTICES.txt") { open_text(f); return; }
+    if (!open_shell(L"https://github.com/" SURREAL_REPO L"/blob/main/THIRD-PARTY-NOTICES.txt")) show_toast(L"Couldn't open the browser.", 2);
 }
 void ishimura_switch_flow() {
     Game* g = G(); if (!g) return;
@@ -1735,6 +1740,7 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     else if (dialog == L"presets") A.presets_open = true;
     else if (dialog == L"tabmenu") A.tab_menu = { STRIP_TABS, 1, 420, 190 };
     else if (dialog == L"cfg") cfg_steps_dialog();
+    else if (dialog == L"credits") A.credits_open = true;
     else if (dialog == L"toast") show_toast(L"Applied 27 settings. They take effect next time the game starts.");
     IWICBitmap* bmp = nullptr;
     UINT pw = (UINT)(w * scale), ph = (UINT)(h * scale);

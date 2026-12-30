@@ -388,12 +388,12 @@ Availability tweak_available(const Tweak& t, const Game& g, const Caps& c) {
         }
         if (g.store == ST_XBOX) a.why = L"The Xbox app can't pass start-up options to games.";
         else if (g.store == ST_EPIC) a.why = L"Set it in the Epic Games Launcher instead: Library, three dots, Manage, Launch Options. Options: " + opts + L".";
-        else a.why = L"Set it in the EA app instead: Library, three dots, View properties, Advanced launch options. Options: " + opts + L".";
+        else a.why = L"EA app: Library, three dots, View properties, Advanced launch options. Options: " + opts + L".";
         return a;
     }
     if ((t.needs & N_NO_ISHIMURA) && ishimura_game(g) && ishimura_installed_cached(g)) { a.usable = false; a.why = L"Handled by Ishimura Patch's own cap above."; return a; }
     if (!strcmp(t.id, "is_suballoc") && vram >= 7000 && vram < 12800)
-        a.why = L"Off in presets for your card: the patch's author reports crashes with 8 to 12 GB.";
+        a.why = L"Off in presets for your card: it can crash with 8 to 12 GB.";
     if ((t.needs & N_NO_LUMEN) && c.lumen_gi == T_YES) { a.shown = false; a.usable = false; return a; }
     if (t.needs & (N_RT | N_HWRT_LUMEN)) {
         if (c.rt == T_NO) { a.usable = false; a.why = L"This game was built without ray tracing."; return a; }

@@ -1,6 +1,6 @@
 # Review instructions
 
-Important here means a change that could change a game's files without a backup first, leave a change that Restore or uninstall can't put back exactly, touch game files other than the settings files, shader cache and in-game check files listed in the README's "Writes outside its folder" table (DLLs, paks and game data are never touched), or offer the in-game check for a game with anti-cheat. Data loss, a broken update or uninstall, a crash, and personal data or secrets in code or builds are always Important.
+Important here means a change that could change a game's files without a backup first, leave a change that Restore or uninstall can't put back exactly, touch game files other than the settings files, shader cache and in-game check files listed in the guide's "What Surreal changes" table (DLLs, paks and game data are never touched), or offer the in-game check for a game with anti-cheat. Data loss, a broken update or uninstall, a crash, and personal data or secrets in code or builds are always Important.
 
 - A claim about behavior needs a file and line as evidence, not a guess from names.
 - If a bug is part of a pattern, say so and list every place.

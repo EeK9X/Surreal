@@ -126,7 +126,7 @@ wstr uuu_dump_path(const Game& g) {
     return wstr();
 }
 // Settings in the dump whose names don't start like Unreal Engine's own: the ones the game's developers added
-// (Digital Foundry found Jedi: Survivor's hidden respawn.InterpolatedRendering this way).
+// (Jedi: Survivor's hidden respawn.InterpolatedRendering is one).
 bool uuu_game_settings(const Game& g, wstr& out_file, int& count, wstr& err) {
     count = 0;
     wstr p = uuu_dump_path(g);
@@ -161,7 +161,7 @@ bool uuu_game_settings(const Game& g, wstr& out_file, int& count, wstr& err) {
     count = (int)found.size();
     if (!count) { err = L"This game added no settings of its own."; return false; }
     wstr o = L"Settings that " + g.name + L" added to the engine itself (from UUU's dump, " + time_text(file_time(p)) + L").\r\n"
-             L"Their names don't follow Unreal Engine's own. Digital Foundry found Jedi: Survivor's hidden camera and animation stutter fix (respawn.InterpolatedRendering) in a list like this.\r\n"
+             L"Their names don't follow Unreal Engine's own.\r\n"
              L"They can be undocumented, unfinished or only meant for consoles: try one at a time.\r\n"
              L"To use one, copy its name into Surreal's Advanced tab as  name=value  and turn on the in-game check, or type it into UUU's console.\r\n\r\n";
     for (auto& kv : found) o += kv.second + L"\r\n";
