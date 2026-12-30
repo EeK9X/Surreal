@@ -437,7 +437,7 @@ static void guide_link(float right, float y) {   // the guide's section for this
     float gw = ui.text_w(L"Guide", F_SMALL_B) + 18;
     if (link(uid("guide"), right - gw, y, L"Guide", F_SMALL_B)) {
         wstr part = lower(TAB_NAMES[A.tab]);
-        ui.defer([part] { if (!open_shell(GUIDE_URL + replace_all(part, L" ", L"-"))) show_toast(L"Couldn't open the browser.", 2); });
+        ui.defer([part] { open_guide(part); });
     }
 }
 static void draw_tabs(float x0, float w, float y) {
@@ -1334,7 +1334,7 @@ static void draw_tools(float x, float y0, float w, float& y) {
     if (g.unreal()) {
     const wstr& uuu = A.uuu;
     h = tool_card(x, y, w, I_TOOL, L"Universal Unreal Engine Unlocker", uuu.empty() ? L"NOT FOUND" : L"FOUND", uuu.empty() ? 0 : 1,
-        L"For games that ignore settings files. Free for Unreal Engine 4.15 to 4.26, paid for newer.");
+        L"For games that ignore settings files. Free for Unreal Engine 4.15 to 4.26.");
     bx = x + 60; by = y + h - 54;
     b1 = btn_w(L"Copy commands", true);
     if (button(uid("uuucopy"), R(bx, by, b1, 36), L"Copy commands", K_SECONDARY, I_COPY, !A.entries.empty())) ui.defer([] { copy_uuu_commands(); });
@@ -1475,7 +1475,7 @@ static void draw_dlssx(float x, float& y, float w) {
     wstr body = !found ? L"Updates DLSS files and picks DLSS models for games that can't do it themselves."
               : A.dlssx_old ? wstr(L"This copy is ") + A.dlssx_version + L". Surreal needs " + DLSSX_MIN + L" or newer: update it in DLSSX."
               : known && !d.error.empty() ? d.error
-              : dlss_from_mod(g) ? wstr(L"A mod turns this game's upscaler into DLSS, so pick the quality in the game's menu.")
+              : dlss_from_mod(g) ? wstr(L"A mod turns this game's upscaler into DLSS: pick the quality in its menu.")
               : wstr(L"NVIDIA driver settings for this game, which win over the choices above.");
     float ix = x + 60, iw = w - 80, bh = ui.text_h(body, F_SMALL, iw);
     bool rows = ready && !(known && !d.error.empty());
@@ -1591,11 +1591,11 @@ static void draw_hdr(float x, float y0, float w, float& y) {
     y += h + 12;
     if (hd.colors && !hd.on) {
         bool clicked = false;
-        y += banner(x, y, w, 0, L"Colors dull after HDR?", L"Windows can lose its color management when HDR goes off. This switches it off and on again.", L"Fix colors", uid("colors"), &clicked) + 12;
+        y += banner(x, y, w, 0, L"Colors dull after HDR?", L"Windows can lose its color management after HDR. This turns it off and on again.", L"Fix colors", uid("colors"), &clicked) + 12;
         if (clicked) ui.defer([] { reset_colors(); });
     }
     if (hd.supported || A.hdr_play) {
-        const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off about 10 seconds after the game closes. Also turn on HDR in the game's own settings, if it has it.";
+        const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off after the game closes.";
         h = option_h(w, sb, L"");
         card(R(x, y, w, h));
         bool clk = false;
@@ -1944,18 +1944,16 @@ static void draw_settings(float x0, float w0) {
     h = settings_row(x, y, w, L"Games", fmt(L"%d %s found in your game stores and your own list.", (int)A.games.size(), A.games.size() == 1 ? L"game" : L"games"), rw);
     if (button(uid("rescan"), R(x + w - 20 - rw, y + (h - 36) / 2, rw, 36), L"Look again", K_SECONDARY, I_REFRESH, !A.scanning)) ui.defer([] { start_scan(); });
     y += h + 12;
-    // about: version, developer and license, the support and source links, credits, and the Check at startup switch
+    // about: version, developer and license, the support and source links, the closed Credits line, and the Check at startup switch
     {
         static const wchar_t* STARTUP = L"Check at startup";
         float sw = ui.text_w(STARTUP, F_BODY), cw = 40 + 10 + sw;
         float tw = w - 40 - cw - 24;
         wstr top = L"Surreal " SURREAL_VERSION L", portable: everything it keeps is in " + no_slash(g_data_dir) + L"."
             L"\nDeveloped by EeK9X. License: GPL-3.0 \x00B7 \x00A9 2026 EeK9X.";
-        wstr credits = L"The in-game check downloads UE4SS and the stutter check downloads PresentMon (both MIT license) from GitHub when you use them. SCSKiller, UUU, Ishimura Patch and REFramework are separate apps."
-            L"\nSettings come from Epic's and Unity's documentation, the engine source and community findings (Digital Foundry, the Ishimura Patch, the 21 Sacraments Patch).";
-        float th = ui.text_h(top, F_SMALL, tw), ch = ui.text_h(credits, F_SMALL, tw);
+        float th = ui.text_h(top, F_SMALL, tw);
         const float LH = 24;
-        h = 16 + 22 + 4 + th + 2 + LH * 2 + 6 + ch + 18;
+        h = 16 + 22 + 4 + th + 2 + LH * (A.credits_open ? 4 : 3) + 14;
         card(R(x, y, w, h));
         ui.text(R(x + 20, y + 16, tw, 22), L"About", F_BODY_B, T.text);
         ui.text(R(x + 20, y + 42, tw, th + 2), top, F_SMALL, T.text2, A_LEFT, true);
@@ -1964,22 +1962,34 @@ static void draw_settings(float x0, float w0) {
         if (toggle(uid("startup"), A.r_startup, A.check_at_startup)) ui.defer([] { set_check_at_startup(!A.check_at_startup); });
         tip(R(A.r_startup.x, y + 12, cw, 28), L"Asks GitHub for a newer version, at most once a day.");
         // Links open the browser only when clicked. The Ko-fi line sits right under the license line.
-        auto web_link = [&](const char* key, float ly, const wchar_t* text, const wchar_t* url, const wchar_t* hint) -> R {
+        auto web_link = [&](const char* key, float ly, const wchar_t* text, const wchar_t* url) -> R {
             float lw = ui.text_w(text, F_SMALL);
             R kr(x + 20, ly, lw + 4, LH);
             int id = uid(key);
             bool hot = ui.hit(id, kr);
             ui.text(kr, text, F_SMALL, hot ? T.acc_hover : T.acc);
             if (hot) ui.line(kr.x, kr.cy() + 8, kr.x + lw, kr.cy() + 8, T.acc_hover);
-            tip(kr, hint);
             if (ui.take_click(id)) { wstr u = url; ui.defer([u] { open_shell(u); }); }
             return R(kr.x, kr.y, lw, kr.h);
         };
         float ly = y + 42 + th + 2;
-        R kr = web_link("kofi", ly, KOFI_TEXT, KOFI_URL, L"Opens ko-fi.com/eek9x in your browser.");
+        R kr = web_link("kofi", ly, KOFI_TEXT, KOFI_URL);
         A.r_kofi = R(kr.x, kr.y + A.body_scroll, kr.w, kr.h);
-        web_link("source", ly + LH, L"Source code: github.com/" SURREAL_REPO, L"https://github.com/" SURREAL_REPO, L"Opens Surreal's GitHub page in your browser.");
-        ui.text(R(x + 20, ly + LH * 2 + 6, tw, ch + 2), credits, F_SMALL, T.text2, A_LEFT, true);
+        web_link("source", ly + LH, L"Source code: github.com/" SURREAL_REPO, L"https://github.com/" SURREAL_REPO);
+        // What others made that is inside Surreal.exe, and the license texts.
+        R cr(x + 20, ly + LH * 2, ui.text_w(L"Credits", F_SMALL) + 18, LH);
+        int cid = uid("credits");
+        ui.text(cr, L"Credits", F_SMALL, ui.hit(cid, cr) ? T.text : T.text2);
+        ui.icon(A.credits_open ? I_CHEVRON_D : I_CHEVRON_R, cr.r() - 8, cr.cy(), 11, T.text2);
+        if (ui.take_click(cid)) ui.defer([] { A.credits_open = !A.credits_open; });
+        if (A.shot) A.spots.push_back({ L"credits", cr });
+        if (A.credits_open) {
+            static const wchar_t* PARTS = L"MinGW-w64.";
+            float pw = ui.text_w(PARTS, F_SMALL) + 10, cy = ly + LH * 3;
+            ui.text(R(x + 20, cy, pw, LH), PARTS, F_SMALL, T.text2);
+            if (link(uid("licenses"), x + 20 + pw, cy + 1, L"License texts", F_SMALL)) ui.defer([] { open_licenses(); });
+            if (A.shot) A.spots.push_back({ L"license texts", R(x + 20 + pw, cy, 60, LH) });
+        }
     }
     y += h + 12;
     // uninstall
