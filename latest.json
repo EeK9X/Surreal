@@ -1,0 +1,6 @@
+{
+  "version": "1.12.0",
+  "notes": "Presets say what they do. They are large cards on Overview, and every other tab shows the current preset with a Change preset button.\n\"Game's own\" is now called Off: Surreal changes nothing.\nFewer tabs, with Upscaler, HDR and Improvements on their own. Drag any of them to put them in your order, or right-click one for the usual order.\nSurreal always opens maximized.\nHDR: Windows HDR no longer goes off again while the game is still starting. A new button turns it on or off right away.\nColors no longer stay dull after HDR goes off, if Windows manages color for your apps.\nThe upscaler and its quality can be held inside the game, so the game's own menu no longer wins (not in Dead Island 2).\nDLSSX: update a game's DLSS files and pick its DLSS model and quality from Surreal.\nDead Island 2: intro videos can be skipped, and the in-game check is off because its helper crashes the game.\nPresets no longer change the Improvements (intro videos, ultrawide).\nSCSKiller moved to the Stutter page.\nUniversal Unreal Engine Unlocker is now listed as free for Unreal Engine 4.15 to 4.26.\nShorter texts, and a guide with the details behind the Guide link on every tab.",
+  "zip": "Surreal-1.12.0-portable.zip",
+  "sha256": "8596b655ae3121fb8ad0cb997e0dd37603905a1d509f732faf53751212e19379"
+}
