@@ -129,21 +129,24 @@ wstr update_known() {
     wstr v = ini_read(update_ini(), L"Update", L"Newer"); int n[3];
     return parse_version(v, n) && compare_versions(v, SURREAL_VERSION) > 0 ? v : wstr();
 }
-static void note_answer(const wstr& newer) {
+static void note_time() {
     if (!is_dir(g_data_dir)) return;   // uninstalled meanwhile
     wstr t = fmt(L"%llu", now_ft());
     ini_write(update_ini(), L"Update", L"LastCheck", &t);
-    ini_write(update_ini(), L"Update", L"Newer", newer.empty() ? nullptr : &newer);
+}
+static void note_newer(const wstr& newer) {
+    if (is_dir(g_data_dir)) ini_write(update_ini(), L"Update", L"Newer", newer.empty() ? nullptr : &newer);
 }
 
 UpdateCheck update_check(bool quick) {
     UpdateCheck r;
     str body;
     int st = get_builds_file(L"latest.json", &body, L"", nullptr, quick);
+    if (st) note_time();   // an error from GitHub is an answer too: the next start doesn't ask again
     if (st != 200) { r.message = problem(st, L"update information"); log_line(fmt(L"Update check: HTTP %d", st)); return r; }
     if (!parse_latest_json(body, r.info, r.message)) return r;
     r.state = compare_versions(r.info.version, SURREAL_VERSION) > 0 ? UpdateCheck::NEWER : UpdateCheck::UP_TO_DATE;
-    note_answer(r.state == UpdateCheck::NEWER ? r.info.version : wstr());
+    note_newer(r.state == UpdateCheck::NEWER ? r.info.version : wstr());
     log_line(L"Update check: newest " + r.info.version + L", running " SURREAL_VERSION);
     return r;
 }

@@ -217,6 +217,10 @@ try:
         t = int((time.time() + 11644473600) * 10**7) - ago
         open(UPD, "w").write("[Update]\r\nLastCheck=%d\r\n" % t)
     last(day + 10**9)
+    os.rename(os.path.join(SRV, "latest.json"), os.path.join(SRV, "away.json"))
+    check(window(*START) == ["/contents/latest.json"] and window(*START) == [], "an error from GitHub counts as the day's check")
+    os.rename(os.path.join(SRV, "away.json"), os.path.join(SRV, "latest.json"))
+    last(day + 10**9)
     check(window(*START) == ["/contents/latest.json"], "a day later it asks again")
     ini = rb(INI); last(day + 10**9)
     open(INI, "wb").write(ini.replace(b"[App]", b"[App]\r\nCheckAtStartup=0", 1) if ini[:2] != b"\xff\xfe" else ini.replace("[App]".encode("utf-16-le"), "[App]\r\nCheckAtStartup=0".encode("utf-16-le"), 1))
