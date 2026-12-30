@@ -113,6 +113,7 @@ struct HttpOpts {
     wstr headers;              // extra request headers ("Name: value\r\n" each); empty: GitHub's Accept header
     bool follow = true;        // follow redirects (false: the caller follows them itself)
     bool timeouts = false;     // 15 s to connect, 60 s to read
+    bool quick = false;        // 5 s to connect, 8 s to read: for what nobody is waiting for
     wstr* location = nullptr;  // gets the Location header of a redirect
     unsigned long long max_bytes = 0;   // refuse a response larger than this (0: no limit)
 };

@@ -1,6 +1,7 @@
-// Surreal: manual update check and install (Settings > About > Check for updates).
+// Surreal: update check and install (the button in the sidebar, and Settings > About > Check at startup).
 //
-// Runs only when the user clicks: never at start, never on a timer. Reads latest.json and the portable zip from
+// Checks when the user clicks, and at most once a day about 10 seconds after a start, unless that is switched off. Only a
+// click downloads or installs. Reads latest.json and the portable zip from
 // the `builds` branch of Surreal's own GitHub repository (SURREAL_REPO) through the contents API, with WinHTTP.
 // The repository is public, so no sign-in or token is needed. The API allows 60 requests an hour per internet address;
 // once it says that limit is reached, the same file comes from raw.githubusercontent.com (up to 5 minutes behind).
@@ -84,16 +85,16 @@ static wstr plain_url(const wstr& name) {
 }
 using Progress = std::function<void(unsigned long long, unsigned long long)>;
 // One GET. A redirect to GitHub's file host is followed (https only).
-static int get_file(const wstr& url, const wchar_t* headers, str* body, const wstr& to_file, const Progress& progress) {
+static int get_file(const wstr& url, const wchar_t* headers, str* body, const wstr& to_file, const Progress& progress, bool quick) {
     const unsigned long long limit = body ? (1ull << 20) : (200ull << 20);   // latest.json: 1 MB; the zip: 200 MB
     HttpOpts o;
-    o.follow = false; o.timeouts = true; o.max_bytes = limit;
+    o.follow = false; o.timeouts = true; o.quick = quick; o.max_bytes = limit;
     wstr loc; o.location = &loc;
     o.headers = headers;
     if (body) body->clear();
     int st = http_request(url, o, body, to_file, progress);
     for (int hop = 0; hop < 3 && (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) && !loc.empty(); ++hop) {
-        HttpOpts p; p.follow = false; p.timeouts = true; p.max_bytes = limit; p.headers = L"Accept: application/octet-stream\r\n";
+        HttpOpts p; p.follow = false; p.timeouts = true; p.quick = quick; p.max_bytes = limit; p.headers = L"Accept: application/octet-stream\r\n";
         wstr next = loc; loc.clear(); p.location = &loc;
         if (!starts_with_i(next, L"https://") && !(!test_base().empty() && starts_with_i(next, L"http://127.0.0.1:"))) return 0;
         if (body) body->clear();
@@ -105,11 +106,11 @@ static bool github_limited(int st) { return st == 403 || st == 429; }
 // A file on the builds branch, raw. The API comes first because it always has the newest file; the plain address is
 // asked only at the API's limit. When that gives no answer either, the limit is the reason to show. A check and a
 // download each read one file, so neither asks the API again after it said no.
-static int get_builds_file(const wstr& name, str* body, const wstr& to_file, const Progress& progress) {
-    int st = get_file(api_url(name), L"Accept: application/vnd.github.raw+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n", body, to_file, progress);
+static int get_builds_file(const wstr& name, str* body, const wstr& to_file, const Progress& progress, bool quick = false) {
+    int st = get_file(api_url(name), L"Accept: application/vnd.github.raw+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n", body, to_file, progress, quick);
     if (!github_limited(st) || g_http_cancel) return st;
     log_line(fmt(L"Update: GitHub's API limit reached (HTTP %d), using the plain address", st));
-    int plain = get_file(plain_url(name), L"", body, to_file, progress);
+    int plain = get_file(plain_url(name), L"", body, to_file, progress, quick);
     return plain ? plain : st;
 }
 static wstr problem(int st, const wchar_t* what) {
@@ -119,13 +120,30 @@ static wstr problem(int st, const wchar_t* what) {
     return fmt(L"GitHub answered with error %d.", st);
 }
 
-UpdateCheck update_check() {
+// Data\update.ini, [Update]: when GitHub last answered, and the newer version it named, so the button still shows it after a restart.
+bool update_check_due() {
+    unsigned long long last = _wcstoui64(ini_read(update_ini(), L"Update", L"LastCheck", L"0").c_str(), nullptr, 10), now = now_ft();
+    return last > now || now - last >= 24ull * 3600 * 10000000;   // a time ahead of now: the clock was wrong
+}
+wstr update_known() {
+    wstr v = ini_read(update_ini(), L"Update", L"Newer"); int n[3];
+    return parse_version(v, n) && compare_versions(v, SURREAL_VERSION) > 0 ? v : wstr();
+}
+static void note_answer(const wstr& newer) {
+    if (!is_dir(g_data_dir)) return;   // uninstalled meanwhile
+    wstr t = fmt(L"%llu", now_ft());
+    ini_write(update_ini(), L"Update", L"LastCheck", &t);
+    ini_write(update_ini(), L"Update", L"Newer", newer.empty() ? nullptr : &newer);
+}
+
+UpdateCheck update_check(bool quick) {
     UpdateCheck r;
     str body;
-    int st = get_builds_file(L"latest.json", &body, L"", nullptr);
+    int st = get_builds_file(L"latest.json", &body, L"", nullptr, quick);
     if (st != 200) { r.message = problem(st, L"update information"); log_line(fmt(L"Update check: HTTP %d", st)); return r; }
     if (!parse_latest_json(body, r.info, r.message)) return r;
     r.state = compare_versions(r.info.version, SURREAL_VERSION) > 0 ? UpdateCheck::NEWER : UpdateCheck::UP_TO_DATE;
+    note_answer(r.state == UpdateCheck::NEWER ? r.info.version : wstr());
     log_line(L"Update check: newest " + r.info.version + L", running " SURREAL_VERSION);
     return r;
 }

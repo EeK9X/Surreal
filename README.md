@@ -31,7 +31,7 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/my-setup.png"><img src="docs/screenshots/my-setup.png" width="420" alt="My setup tab. Keep your own tuning, compare it with Surreal's and switch with one click."></a><br><sub>My setup: keep your own tuning, compare it with Surreal's and switch with one click.</sub></td>
-<td align="center"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Settings tab. Theme, text size, settings backup, updates and About."></a><br><sub>Settings: theme, text size, settings backup, updates and About.</sub></td>
+<td align="center"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Settings tab. Theme, text size, settings backup and About."></a><br><sub>Settings: theme, text size, settings backup and About.</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/improvements.png"><img src="docs/screenshots/improvements.png" width="420" alt="Improvements tab. Skip intro videos and widen the view on ultrawide screens."></a><br><sub>Improvements: skip intro videos, widen the view on ultrawide screens.</sub></td>
@@ -136,7 +136,7 @@ Settings > Appearance > **Text size** slider (five stops: 70%, 85%, 100%, 125% a
 
 ## Updates
 
-Surreal never checks for updates on its own. Settings > About > **Check for updates** looks for a newer version on the `builds` branch of Surreal's GitHub repository. If there is one, it shows the version and what's new, with **Install update** and **Not now**. Installing downloads the portable zip, checks it against its published SHA-256 checksum, backs up your settings to `Data\settings.pre-update`, replaces Surreal's files and restarts. If anything fails, the current version stays as it was.
+**Check for updates**, at the bottom left, looks for a newer version on the `builds` branch of Surreal's GitHub repository. Surreal also looks by itself about 10 seconds after it opens, at most once a day. Turn that off with Settings > About > **Check at startup**. When there is a newer version, the button says so, for example "Update to 2.0.0". Nothing is downloaded until you press it: Surreal then shows the version and what's new, with **Install update** and **Not now**. Installing downloads the portable zip, checks it against its published SHA-256 checksum, backs up your settings to `Data\settings.pre-update`, replaces Surreal's files and restarts. If anything fails, the current version stays as it was.
 
 Surreal's repository is public, so checking needs no account or sign-in. GitHub's API allows 60 requests an hour from one internet address, which people on the same VPN or office network share. Past that, Surreal gets the update from GitHub's plain file address, which can be about 5 minutes behind.
 
@@ -161,7 +161,8 @@ Settings > Uninstall Surreal, or run `Surreal.exe --uninstall`. You choose to ke
 | The game's DLSS files, and its DLSS settings in the NVIDIA driver, changed by DLSSX | The game folder and the NVIDIA driver's profile for the game | Only when you press those buttons on the Upscaler tab | Put originals back and Default there, or DLSSX's own uninstall. Uninstalling Surreal leaves them |
 | PresentMon (frame timing, runs only during a stutter check) | `Data\Cache\Surreal-PresentMon` inside Surreal's folder | The first stutter check | Deleting the folder or uninstall |
 | Settings backup | `%APPDATA%\Surreal Settings`, or `Surreal Settings` inside a chosen folder (1.8.3 and older: the chosen folder itself) | Only if you opt in, or when you uninstall and keep your settings | Uninstall with "delete everything", which deletes only Surreal's files there |
-| Update download, settings copy before an update | `Data\update`, `Data\settings.pre-update` inside Surreal's folder | Only when you check for or install an update | Deleting the folder or uninstall |
+| When GitHub last answered an update check, and the newer version it named | `Data\update.ini` inside Surreal's folder | After each update check | Deleting the folder or uninstall |
+| Update download, settings copy before an update | `Data\update`, `Data\settings.pre-update` inside Surreal's folder | Only when you install an update | Deleting the folder or uninstall |
 
 Backups of every game file Surreal changes are kept in `Data\Backups` (the last 15 per game).
 

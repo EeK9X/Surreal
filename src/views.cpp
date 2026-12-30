@@ -209,7 +209,7 @@ static void draw_sidebar() {
     ui.icon(I_SEARCH, 34, 78, 14, T.text3);
     if (box_hidden(A.ed_search)) ui.text(R(52, 60, SW - 80, 36), A.search.empty() ? L"Search games" : A.search, F_BODY, A.search.empty() ? T.text3 : T.text);
     // list
-    R list(0, 108, SW, ui.H - 108 - 56);
+    R list(0, 108, SW, ui.H - 108 - 56 - 52);
     if (ui.wheel != 0 && list.has(ui.mx, ui.my)) { A.side_scroll -= ui.wheel; ui.wheel = 0; }
     A.side_scroll = std::max(0.f, std::min(A.side_scroll, A.side_max));
     ui.push_clip(list);
@@ -273,6 +273,11 @@ static void draw_sidebar() {
     }
     A.side_max = std::max(0.f, y + A.side_scroll - list.b() + 12);
     ui.pop_clip();
+    // updates: the button is the whole notice, and the same size whatever it says
+    bool checking = A.update_checking && !A.update_silent;
+    A.update_label = checking ? L"Checking" : A.update_known.empty() ? L"Check for updates" : L"Update to " + A.update_known;
+    A.r_update = R(16, ui.H - 56 - 44, SW - 32, 36);
+    if (button(uid("update"), A.r_update, A.update_label, checking || A.update_known.empty() ? K_SECONDARY : K_PRIMARY, -1, !checking && !A.busy)) ui.defer([] { check_updates_flow(); });
     // footer
     ui.line(0, ui.H - 56.5f, SW, ui.H - 56.5f, T.border);
     float half = (SW - 24) / 2;
@@ -1347,8 +1352,8 @@ static void draw_tools(float x, float y0, float w, float& y) {
         if (!dump) tip(br, L"Press Dump CVars in UUU first.");
         bx += bh2 + 8;
     }
-    float b3 = btn_w(uuu.empty() ? L"Locate UUU\x2026" : L"Change", false);
-    if (button(uid("uuupick"), R(bx, by, b3, 36), uuu.empty() ? L"Locate UUU\x2026" : L"Change", K_SECONDARY)) ui.defer([] { pick_uuu_client(); });
+    float b3 = btn_w(uuu.empty() ? L"Locate UUU" : L"Change", false);
+    if (button(uid("uuupick"), R(bx, by, b3, 36), uuu.empty() ? L"Locate UUU" : L"Change", K_SECONDARY)) ui.defer([] { pick_uuu_client(); });
     y += h + 12;
     }
     // engine-specific tools
@@ -1506,7 +1511,7 @@ static void draw_dlssx(float x, float& y, float w) {
         if (!en && !why.empty()) tip(r, why);
         return hit;
     };
-    if (!found) { if (next("dxpick", L"Locate DLSSX\x2026", K_PRIMARY, true, L"")) ui.defer([] { pick_dlssx(); }); }
+    if (!found) { if (next("dxpick", L"Locate DLSSX", K_PRIMARY, true, L"")) ui.defer([] { pick_dlssx(); }); }
     else {
         bool safe = g.anticheat.empty() && !d.blocked;
         if (ready && next("dxswap", L"Update DLSS files", K_SECONDARY, known && safe && !A.running && !A.dlssx_busy, !safe ? L"Not in this game: anti-cheat, or files DLSSX doesn't manage." : A.running ? L"Close the game first." : L"")) ui.defer([] { dlssx_files_flow(true); });
@@ -1577,7 +1582,7 @@ static void draw_hdr(float x, float y0, float w, float& y) {
         hd.supported ? L"Turn it on before the game starts, or the game stays in SDR." : L"Windows reports no HDR on your main screen.");
     float bx = x + 60, by = y + h - 54;
     if (hd.supported) {
-        wstr l = A.hdr_busy ? L"Switching\x2026" : hd.on ? L"Turn off" : L"Turn on";
+        wstr l = A.hdr_busy ? L"Switching" : hd.on ? L"Turn off" : L"Turn on";
         float bw = btn_w(l, false);
         if (button(uid("hdrnow"), R(bx, by, bw, 36), l, hd.on ? K_SECONDARY : K_PRIMARY, -1, !A.hdr_busy && !A.busy)) ui.defer([on = !hd.on] { turn_hdr(on); });
         bx += bw + 8;
@@ -1939,23 +1944,25 @@ static void draw_settings(float x0, float w0) {
     h = settings_row(x, y, w, L"Games", fmt(L"%d %s found in your game stores and your own list.", (int)A.games.size(), A.games.size() == 1 ? L"game" : L"games"), rw);
     if (button(uid("rescan"), R(x + w - 20 - rw, y + (h - 36) / 2, rw, 36), L"Look again", K_SECONDARY, I_REFRESH, !A.scanning)) ui.defer([] { start_scan(); });
     y += h + 12;
-    // about: version, developer and license, the support and source links, credits, and the update check (only on click)
+    // about: version, developer and license, the support and source links, credits, and the Check at startup switch
     {
-        float cw = btn_w(L"Check for updates", true);
+        static const wchar_t* STARTUP = L"Check at startup";
+        float sw = ui.text_w(STARTUP, F_BODY), cw = 40 + 10 + sw;
         float tw = w - 40 - cw - 24;
         wstr top = L"Surreal " SURREAL_VERSION L", portable: everything it keeps is in " + no_slash(g_data_dir) + L"."
             L"\nDeveloped by EeK9X. License: GPL-3.0 \x00B7 \x00A9 2026 EeK9X.";
         wstr credits = L"The in-game check downloads UE4SS and the stutter check downloads PresentMon (both MIT license) from GitHub when you use them. SCSKiller, UUU, Ishimura Patch and REFramework are separate apps."
             L"\nSettings come from Epic's and Unity's documentation, the engine source and community findings (Digital Foundry, the Ishimura Patch, the 21 Sacraments Patch).";
-        if (!A.update_status.empty()) credits += L"\n" + A.update_status;
         float th = ui.text_h(top, F_SMALL, tw), ch = ui.text_h(credits, F_SMALL, tw);
         const float LH = 24;
         h = 16 + 22 + 4 + th + 2 + LH * 2 + 6 + ch + 18;
         card(R(x, y, w, h));
         ui.text(R(x + 20, y + 16, tw, 22), L"About", F_BODY_B, T.text);
         ui.text(R(x + 20, y + 42, tw, th + 2), top, F_SMALL, T.text2, A_LEFT, true);
-        if (button(uid("updcheck"), R(x + w - 20 - cw, y + 16, cw, 36), A.update_checking ? L"Checking\x2026" : L"Check for updates", K_SECONDARY, I_REFRESH, !A.update_checking && !A.busy))
-            ui.defer([] { check_updates_flow(); });
+        A.r_startup = R(x + w - 20 - cw, y + 16, 40, 20);
+        ui.text(R(A.r_startup.r() + 10, y + 15, sw + 2, 22), STARTUP, F_BODY, T.text);
+        if (toggle(uid("startup"), A.r_startup, A.check_at_startup)) ui.defer([] { set_check_at_startup(!A.check_at_startup); });
+        tip(R(A.r_startup.x, y + 12, cw, 28), L"Asks GitHub for a newer version, at most once a day.");
         // Links open the browser only when clicked. The Ko-fi line sits right under the license line.
         auto web_link = [&](const char* key, float ly, const wchar_t* text, const wchar_t* url, const wchar_t* hint) -> R {
             float lw = ui.text_w(text, F_SMALL);

@@ -73,7 +73,11 @@ struct AppState {
     R r_settings_btn;               // the sidebar's Settings button this frame (tests click it)
     R r_kofi;                       // where About drew the Ko-fi link this frame (tests check it fits)
     bool update_checking = false;   // a check is running
-    wstr update_status;             // last check's result, shown under About
+    bool update_silent = false;     // it's the one at startup: nothing shows until it finds a newer version
+    wstr update_known;              // the newer version, once a check found it
+    bool check_at_startup = true;   // Settings > About
+    R r_update, r_startup;          // the sidebar's update button and the Check at startup switch this frame (tests click them)
+    wstr update_label;              // what the button says
     R r_search, r_custom, r_args;   // where the screens want them this frame (empty: hide)
     bool busy = false;              // a background job is running
     // stutter check
@@ -122,7 +126,7 @@ struct AppState {
     wstr my_prev;                   // when the previous copy was saved (file time text), empty if none
 };
 extern AppState A;
-enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE, TM_ANIM };   // the window's timers
+enum { TM_TICK = 1, TM_FRAMES, TM_TOAST, TM_TIP, TM_TIP_END, TM_SAVE, TM_ANIM, TM_UPDATE };   // the window's timers
 
 Game* G();
 void select_game(int i);
@@ -147,6 +151,7 @@ void choose_config_folder();
 void open_settings_backup_choice(bool first_run);
 void uninstall_flow();
 void check_updates_flow();
+void set_check_at_startup(bool on);
 void apply_theme_pref();
 #define TEXT_STOP_COUNT 5
 extern const int TEXT_STOPS[TEXT_STOP_COUNT];   // Settings > Text size: the 5 stops, 100% in the middle

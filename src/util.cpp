@@ -473,7 +473,8 @@ int http_request(const wstr& url, const HttpOpts& o, str* body, const wstr& to_f
     HINTERNET s = WinHttpOpen(L"Surreal/" SURREAL_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) s = WinHttpOpen(L"Surreal/" SURREAL_VERSION, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) return 0;
-    if (o.timeouts) WinHttpSetTimeouts(s, 15000, 15000, 60000, 60000);
+    if (o.quick) WinHttpSetTimeouts(s, 5000, 5000, 8000, 8000);
+    else if (o.timeouts) WinHttpSetTimeouts(s, 15000, 15000, 60000, 60000);
     int status = 0;
     HINTERNET c = WinHttpConnect(s, host, uc.nPort, 0);
     HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", (wstr(path) + extra).c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,

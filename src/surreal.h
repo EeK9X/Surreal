@@ -343,13 +343,15 @@ bool re_rebuild_shader_cache(const Game& g, wstr& err);   // moves it into Surre
 bool scs_supports(const Game& g);                // SCSKiller handles this engine
 bool ishimura_installed_cached(const Game& g);   // checked again after 2 s, for the catalog
 
-// ---------------------------------------------------------------- updates (update.cpp): manual check and install from the builds branch
+// ---------------------------------------------------------------- updates (update.cpp): check (on click, and once a day at start) and install from the builds branch
 struct UpdateInfo { wstr version, notes, zip, sha256; };
 struct UpdateCheck { enum { FAILED, UP_TO_DATE, NEWER } ; int state = FAILED; UpdateInfo info; wstr message; };
 int compare_versions(const wstr& a, const wstr& b);          // <0 older, 0 same, >0 newer
 bool parse_latest_json(const str& text, UpdateInfo& out, wstr& err);
 void update_forget_token();                                 // removes the access token older versions kept
-UpdateCheck update_check();                                   // blocking: call on a worker thread
+UpdateCheck update_check(bool quick = false);                  // blocking: call on a worker thread. An answer is noted in Data\update.ini
+bool update_check_due();                                      // no answer in the last 24 hours
+wstr update_known();                                          // the newer version the last answer named, else empty
 bool update_install(const UpdateInfo& info, wstr& err, const std::function<void(const wstr&, double)>& progress);   // blocking
 void update_rollback();                                       // puts the old files back
 bool update_start_new(wstr& err);                             // starts the new Surreal.exe /updated <pid> and waits until it's up; rolls back if not

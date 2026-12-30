@@ -1,6 +1,6 @@
 /* Drives the real Surreal window with the mouse and keys given, then closes it. test_ui.py checks what was saved.
    Build: x86_64-w64-mingw32-gcc -O2 -s -municode -o ui_drive.exe tests/ui_drive.c -luser32
-   Usage: ui_drive.exe <folder with Surreal.exe> { click x y | rclick x y | drag x y to-x | dragesc x y to-x }...   (design units) */
+   Usage: ui_drive.exe <folder with Surreal.exe> { click x y | rclick x y | drag x y to-x | dragesc x y to-x | key code | wait ms }...   (design units) */
 #include <windows.h>
 #include <stdio.h>
 #include <math.h>
@@ -28,8 +28,14 @@ int wmain(int argc, wchar_t** argv) {
     int bad = 0;
     for (int i = 2; i < argc;) {
         const wchar_t* c = argv[i];
-        int drag = !wcsncmp(c, L"drag", 4), n = drag ? 4 : 3;
+        int drag = !wcsncmp(c, L"drag", 4), one = !wcscmp(c, L"key") || !wcscmp(c, L"wait"), n = drag ? 4 : one ? 2 : 3;
         if (i + n > argc) { bad = 1; break; }
+        if (one) {
+            int v = _wtoi(argv[i + 1]);
+            if (*c == L'w') Sleep(v); else { PostMessageW(h, WM_KEYDOWN, v, 0); Sleep(400); draw(); }
+            i += n;
+            continue;
+        }
         float x = (float)_wtof(argv[i + 1]), y = (float)_wtof(argv[i + 2]);
         move(x, y, 0);
         if (drag) {
