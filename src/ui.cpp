@@ -66,7 +66,7 @@ void fonts_create(float zoom) {
         { F_TITLE, &disp, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_H2, &disp, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_BIG, &disp, 32, DWRITE_FONT_WEIGHT_SEMI_BOLD },
         { F_H3, &text, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_BODY, &text, 14, DWRITE_FONT_WEIGHT_NORMAL }, { F_BODY_B, &text, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD },
         { F_SMALL, &small, 12, DWRITE_FONT_WEIGHT_NORMAL }, { F_SMALL_B, &small, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_CAPS, &small, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD },
-        { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_BRAND, &disp, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD },
+        { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD },
     };
     for (auto& d : ds) {
         if (d.size < floor_dip) d.size = floor_dip;

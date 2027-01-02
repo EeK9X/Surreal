@@ -35,6 +35,12 @@ for line in r.stdout.splitlines():
     if line.startswith(("PASS", "FAIL")): check(line.startswith("PASS"), "window: " + line[5:])
     elif line.startswith("  "): print(line)
 check(r.returncode == 0, "window test finished")
+def scale(dpi): subprocess.run([W, "reg", "add", r"HKCU\Control Panel\Desktop", "/v", "LogPixels", "/t", "REG_DWORD", "/d", str(dpi), "/f"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+scale(288)
+subprocess.run(["timeout", "90", W, "explorer", "/desktop=logo,1920x1080", r"C:\surreal-ui\ui_window.exe", r"C:\surreal-ui", "logo"], cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+scale(96)
+said = open(os.path.join(APP, "logo.txt")).read() if os.path.exists(os.path.join(APP, "logo.txt")) else ""
+check("PASS the title bar's logo" in said and "FAIL" not in said, "the title bar's logo is sharp at 300%: " + " ".join(said.split()))
 
 for theme in ("dark", "light"):
     o = shot("settings-300-" + theme, "--settings", "--size", "1320x860", "--scale", "3", "--theme", theme)

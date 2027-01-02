@@ -66,6 +66,10 @@ def judge(what, *args):
     return pages
 pages = judge("all games")
 check(len(pages) > 200 and sum(len(m) for _, _, m in pages.values()) > 20000, "every tab and dialog was measured (%d)" % len(pages))
+# The sidebar starts with the search box: the logo, name and version are on the title bar only.
+def first_in_sidebar(ms): return min((m for m in ms if m.layer == 0 and m.x < layout_check.SIDE and m.kind in ("text", "cut") + layout_check.BOXES), key=lambda m: (m.y, m.kind != "field"))
+tops = [first_in_sidebar(ms) for p, (_, _, ms) in pages.items() if " tab " in p]
+check(len(tops) > 100 and all(m.kind == "field" and m.y == 16 for m in tops), "the sidebar starts with the search box, 16 from the top")
 # Learn more: after these descriptions only, whole at every size, and no Guide link on the tabs.
 LINKS = {1: ["stutter"], 6: ["verify"], 8: ["advanced"], 9: ["my-setup"], 10: ["dlssx"], 11: ["hdr"]}
 def links(p): return [m.text for m in pages[p][2] if m.kind == "link"]

@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 
 static int fails = 0;
 static void check(int ok, const char* what) { printf("%s %s\n", ok ? "PASS" : "FAIL", what); fflush(stdout); if (!ok) fails++; }
@@ -86,7 +87,45 @@ static int saved_lines(const wchar_t* dir, const char* want) {
     return strstr(b, want) != NULL;
 }
 
+/* The title bar's logo at a high scale, compared on screen with the one in Surreal.exe at the size Windows wants there.
+   Runs in a Wine desktop (explorer /desktop), where Wine draws title bars. */
+static int logo(const wchar_t* dir) {
+    enum { N = 48, AREA = 100 };
+    static COLORREF seen[AREA][AREA], want[N][N];
+    wchar_t txt[MAX_PATH]; swprintf(txt, MAX_PATH, L"%ls\\logo.txt", dir);
+    _wfreopen(txt, L"w", stdout);   /* explorer doesn't pass the output on */
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    check(GetSystemMetrics(SM_CXSMICON) == N, "the screen is at 300%");
+    PROCESS_INFORMATION pi = start(dir);
+    HWND h = wait_window();
+    wchar_t exe[MAX_PATH]; swprintf(exe, MAX_PATH, L"%ls\\Surreal.exe", dir);
+    HICON ic = (HICON)LoadImageW(LoadLibraryExW(exe, NULL, LOAD_LIBRARY_AS_DATAFILE), MAKEINTRESOURCEW(1), IMAGE_ICON, N, N, 0);
+    Sleep(1500);
+    RECT wr = { 0 }; if (h) GetWindowRect(h, &wr);
+    HDC screen = GetDC(NULL), mem = CreateCompatibleDC(screen);
+    int x0 = wr.left > 0 ? wr.left : 0, y0 = wr.top > 0 ? wr.top : 0;
+    for (int y = 0; y < AREA; ++y) for (int x = 0; x < AREA; ++x) seen[y][x] = GetPixel(screen, x0 + x, y0 + y);
+    SelectObject(mem, CreateCompatibleBitmap(screen, N, N));
+    RECT all = { 0, 0, N, N }; FillRect(mem, &all, CreateSolidBrush(GetPixel(screen, (wr.left + wr.right) / 2, y0 + 20)));
+    DrawIconEx(mem, 0, 0, ic, N, N, 0, NULL, DI_NORMAL);
+    for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) want[y][x] = GetPixel(mem, x, y);
+    double best = 255;
+    for (int oy = 0; oy <= AREA - N; ++oy) for (int ox = 0; ox <= AREA - N; ++ox) {
+        long d = 0;
+        for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+            COLORREF a = seen[oy + y][ox + x], b = want[y][x];
+            d += abs(GetRValue(a) - GetRValue(b)) + abs(GetGValue(a) - GetGValue(b)) + abs(GetBValue(a) - GetBValue(b));
+        }
+        best = fmin(best, d / (3.0 * N * N));
+    }
+    printf("  logo differs by %.2f of 255\n", best);
+    check(h && ic && best < 1, "the title bar's logo is sharp at 300%");
+    stop(h, pi);
+    return fails != 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 3 && !wcscmp(argv[2], L"logo")) return logo(argv[1]);
     if (argc < 3) { printf("usage: ui_window <folder> <version> [settings-button-x slider-x0 slider-x1 slider-y, in design units]\n"); return 2; }
     const wchar_t* dir = argv[1];
     wchar_t want[64]; swprintf(want, 64, L"Surreal %ls", argv[2]);

@@ -90,6 +90,7 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | Every tab but Overview shows the preset in use, and Change preset there opens and picks them all | `test_ui.py` |
 | SCSKiller is on the Stutter page, and under Tools only for games without that page | `test_ui.py`, `run_tests.py` |
 | The window opens maximized, a second start leaves it maximized, the text size counts there too, restoring it gives the default size for each text size, and every screen draws | `test_ui.py`, `run_tests.py` |
+| The title bar shows the sharp logo, name and version, and the sidebar starts with the search box | `test_ui.py`, `test_layout.py` |
 | Every control starts right after its name, in one column, and no text is cut off or runs into something, on every tab and dialog at 70%, 100% and 150% text | `test_layout.py` |
 | Learn more follows the six descriptions the guide says more about, and opens a part of the guide that is there | `test_layout.py`, `lint.sh` |
 | Clicking a switch, its name or its On or Off flips it once | `test_ui.py` |
