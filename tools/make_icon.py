@@ -1,4 +1,4 @@
-# Draws Surreal's icon (gradient tile with a four-point spark, like the app's logo) as a multi-size .ico.
+# Draws Surreal's icon (gradient tile with a four-point spark, the app's logo on the title bar) as a multi-size .ico.
 # Usage: python3 make_icon.py out.ico
 import sys
 from PIL import Image, ImageDraw

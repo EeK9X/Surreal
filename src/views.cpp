@@ -236,21 +236,15 @@ static void draw_sidebar() {
     R side(0, 0, SW, ui.H);
     ui.fill(side, T.side);
     ui.line(SW - 0.5f, 0, SW - 0.5f, ui.H, T.border);
-    // brand
-    R logo(20, 18, 26, 26);
-    ui.gradient_v(logo, T.acc_hover, rgb(0x5EE1D3), 8);
-    ui.icon(I_SPARK, logo.cx(), logo.cy(), 15, rgb(0x0D0F13, 0.85f), 1.4f);
-    ui.text(R(56, 16, 140, 30), L"Surreal", F_BRAND, T.text);
-    ui.text(R(SW - 90, 16, 70, 30), L"v" SURREAL_VERSION, F_SMALL, T.text3, A_RIGHT);
     // search box
-    A.r_search = R(16, 60, SW - 32, BTN_H);
+    A.r_search = R(16, 16, SW - 32, BTN_H);
     ui.mark("field", A.r_search);
     ui.fill(A.r_search, T.surf2, 6);
     ui.stroke(A.r_search, GetFocus() == A.ed_search && A.ed_search ? T.focus : T.border2, 6);
-    ui.icon(I_SEARCH, 34, 76, 14, T.text3);
-    if (box_hidden(A.ed_search)) ui.text(R(52, 60, SW - 80, BTN_H), A.search.empty() ? L"Search games" : A.search, F_BODY, A.search.empty() ? T.text3 : T.text);
+    ui.icon(I_SEARCH, 34, 32, 14, T.text3);
+    if (box_hidden(A.ed_search)) ui.text(R(52, 16, SW - 80, BTN_H), A.search.empty() ? L"Search games" : A.search, F_BODY, A.search.empty() ? T.text3 : T.text);
     // list
-    R list(0, 108, SW, ui.H - 108 - 56 - 52);
+    R list(0, 64, SW, ui.H - 64 - 56 - 52);
     if (ui.wheel != 0 && list.has(ui.mx, ui.my)) { A.side_scroll -= ui.wheel; ui.wheel = 0; }
     A.side_scroll = std::max(0.f, std::min(A.side_scroll, A.side_max));
     ui.push_clip(list);

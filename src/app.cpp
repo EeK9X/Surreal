@@ -2143,7 +2143,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.style = CS_DBLCLKS; wc.lpfnWndProc = wnd; wc.hInstance = inst; wc.lpszClassName = CLASS;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, 0);
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     wc.hbrBackground = CreateSolidBrush(RGB(13, 15, 19));
     RegisterClassExW(&wc);
     // Opens maximized, on the screen it was last on. Restored, it has the default size for the text size at its last place.

@@ -2,6 +2,7 @@ Switches and choices now sit right beside their names, in one column.
 Clicking a switch's name flips it too, and the word beside it says On, Off or Game's own.
 Some settings have shorter names.
 Ray tracing, Lumen and Nanite settings no longer show in games that don't have them.
+The logo, name and version are now only on the window's title bar, so the game list starts higher up.
 Check for updates is now at the bottom left on every tab. It reads "Update to" and the version when there is a newer one.
 Surreal checks for a newer version when it starts, at most once a day. It never downloads one by itself. To turn this off: Settings > About > Check at startup.
 Shorter texts, and a Credits line in About that opens the license texts.
