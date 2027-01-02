@@ -37,8 +37,9 @@ for m in re.finditer(r'\{ "(\w+)", C_\w+, L"[^"]*", L"[^"]*",\n  L"((?:[^"\\]|\\
     if len(m[2].split()) > 15: print(m[1] + ": " + m[2])
 PY
 )"
-# Each tab's Guide link opens a heading that is there.
+# Every tab has its part in the guide, and each Learn more link opens a heading that is there.
 report "a guide section for every tab" "$(for t in $(grep -o 'TAB_NAMES\[\] = {.*}' src/views.cpp | grep -o 'L"[^"]*"' | sed 's/^L"//; s/"$//; s/ /_/g'); do grep -qix "## $(echo "$t" | tr _ ' ')" docs/GUIDE.md || echo "$t"; done)"
+report "a guide section for every Learn more link" "$(for p in $(grep -oE "(learn_h|learn_text|option_h|option_row|tool_card|draw_scskiller)\(.*|^        L\"Compiles this game.*" src/views.cpp | grep -oE 'L"[a-z]+(-[a-z]+)*"[),]' | grep -oE '[a-z]+(-[a-z]+)*' | sort -u); do grep -qiE "^##+ $(echo "$p" | tr - " ")\$" docs/GUIDE.md || echo "$p"; done)"
 
 # Checks can't be weakened quietly (APP_RULES "Working with Claude"): no newly added skip markers or lint-disable comments.
 # Compares with LINT_BASE (default origin/main) when that ref exists; a PR that needs one says why and gets EeK's OK.

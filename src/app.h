@@ -11,7 +11,6 @@ struct Dialog {
     wstr title, body;
     std::vector<wstr> buttons;      // left to right
     int primary = -1, danger = -1;
-    int ghost = -1;                 // drawn as a quiet button on the far left
     int link = -1;                  // drawn as a text link under the body
     bool cancelable = false;        // progress: shows Cancel
     std::function<void(int)> done;  // index of the button, -1 for Esc
@@ -133,6 +132,8 @@ Game* G();
 void select_game(int i);
 void refresh_derived();            // entries, report, pending
 int pending_count();
+bool needs_rt_lighting(const Tweak& t);
+bool row_shown(const Tweak& t);
 bool tweak_changed(const Tweak& t);
 void set_pick(const Tweak& t, int choice);
 void set_profile(int p);

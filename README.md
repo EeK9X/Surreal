@@ -21,7 +21,7 @@ Made-up games, Dark theme, default window size. Click a picture for full size.
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/lighting.png"><img src="docs/screenshots/lighting.png" width="420" alt="Lighting tab. Ray-traced lighting and reflections the game already contains."></a><br><sub>Lighting: ray-traced lighting and reflections the game already contains.</sub></td>
-<td align="center"><a href="docs/screenshots/input-lag.png"><img src="docs/screenshots/input-lag.png" width="420" alt="Input lag page. Frames queued ahead, mouse smoothing, frame-rate cap."></a><br><sub>Input lag: frames queued ahead, mouse smoothing, frame-rate cap.</sub></td>
+<td align="center"><a href="docs/screenshots/input-lag.png"><img src="docs/screenshots/input-lag.png" width="420" alt="Input lag page. Frame queue, mouse filtering and frame-rate cap."></a><br><sub>Input lag: frame queue, mouse filtering and frame-rate cap.</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/upscaler.png"><img src="docs/screenshots/upscaler.png" width="420" alt="Upscaler tab. DLSS, FSR or XeSS, their quality and the DLSS model."></a><br><sub>Upscaler: DLSS, FSR or XeSS, their quality and the DLSS model.</sub></td>

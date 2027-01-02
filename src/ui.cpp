@@ -66,7 +66,7 @@ void fonts_create(float zoom) {
         { F_TITLE, &disp, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_H2, &disp, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_BIG, &disp, 32, DWRITE_FONT_WEIGHT_SEMI_BOLD },
         { F_H3, &text, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_BODY, &text, 14, DWRITE_FONT_WEIGHT_NORMAL }, { F_BODY_B, &text, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD },
         { F_SMALL, &small, 12, DWRITE_FONT_WEIGHT_NORMAL }, { F_SMALL_B, &small, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_CAPS, &small, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD },
-        { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_BRAND, &disp, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD },
+        { F_MONO, &mono, 13, DWRITE_FONT_WEIGHT_NORMAL }, { F_LABEL, &text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD },
     };
     for (auto& d : ds) {
         if (d.size < floor_dip) d.size = floor_dip;
@@ -104,7 +104,7 @@ void Ui::begin() {
     hot = top_hit(mx, my);
     cursor_hand = 0;
     for (auto& h : last_hits) if (h.id == hot && h.layer >= overlay_layer) { cursor_hand = h.hand; break; }
-    hits.clear(); tips.clear();
+    hits.clear(); tips.clear(); marks.clear();
     tx = ty = 0;
     clips.clear();
     layer = 0;
@@ -196,6 +196,10 @@ float Ui::text(const R& r, const wstr& s, FontId f, Col c, Align a, bool wrap) {
     DWRITE_TEXT_METRICS m = {};
     l->GetMetrics(&m);
     if (!wrap) l->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (marking) {   // where the letters are; "cut": they don't fit and end in an ellipsis
+        DWRITE_TEXT_METRICS d = {}; l->GetMetrics(&d);
+        mark(!wrap && text_w(s, f) > r.w + 0.5f ? "cut" : "text", R(r.x + d.left, r.y + d.top, d.width, d.height), s, (int)d.lineCount);
+    }
     rt->DrawTextLayout(D2D1::Point2F(r.x, r.y), l, brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     l->Release();
     return m.height;

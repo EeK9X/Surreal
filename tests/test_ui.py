@@ -35,6 +35,12 @@ for line in r.stdout.splitlines():
     if line.startswith(("PASS", "FAIL")): check(line.startswith("PASS"), "window: " + line[5:])
     elif line.startswith("  "): print(line)
 check(r.returncode == 0, "window test finished")
+def scale(dpi): subprocess.run([W, "reg", "add", r"HKCU\Control Panel\Desktop", "/v", "LogPixels", "/t", "REG_DWORD", "/d", str(dpi), "/f"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+scale(288)
+subprocess.run(["timeout", "90", W, "explorer", "/desktop=logo,1920x1080", r"C:\surreal-ui\ui_window.exe", r"C:\surreal-ui", "logo"], cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+scale(96)
+said = open(os.path.join(APP, "logo.txt")).read() if os.path.exists(os.path.join(APP, "logo.txt")) else ""
+check("PASS the title bar's logo" in said and "FAIL" not in said, "the title bar's logo is sharp at 300%: " + " ".join(said.split()))
 
 for theme in ("dark", "light"):
     o = shot("settings-300-" + theme, "--settings", "--size", "1320x860", "--scale", "3", "--theme", theme)
@@ -113,19 +119,30 @@ newer("")
 sb = re.search(r"settingsbtn (-?[\d.]+) (-?[\d.]+)", shot("upd", "--size", "1320x860"))
 st = re.search(r"^startup (-?[\d.]+) (-?[\d.]+)", shot("upd", "--settings", "--size", "1320x860"), re.M)
 flip = ["click", sb.group(1), sb.group(2), "click", str(float(st.group(1)) + 20), str(float(st.group(2)) + 10)]
-drive(*flip); check(saved("CheckAtStartup") == "0" and " 0" == shot("upd", "--settings").split("startup ")[1].splitlines()[0][-2:], "the Check at startup switch goes off and stays off")
+drive(*flip); check(saved("CheckAtStartup") == "0" and re.search(r"^startup .* 0\s*$", shot("upd", "--settings"), re.M), "the Check at startup switch goes off and stays off")
 drive(*flip); check(saved("CheckAtStartup") == "1", "and on again")
+# A click on a switch's name flips it as the switch does; one beside the switch does nothing.
+word = ["click", sb.group(1), sb.group(2), "click", str(float(st.group(1)) + 58), flip[5]]
+title = ["click", sb.group(1), sb.group(2), "click", *at(spots("--settings"), "switch name Check at startup")]
+drive(*word); check(saved("CheckAtStartup") == "1", "a click beside the switch leaves it alone")
+drive(*title); check(saved("CheckAtStartup") == "0", "a click on its name turns it off")
+drive(*title); check(saved("CheckAtStartup") == "1", "and on again")
 ini = open(INI, "rb").read(); open(INI, "wb").write(ini.replace(b"[App]", b"[App]\r\nTabOrder=HDR,Gone,HDR,Overview", 1))
 check(sorted(names("tab", "--tab", "0")) == sorted(usual) and names("tab", "--tab", "0")[0] == "HDR", "a saved order with unknown, missing and double names still shows every tab once")
 open(INI, "wb").write(ini)
 check("scskiller" in spots("--tab", "1") and "scskiller" not in spots("--tab", "7"), "SCSKiller is on the Stutter page, not under Tools too")
+sel = lambda: open(SEL, "rb").read().replace(b"\0", b"") if os.path.exists(SEL) else b""
+SEL = os.path.join(APP, "Data", "Games", "manual_8def512991de.ini")
+before = sel()
+stutter = spots("--tab", "1")
+name = next(k for k in stutter if k.startswith("switch name "))
+drive("click", *at(stutter, "tab Performance"), "click", *at(stutter, "page Stutter"), "click", *at(stutter, name))
+check(sel() != before, "a click on a setting's name changes it: " + name[12:])
 bar, over = spots("--tab", "11"), spots("--tab", "11", "--dialog", "presets")
 check("change preset" in bar and not any(k.startswith("preset ") for k in bar), "other tabs show the preset bar, not the cards")
 check([k for k in over if k.startswith("preset ")] == ["preset Off", "preset Fixes only", "preset Least stutter", "preset Recommended", "preset Max quality"], "Change preset opens all the presets")
-SEL = os.path.join(APP, "Data", "Games", "manual_8def512991de.ini")
 drive("click", *at(s, "tab HDR"), "click", *at(bar, "change preset"), "click", *at(over, "preset Least stutter"))
-sel = open(SEL, "rb").read() if os.path.exists(SEL) else b""
-check(re.search(rb"(?i)profile=5", sel.replace(b"\0", b"")) is not None, "a preset picked from another tab is chosen")
+check(re.search(rb"(?i)profile=5", sel()) is not None, "a preset picked from another tab is chosen")
 
 # Uninstall must not flash a console window (the self-delete helper runs hidden).
 UN = os.path.join(C, "surreal-un")

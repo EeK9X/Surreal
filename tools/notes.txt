@@ -1,13 +1,9 @@
-Presets say what they do. They are large cards on Overview, and every other tab shows the current preset with a Change preset button.
-"Game's own" is now called Off: Surreal changes nothing.
-Fewer tabs, with Upscaler, HDR and Improvements on their own. Drag any of them to put them in your order, or right-click one for the usual order.
-Surreal always opens maximized.
-HDR: Windows HDR no longer goes off again while the game is still starting. A new button turns it on or off right away.
-Colors no longer stay dull after HDR goes off, if Windows manages color for your apps.
-The upscaler and its quality can be held inside the game, so the game's own menu no longer wins (not in Dead Island 2).
-DLSSX: update a game's DLSS files and pick its DLSS model and quality from Surreal.
-Dead Island 2: intro videos can be skipped, and the in-game check is off because its helper crashes the game.
-Presets no longer change the Improvements (intro videos, ultrawide).
-SCSKiller moved to the Stutter page.
-Universal Unreal Engine Unlocker is now listed as free for Unreal Engine 4.15 to 4.26.
-Shorter texts, and a guide with the details behind the Guide link on every tab.
+Switches and choices now sit right beside their names, in one column.
+Clicking a switch's name flips it too.
+Some settings have shorter names.
+Ray tracing, Lumen and Nanite settings no longer show in games that don't have them.
+The logo, name and version are now only on the window's title bar, so the game list starts higher up.
+Check for updates is now at the bottom left on every tab. It reads "Update to" and the version when there is a newer one.
+Surreal checks for a newer version when it starts, at most once a day. It never downloads one by itself. To turn this off: Settings > About > Check at startup.
+Shorter texts, and a Credits line in About that opens the license texts.
+The Guide link at the top right is gone. Learn more, after a few descriptions, opens the guide at the right place.

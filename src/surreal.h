@@ -128,7 +128,7 @@ struct Selection {
     bool unread = false;         // the saved ones are there but couldn't be read: save_selection leaves them alone
 };
 
-struct Availability { bool shown = true, usable = true; wstr why; };
+struct Availability { bool shown = true, usable = true, never = false; wstr why; };   // never: this game has nothing it could change
 Availability tweak_available(const Tweak& t, const Game& g, const Caps& c);
 int preset_choice(const Tweak& t, int profile, const Game& g, const Caps& c);
 void load_selection(const Game& g, Selection& s);
