@@ -93,6 +93,6 @@ One line per promise, with the test that checks it. A feature or fix adds a line
 | The title bar shows the sharp logo, name and version, and the sidebar starts with the search box | `test_ui.py`, `test_layout.py` |
 | Every control starts right after its name, in one column, and no text is cut off or runs into something, on every tab and dialog at 70%, 100% and 150% text | `test_layout.py` |
 | Learn more follows the six descriptions the guide says more about, and opens a part of the guide that is there | `test_layout.py`, `lint.sh` |
-| Clicking a switch, its name or its On or Off flips it once | `test_ui.py` |
+| Clicking a switch or its name flips it once, and no On or Off is written beside it | `test_ui.py` |
 | Reflection quality and Distant lighting show only while Ray-traced lighting is on | `test_layout.py` |
 | Credits in About is closed until clicked, then names what is inside Surreal.exe and opens the license texts that ship with it | `test_ui.py` |

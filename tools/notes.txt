@@ -1,5 +1,5 @@
 Switches and choices now sit right beside their names, in one column.
-Clicking a switch's name flips it too, and the word beside it says On, Off or Game's own.
+Clicking a switch's name flips it too.
 Some settings have shorter names.
 Ray tracing, Lumen and Nanite settings no longer show in games that don't have them.
 The logo, name and version are now only on the window's title bar, so the game list starts higher up.

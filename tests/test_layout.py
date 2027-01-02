@@ -99,14 +99,14 @@ for g in (hb, hol): run("--restore", g)   # unlocks the made-up games' files for
 
 # The checks themselves: a page that is right, and the same page with one thing wrong at a time.
 M = layout_check.Mark
-good = [M("card", 0, 1, 312, 300, 712, 200, 1, ""), M("name", 0, 1, 332, 316, 120, 20, 1, "Overlay"), M("switch", 0, 1, 483, 316, 40, 20, 1, ""), M("text", 0, 1, 533, 316, 20, 20, 1, "On"),
+good = [M("card", 0, 1, 312, 300, 712, 200, 1, ""), M("name", 0, 1, 332, 316, 120, 20, 1, "Overlay"), M("switch", 0, 1, 483, 316, 40, 20, 1, ""), M("text", 0, 1, 533, 340, 20, 20, 1, "What it does"),
         M("name", 0, 1, 332, 400, 100, 20, 1, "Detail"), M("choices", 0, 1, 483, 394, 200, 32, 3, ""), M("button", 0, 1, 332, 450, 324, 32, 1, "One"), M("button", 0, 1, 664, 450, 340, 32, 1, "Two")]
 good[-2], good[-1] = good[-2]._replace(w=332), good[-1]._replace(x=672, w=332)
 good.append(M("rated", 0, 1, 332, 394, 0, 0, 1, ""))
 check(layout_check.problems(1056, 594, good) == [], "a page that follows the rules passes")
 for what, i, change in (("a control at the far right", 2, dict(x=950)), ("a control out of its column", 5, dict(x=488)), ("5 px between buttons", 7, dict(x=669, w=335)), ("unequal buttons", 7, dict(w=250)),
                         ("cut-off text", 3, dict(kind="cut")), ("a long switch name", 1, dict(text="Keep this one thing on")), ("a taller box", 5, dict(h=36)), ("edges 4 apart", 6, dict(x=336, w=328)),
-                        ("no state after a switch", 3, dict(text="Maybe")), ("no room for marks", 5, dict(w=500))):
+                        ("On after a switch", 3, dict(text="On", y=316)), ("no room for marks", 5, dict(w=500))):
     wrong = list(good); wrong[i] = wrong[i]._replace(**change)
     check(layout_check.problems(1056, 594, wrong) != [], "caught: " + what)
 print("%d failed" % fails)

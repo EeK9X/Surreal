@@ -121,11 +121,12 @@ st = re.search(r"^startup (-?[\d.]+) (-?[\d.]+)", shot("upd", "--settings", "--s
 flip = ["click", sb.group(1), sb.group(2), "click", str(float(st.group(1)) + 20), str(float(st.group(2)) + 10)]
 drive(*flip); check(saved("CheckAtStartup") == "0" and re.search(r"^startup .* 0\s*$", shot("upd", "--settings"), re.M), "the Check at startup switch goes off and stays off")
 drive(*flip); check(saved("CheckAtStartup") == "1", "and on again")
-# The name and the word beside a switch flip it as the switch does.
+# A click on a switch's name flips it as the switch does; one beside the switch does nothing.
 word = ["click", sb.group(1), sb.group(2), "click", str(float(st.group(1)) + 58), flip[5]]
 title = ["click", sb.group(1), sb.group(2), "click", *at(spots("--settings"), "switch name Check at startup")]
-drive(*word); check(saved("CheckAtStartup") == "0", "a click on the word beside the switch turns it off")
-drive(*title); check(saved("CheckAtStartup") == "1", "a click on its name turns it on")
+drive(*word); check(saved("CheckAtStartup") == "1", "a click beside the switch leaves it alone")
+drive(*title); check(saved("CheckAtStartup") == "0", "a click on its name turns it off")
+drive(*title); check(saved("CheckAtStartup") == "1", "and on again")
 ini = open(INI, "rb").read(); open(INI, "wb").write(ini.replace(b"[App]", b"[App]\r\nTabOrder=HDR,Gone,HDR,Overview", 1))
 check(sorted(names("tab", "--tab", "0")) == sorted(usual) and names("tab", "--tab", "0")[0] == "HDR", "a saved order with unknown, missing and double names still shows every tab once")
 open(INI, "wb").write(ini)

@@ -69,7 +69,7 @@ def problems(W, H, marks, mark=14):   # mark: the room a later mark needs after 
         lists.setdefault(key(n), []).append((n, x))
         if x.kind == "switch":
             if len(n.text.split()) > 3: bad.append("a switch's name has 1 to 3 words: " + name(n))
-            if not any(same_line(t, x) and 6 <= t.x - r(x) <= 16 and t.text in ("On", "Off", "Game's own") for t in texts): bad.append("no On or Off after the switch of " + name(n))
+            if any(same_line(t, x) and t.x > x.x and t.text in ("On", "Off", "Game's own") for t in texts): bad.append("a word after the switch of " + name(n))
     for rows in lists.values():
         longest, col = max(r(n) for n, _ in rows), min(x.x for _, x in rows)
         for n, x in rows:

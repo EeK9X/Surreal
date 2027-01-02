@@ -66,21 +66,21 @@ static void row_name(float x, float y, const wstr& name, bool enabled = true, Fo
     ui.mark("name", R(x, y + 6, nw - 2, 20), name);
     ui.text(R(x, y, nw, BTN_H), name, f, enabled ? T.text : T.text3);
 }
-// A name, its switch 14 or more after it, and its state right after that. A click on any of the three flips it; true when it did.
-// cx: where the switch starts, the same for every row around it.
-static bool switch_row(int id, float x, float y, float cx, const wstr& name, bool on, bool enabled, const wchar_t* off = L"Off") {
+// A name and its switch, 14 or more after it. A click on either flips it; true when it did.
+// cx: where the switch starts, the same for every row around it. off: what off does, when the game decides then.
+static void tip(R r, const wstr& text);
+static bool switch_row(int id, float x, float y, float cx, const wstr& name, bool on, bool enabled, const wstr& off = L"") {
     row_name(x, y, name, enabled);
-    wstr state = on ? L"On" : off;
     R r(cx, y + 6, 40, 20);
     ui.mark("switch", r);
     if (A.shot) A.spots.push_back({ L"switch name " + name, R(x, y, ui.text_w(name, F_BODY_B), BTN_H) });
-    bool hot = enabled && ui.hit(id, R(x, y, cx + 50 + ui.text_w(state, F_SMALL) - x, BTN_H));
+    bool hot = enabled && ui.hit(id, R(x, y, cx + 40 - x, BTN_H));
+    if (enabled && !off.empty()) tip(r, off);
     Col track = on ? (hot ? T.acc_hover : T.acc) : (hot ? T.hover : T.surf2);
     if (!enabled) track = on ? alpha(T.acc, 0.35f) : T.surf2;
     ui.fill(r, track, r.h / 2);
     if (!on) ui.stroke(r, enabled ? rgb(T.dark ? 0x4A5260 : 0x9AA3AF) : T.border, r.h / 2);
     ui.circle(on ? r.r() - 10 : r.x + 10, r.cy(), 6, on ? T.on_acc : (enabled ? rgb(T.dark ? 0xA3ACB9 : 0x4A5260) : T.text3));
-    ui.text(R(r.r() + 10, y, 100, BTN_H), state, F_SMALL, enabled ? T.text2 : T.text3);
     return enabled && ui.take_click(id);
 }
 static float names_w(const std::vector<wstr>& names, FontId f = F_BODY_B) { float w = 0; for (auto& n : names) w = std::max(w, ui.text_w(n, f)); return w; }
@@ -753,7 +753,7 @@ static void draw_row(const Tweak& t, R r, float col, const Availability& a, cons
     float x = r.x + 20 + name_x(t), y = r.y + 14, tw = r.r() - 20 - col;
     const Tweak* tp = &t;
     if (use_toggle(t)) {
-        if (switch_row(uid(t.id), x, y, col, t.title, ch > 0, usable, t.ch[0].label)) { int v = ch > 0 ? 0 : 1; ui.defer([tp, v] { set_pick(*tp, v); }); }
+        if (switch_row(uid(t.id), x, y, col, t.title, ch > 0, usable, ieq(t.ch[0].label, L"Off") ? L"" : L"Off leaves this to the game.")) { int v = ch > 0 ? 0 : 1; ui.defer([tp, v] { set_pick(*tp, v); }); }
     } else {
         row_name(x, y, t.title, usable);
         auto shown = choices_shown(t);

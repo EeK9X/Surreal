@@ -6,7 +6,7 @@ What each tab does, with the details that don't fit in the app. Each Learn more 
 
 Steam, Epic Games, GOG, Xbox app and EA app games are found automatically. For any other game, press Add game and pick its program file (.exe). RE Engine games get tools only, and games of other engines get the stutter check and the upscaler list.
 
-Each setting's control is beside its name. Clicking a switch's name flips it too. A switch reading Game's own leaves that setting to the game. Ray tracing, Lumen and Nanite settings are hidden in games without them, as are Reflection quality and Distant lighting while Ray-traced lighting is off.
+Each setting's control is beside its name. Clicking a switch's name flips it too. For most settings, off leaves it to the game; the switch's tooltip says so. Ray tracing, Lumen and Nanite settings are hidden in games without them, as are Reflection quality and Distant lighting while Ray-traced lighting is off.
 
 Pick a preset, then press Apply. Surreal backs up the game's settings files, writes the new lines and tells you after the next game session whether the game used them.
 
