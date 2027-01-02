@@ -1,6 +1,6 @@
 # Surreal guide
 
-What each tab does, with the details that don't fit in the app. The Guide link at the top right of every tab opens its section here.
+What each tab does, with the details that don't fit in the app. Each Learn more link in Surreal opens its section here.
 
 ## Overview
 

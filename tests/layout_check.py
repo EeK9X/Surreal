@@ -27,7 +27,7 @@ def parse(out):
 def may_be_cut(m):   # the engine's own setting names, and names, folders and values that aren't Surreal's own words: the sidebar's list, the game's title, My setup's rows
     return m.x < SIDE or (" " not in m.text and "." in m.text) or (m.page and m.y < TABS_END)
 
-def problems(W, H, marks):
+def problems(W, H, marks, mark=14):   # mark: the room a later mark needs after each choice
     bad = []
     top = max((m.layer for m in marks), default=0)
     ms = [m for m in marks if m.layer == top]
@@ -84,7 +84,7 @@ def problems(W, H, marks):
         x = next((x for m, x in lists.get(key(n), []) if m is n), None)
         c = card_of(n)
         if not x or not c: continue
-        if x.kind == "choices" and r(x) + 14 * x.lines > r(c) - 7.5: bad.append("no room for a mark after each choice: " + name(n))
+        if x.kind == "choices" and r(x) + mark * x.lines > r(c) - 7.5: bad.append("no room for a mark after each choice: " + name(n))
         if x.x - r(n) < 17 + 8: bad.append("no room for a mark before the control: " + name(n))
         for t in texts:
             if t.page == n.page and t.x + 1 > x.x and 0 < t.y - b(x) < 16: bad.append("no room for a word under the control: " + name(t))

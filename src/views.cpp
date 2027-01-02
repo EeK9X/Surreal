@@ -47,6 +47,20 @@ static bool link(int id, float x, float y, const wstr& label, FontId f = F_BODY_
     ui.icon(I_CHEVRON_R, x + w + 9, y + 11, 11, c);
     return ui.take_click(id);
 }
+// A description, and after it a link to the part of the guide that says more: on the same line, or under it when it doesn't fit.
+// part: the heading in docs/GUIDE.md as its address has it, or nullptr for no link.
+static const wchar_t* const LEARN = L"Learn more";
+static bool learn_beside(float w, const wstr& text, FontId f) { return text.find(L'\n') == wstr::npos && ui.text_w(text, f) + 10 + ui.text_w(LEARN, F_SMALL) + 18 <= w; }
+static float learn_h(float w, const wstr& text, const wchar_t* part, FontId f = F_SMALL) { return ui.text_h(text, f, w) + (part && !learn_beside(w, text, f) ? 20 : 0); }
+static float learn_text(float x, float y, float w, const wstr& text, const wchar_t* part, Col c = T.text2, FontId f = F_SMALL) {
+    float h = ui.text(R(x, y, w, 400), text, f, c, A_LEFT, true);
+    if (!part) return h;
+    bool beside = learn_beside(w, text, f);
+    float lx = beside ? x + ui.text_w(text, f) + 10 : x, ly = beside ? y + h / 2 - 11 : y + h;
+    ui.mark("link", R(lx, ly, ui.text_w(LEARN, F_SMALL) + 18, 22), part);
+    if (link(uid("learn", part[0]), lx, ly, LEARN, F_SMALL)) ui.defer([part] { open_guide(part); });   // each part starts with another letter
+    return beside ? h : h + 20;
+}
 static void row_name(float x, float y, const wstr& name, bool enabled = true, FontId f = F_BODY_B) {   // the name at the left of a control
     float nw = ui.text_w(name, f) + 2;
     ui.mark("name", R(x, y + 6, nw - 2, 20), name);
@@ -460,13 +474,6 @@ static std::vector<float> strip_layout(int strip, const std::vector<int>& keys, 
 static void strip_menu(int strip, int key, int id) {
     if (ui.take_rclick(id)) { float x = ui.mx, y = ui.my; ui.defer([=] { A.tab_menu = { strip, key, x, y }; }); }
 }
-static void guide_link(float right, float y) {   // the guide's section for this page
-    float gw = ui.text_w(L"Guide", F_SMALL_B) + 18;
-    if (link(uid("guide"), right - gw, y, L"Guide", F_SMALL_B)) {
-        wstr part = lower(TAB_NAMES[A.tab]);
-        ui.defer([part] { open_guide(part); });
-    }
-}
 static void draw_tabs(float x0, float w, float y) {
     const float pad = 12;
     ui.line(x0, y + 43.5f, x0 + w, y + 43.5f, T.border);
@@ -498,7 +505,6 @@ static void draw_tabs(float x0, float w, float y) {
     };
     for (int n = 0; n < (int)keys.size(); ++n) if (n != lifted) draw(n);
     if (lifted >= 0) draw(lifted);
-    guide_link(x0 + w - PAD, y + 12);
 }
 static float draw_pages(float x, float y) {   // the page switch of the group in use
     std::vector<int> pages = strip_keys(STRIP_PAGES), ids;
@@ -1101,15 +1107,15 @@ static void draw_overview(float x, float y0, float w, float& y) {
 
 // ---------------------------------------------------------------- verify
 // A switch inside a grouped card, like the tweak rows: the name, the switch in the card's column and the text under it.
-static float option_h(float w, float names, const wstr& body, const wstr& note) {
+static float option_h(float w, float names, const wstr& body, const wstr& note, const wchar_t* part = nullptr) {
     float tw = w - 40 - names - 14;
-    return 14 + BTN_H + 4 + ui.text_h(body, F_SMALL, tw) + (note.empty() ? 0 : 6 + ui.text_h(note, F_SMALL, tw)) + 14;
+    return 14 + BTN_H + 4 + learn_h(tw, body, part) + (note.empty() ? 0 : 6 + ui.text_h(note, F_SMALL, tw)) + 14;
 }
-static bool option_row(R r, float names, const wstr& title, const wstr& body, bool on, int id, bool enabled, const wstr& note, bool last) {
+static bool option_row(R r, float names, const wstr& title, const wstr& body, bool on, int id, bool enabled, const wstr& note, bool last, const wchar_t* part = nullptr) {
     float col = r.x + 20 + names + 14, tw = r.r() - 20 - col, y = r.y + 14;
     bool clicked = switch_row(id, r.x + 20, y, col, title, on, enabled);
     y += BTN_H + 4;
-    y += ui.text(R(col, y, tw, 400), body, F_SMALL, enabled ? T.text2 : T.text3, A_LEFT, true);
+    y += learn_text(col, y, tw, body, part, enabled ? T.text2 : T.text3);
     if (!note.empty()) ui.text(R(col, y + 6, tw, 400), note, F_SMALL, T.warn, A_LEFT, true);
     if (!last) ui.line(r.x + 20, r.b() - 0.5f, r.r() - 20, r.b() - 0.5f, T.border);
     return clicked;
@@ -1219,9 +1225,9 @@ static void draw_verify(float x, float y0, float w, float& y) {
     wstr b3 = L"For games that set the same values themselves.";
     static const wchar_t* ROWS[] = { L"In-game check", L"Lock settings file", L"Second settings layer" };
     float nw = names_w({ ROWS[0], ROWS[1], ROWS[2] });
-    float h1 = option_h(w, nw, b1, note), h2 = option_h(w, nw, b2, L""), h3 = option_h(w, nw, b3, L"");
+    float h1 = option_h(w, nw, b1, note, L"verify"), h2 = option_h(w, nw, b2, L""), h3 = option_h(w, nw, b3, L"");
     card(R(x, y, w, h1 + h2 + h3));
-    if (option_row(R(x, y, w, h1), nw, ROWS[0], b1, A.s.live, uid("live"), live_allowed(g) && !A.busy, note, false)) { bool v = !A.s.live; ui.defer([v] { toggle_live(v); }); }
+    if (option_row(R(x, y, w, h1), nw, ROWS[0], b1, A.s.live, uid("live"), live_allowed(g) && !A.busy, note, false, L"verify")) { bool v = !A.s.live; ui.defer([v] { toggle_live(v); }); }
     if (option_row(R(x, y + h1, w, h2), nw, ROWS[1], b2, A.s.lock_file, uid("lock"), !A.busy, L"", false)) ui.defer([] { A.s.lock_file = !A.s.lock_file; save_sel(); });
     if (option_row(R(x, y + h1 + h2, w, h3), nw, ROWS[2], b3, A.s.device_profile, uid("dp"), !A.busy, L"", true)) ui.defer([] { A.s.device_profile = !A.s.device_profile; save_sel(); });
     y += h1 + h2 + h3 + 24;
@@ -1326,20 +1332,20 @@ static void draw_verify(float x, float y0, float w, float& y) {
 }
 
 // ---------------------------------------------------------------- tools
-static float tool_card(float x, float y, float w, Icon ic, const wstr& title, const wstr& state, int state_kind, const wstr& body) {
+static float tool_card(float x, float y, float w, Icon ic, const wstr& title, const wstr& state, int state_kind, const wstr& body, const wchar_t* part = nullptr) {
     float tw = w - 80;
-    float bh = ui.text_h(body, F_SMALL, tw);
+    float bh = learn_h(tw, body, part);
     float h = 16 + 24 + bh + 14 + BTN_H + 18;
     card(R(x, y, w, h));
     card_head(x, y, ic, title, state, state_kind);
-    ui.text(R(x + 60, y + 42, tw, bh + 2), body, F_SMALL, T.text2, A_LEFT, true);
+    learn_text(x + 60, y + 42, tw, body, part);
     return h;
 }
 // SCSKiller: on the Stutter page, or under Tools for games without one.
 static float draw_scskiller(float x, float y, float w) {
     const wstr& scs = A.scs;
     float h = tool_card(x, y, w, I_BOLT, L"SCSKiller", scs.empty() ? L"NOT INSTALLED" : L"INSTALLED", scs.empty() ? 0 : 1,
-        L"Compiles this game's shaders before you play. Run it after game and driver updates.");
+        L"Compiles this game's shaders before you play. Run it after game and driver updates.", L"stutter");
     float bx = x + 60, by = y + h - 50, bw = w - 80;
     if (scs.empty()) {
         if (button(uid("scsget"), row_btn(bx, by, bw, 0, 2), L"Get SCSKiller", K_PRIMARY)) ui.defer([] {
@@ -1489,7 +1495,7 @@ static void draw_dlssx(float x, float& y, float w) {
               : known && !d.error.empty() ? d.error
               : dlss_from_mod(g) ? wstr(L"A mod turns this game's upscaler into DLSS: pick the quality in its menu.")
               : wstr(L"NVIDIA driver settings for this game, which win over the choices above.");
-    float ix = x + 60, iw = w - 80, bh = ui.text_h(body, F_SMALL, iw);
+    float ix = x + 60, iw = w - 80, bh = learn_h(iw, body, L"dlssx");
     bool rows = ready && !(known && !d.error.empty());
     bool safe = g.anticheat.empty() && !d.blocked;
     wstr why = !ready || !known ? L"" : !safe ? L"Update DLSS files isn't available: anti-cheat, or files in this game that DLSSX doesn't manage." : A.running ? L"Update DLSS files: close the game first." : L"";
@@ -1497,7 +1503,7 @@ static void draw_dlssx(float x, float& y, float w) {
     float h = 16 + 24 + bh + 14 + (rows ? 3 * 40 + 8 : 0) + yh + BTN_H + 18;
     card(R(x, y, w, h));
     card_head(x, y, I_TOOL, L"DLSSX", !found ? L"NOT SET UP" : A.dlssx_old ? L"TOO OLD" : L"READY", ready ? 1 : found ? 2 : 0);
-    ui.text(R(ix, y + 42, iw, bh + 2), body, F_SMALL, T.text2, A_LEFT, true);
+    learn_text(ix, y + 42, iw, body, L"dlssx");
     float cy = y + 42 + bh + 12;
     if (rows) {
         bool mod = dlss_from_mod(g);
@@ -1607,9 +1613,9 @@ static void draw_hdr(float x, float y0, float w, float& y) {
         const wchar_t* sb = L"Turns Windows HDR on when you press Play here, and off after the game closes.";
         static const wchar_t* NAME = L"HDR while playing";
         float nw = ui.text_w(NAME, F_BODY_B);
-        h = option_h(w, nw, sb, L"");
+        h = option_h(w, nw, sb, L"", L"hdr");
         card(R(x, y, w, h));
-        if (option_row(R(x, y, w, h), nw, NAME, sb, A.hdr_play, uid("hdrplay"), !A.busy, L"", true)) ui.defer([] { toggle_hdr_switch(); });
+        if (option_row(R(x, y, w, h), nw, NAME, sb, A.hdr_play, uid("hdrplay"), !A.busy, L"", true, L"hdr")) ui.defer([] { toggle_hdr_switch(); });
         pill(x + 20, y + 14 + BTN_H + 2, L"Experimental", T.warn, T.warn_bg);
         y += h + 12;
     }
@@ -1654,12 +1660,12 @@ static void draw_mysetup(float x, float y0, float w, float& y) {
         wstr found = A.my_now ? fmt(L"Found %d of your own lines in ", A.my_now) + A.my_now_files + L"." : wstr(L"No lines of your own found yet.");
         if (A.surreal_lines) found += L" Surreal's own lines are not included.";
         bool ready = !g.config_dir.empty() && g.config_confirmed;
-        float bh = ui.text_h(body, F_BODY, w - 40), fh = ui.text_h(found, F_SMALL, w - 40);
+        float bh = learn_h(w - 40, body, L"my-setup", F_BODY), fh = ui.text_h(found, F_SMALL, w - 40);
         float h = 24 + 28 + 8 + bh + 10 + fh + 20 + BTN_H + (ready ? 0 : 28) + 24;
         card(R(x, y, w, h));
         ui.text(R(x + 20, y + 24, w - 40, 28), L"Save your current setup", F_H2, T.text);
         float cy = y + 24 + 28 + 8;
-        ui.text(R(x + 20, cy, w - 40, bh + 2), body, F_BODY, T.text2, A_LEFT, true); cy += bh + 10;
+        learn_text(x + 20, cy, w - 40, body, L"my-setup", T.text2, F_BODY); cy += bh + 10;
         ui.text(R(x + 20, cy, w - 40, fh + 2), found, F_SMALL, T.text3, A_LEFT, true); cy += fh + 20;
         if (button(uid("mysave"), R(x + 20, cy, btn_w(L"Save my setup", false), BTN_H), L"Save my setup", K_PRIMARY, -1, ready && !A.busy)) ui.defer([] { mysetup_save_flow(); });
         if (!ready) ui.text(R(x + 20, cy + 44, w - 40, 20), L"Start the game once so it creates its settings files.", F_SMALL, T.warn);
@@ -1827,11 +1833,11 @@ static void draw_advanced(float x, float y0, float w, float& y) {
               : L"One setting per line, for example r.Name=1. Yours win over Surreal's.";
     float h = 0;
     if (own) {
-    float hh = ui.text_h(help, F_SMALL, w - 40);
+    float hh = learn_h(w - 40, help, L"advanced");
     h = 16 + 24 + hh + 12 + 220 + 16 + (A.entry_errors.empty() ? 0 : ui.text_h(A.entry_errors, F_SMALL, w - 40) + 8);
     card(R(x, y, w, h));
     ui.text(R(x + 20, y + 16, w - 40, 24), L"Your own lines", F_H3, T.text);
-    ui.text(R(x + 20, y + 42, w - 40, hh + 2), help, F_SMALL, T.text2, A_LEFT, true);
+    learn_text(x + 20, y + 42, w - 40, help, L"advanced");
     R ed(x + 20, y + 42 + hh + 12, w - 40, 220);
     ui.mark("field", ed);
     ui.fill(ed, T.surf2, 6);

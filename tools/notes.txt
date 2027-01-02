@@ -5,3 +5,4 @@ Ray tracing, Lumen and Nanite settings no longer show in games that don't have t
 Check for updates is now at the bottom left on every tab. It reads "Update to" and the version when there is a newer one.
 Surreal checks for a newer version when it starts, at most once a day. It never downloads one by itself. To turn this off: Settings > About > Check at startup.
 Shorter texts, and a Credits line in About that opens the license texts.
+The Guide link at the top right is gone. Learn more, after a few descriptions, opens the guide at the right place.

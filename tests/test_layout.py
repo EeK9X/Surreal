@@ -45,6 +45,8 @@ open(os.path.join(APP, "a.csv"), "w").write("\n".join(frames) + "\n")
 run("--analyze", r"C:\surreal-layout\a.csv", "--exe", "JediSurvivor.exe", "--skip", "1", "--game", jedi, "--label", "Recommended")
 cfg = next(os.path.join(d, "WindowsNoEditor") for d, _, _ in os.walk(os.path.join(C, "users")) if d.endswith(os.path.join("Oregon", "Saved", "Config")))
 
+# Without Microsoft's Segoe UI (on GitHub) a wider font stands in, which takes 2 of the 14 kept for a later mark.
+MARK = 14 if any("seg" in f.lower() for f in os.listdir(os.path.join(C, "windows", "Fonts"))) else 12
 seen = 0
 def judge(what, *args):
     global seen
@@ -58,12 +60,19 @@ def judge(what, *args):
         for found in pool.map(one, range(4)): pages.update(found)
     seen += len(pages)
     for page, (w, h, marks) in pages.items():
-        bad = layout_check.problems(w, h, marks)
+        bad = layout_check.problems(w, h, marks, MARK)
         check(not bad, "%s: %s" % (what, page))
         for p in sorted(set(bad))[:12]: print("  " + p)
     return pages
 pages = judge("all games")
 check(len(pages) > 200 and sum(len(m) for _, _, m in pages.values()) > 20000, "every tab and dialog was measured (%d)" % len(pages))
+# Learn more: after these descriptions only, whole at every size, and no Guide link on the tabs.
+LINKS = {1: ["stutter"], 6: ["verify"], 8: ["advanced"], 9: ["my-setup"], 10: ["dlssx"], 11: ["hdr"]}
+def links(p): return [m.text for m in pages[p][2] if m.kind == "link"]
+of_jedi = {p: int(re.search(r" tab (\d+),", p).group(1)) for p in pages if p.startswith("Star Wars Jedi: Survivor tab ")}
+wrong = ["%s: %s" % (p, links(p)) for p, t in of_jedi.items() if links(p) != LINKS.get(t, [])]
+check(set(LINKS) <= set(of_jedi.values()) and not wrong, "Learn more is on its six pages and nowhere else" + "".join("\n  " + x for x in wrong))
+check(not [p for p, (_, _, ms) in pages.items() for m in ms if m.text == "Guide" and not p.startswith("dialog cfg")], "no Guide link on any tab")
 # Settings that would do nothing aren't there; the two that depend on Ray-traced lighting come and go with it.
 def listed(pages, title, tab): return [m.text for p, (_, _, ms) in pages.items() if p.startswith("%s tab %d, 1320 wide, zoom 1.0" % (title, tab)) for m in ms if m.kind == "name"]
 with_rt = listed(pages, "Senua's Saga: Hellblade II", 4)
@@ -77,9 +86,12 @@ judge("own mix", "--game", jedi, "--profile", "2", "--pick", "upscaler=2,upscale
 # A setting hidden because the game turned out not to have it isn't a change waiting either.
 run("--apply", hol, "--profile", "3"); run("--game", hol, "--caps", "rt=0,lumen=0,nanite=0,vsm=0,hwlumen=0")
 check(not [1 for _, _, ms in judge("no ray tracing after all", "--game", hol).values() for m in ms if "not applied yet" in m.text], "hidden settings don't count as changes")
-open(os.path.join(cfg, "Engine.ini"), "w").write("[SystemSettings]\nr.FilmGrain=1\nr.Foliage.LODDistanceScale=3\n")
+ini = os.path.join(cfg, "Engine.ini")
+if os.path.exists(ini): os.chmod(ini, 0o644)   # Surreal locks the file it wrote
+open(ini, "w").write("[SystemSettings]\nr.FilmGrain=1\nr.Foliage.LODDistanceScale=3\n")
 run("--restore", hol); run("--my-save", hol); run("--my-use", hol, "--to", "2")
 judge("My setup saved", "--game", hol)
+for g in (hb, hol): run("--restore", g)   # unlocks the made-up games' files for the next test
 
 # The checks themselves: a page that is right, and the same page with one thing wrong at a time.
 M = layout_check.Mark

@@ -48,7 +48,7 @@ for t in "tests/run_tests.py $W $WINEPREFIX build/Surreal.exe" \
   echo "== $t" | cut -d' ' -f1-2
   timeout 1500 python3 $t > "$T/out.txt" 2>&1 || fail=1
   grep -c '^PASS' "$T/out.txt" | sed 's/$/ passed/'
-  grep '^FAIL' "$T/out.txt" || true
+  grep -A3 '^FAIL' "$T/out.txt" | grep '^FAIL\|^  ' || true   # with the details a test prints under a failure
   tail -1 "$T/out.txt"
 done
 exit $fail
