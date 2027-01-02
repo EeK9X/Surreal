@@ -1,6 +1,7 @@
 #!/bin/sh
 # Renders every screen to PNG through Surreal's --shot mode, from a fresh fixture state.
 # Usage: tests/screenshots.sh <wine runner> <WINEPREFIX> <Surreal.exe> <output folder> [readme]
+#   PART=0 PARTS=4 in the environment: every fourth picture only, to run parts at the same time, each with a prefix of its own.
 #   readme: only the README gallery (docs/screenshots), rendered at 500% and downscaled once to 2400 px wide.
 #   Needs Microsoft's Segoe UI Variable (Text, Display, Small; every weight under one family name) in the
 #   prefix's Fonts folder and listed under HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts, or
@@ -18,9 +19,10 @@ printf 1 > "$D/screen.txt"
 python3 "$HERE/make_fixtures.py" "$P" "$D/Data" >/dev/null
 cd "$D" || exit 1
 HB=manual:c383ce3ae00f; HOL=manual:8def512991de; FF=manual:36904a21f95f; AC=manual:d1b136c8dd1d
-rshot() { [ -n "$R" ] || return 0; name=$1; shift; timeout 180 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" --scale 5 "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
+N=0; mine() { N=$((N + 1)); [ $((N % ${PARTS:-1})) = "${PART:-0}" ]; }
+rshot() { [ -n "$R" ] && mine || return 0; name=$1; shift; timeout 180 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" --scale 5 "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
 run() { timeout 90 "$W" Surreal.exe "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; }
-shot() { [ -n "$R" ] && return; name=$1; shift; timeout 90 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
+shot() { [ -z "$R" ] && mine || return 0; name=$1; shift; timeout 90 "$W" Surreal.exe --shot "C:\\surreal\\shots\\$name.png" "$@" --out 'C:\surreal\o.txt' >/dev/null 2>&1; cat o.txt; }
 printf '[App]\r\nFirstRunDone=1\r\n[Tools]\r\nDLSSX=C:\\surreal\\DLSSX.exe\r\n' > Data/Surreal.ini
 run --add 'C:\Games\Hellblade2\Hellblade2\Binaries\Win64\Hellblade2-Win64-Shipping.exe' --name "Senua's Saga: Hellblade II"
 run --add 'C:\Games\High On Life' --name 'High On Life'

@@ -60,6 +60,11 @@ struct Ui {
     std::vector<std::function<void()>> deferred;
     float tx = 0, ty = 0;
     std::vector<R> clips;
+    // What was drawn where, for the layout test (--layout): kept only while marking.
+    struct Mark { const char* kind; R r; wstr text; int layer; bool page; int lines; };
+    std::vector<Mark> marks;
+    bool marking = false;
+    void mark(const char* kind, const R& r, const wstr& text = L"", int lines = 1) { if (marking) marks.push_back({ kind, R(r.x + tx, r.y + ty, r.w, r.h), text, layer, !clips.empty(), lines }); }
 
     void begin();
     void end();

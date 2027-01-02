@@ -6,6 +6,8 @@ What each tab does, with the details that don't fit in the app. The Guide link a
 
 Steam, Epic Games, GOG, Xbox app and EA app games are found automatically. For any other game, press Add game and pick its program file (.exe). RE Engine games get tools only, and games of other engines get the stutter check and the upscaler list.
 
+Each setting's control is beside its name. Clicking a switch's name flips it too. A switch reading Game's own leaves that setting to the game. Ray tracing, Lumen and Nanite settings are hidden in games without them, as are Reflection quality and Distant lighting while Ray-traced lighting is off.
+
 Pick a preset, then press Apply. Surreal backs up the game's settings files, writes the new lines and tells you after the next game session whether the game used them.
 
 - **Off**: Surreal changes nothing, and the game runs as it shipped. Use it to compare or to start over. It takes the in-game check out too, and the next preset you pick brings it back. The HDR switch and start-up options stay as you set them.
@@ -36,39 +38,39 @@ Only settings files change, always with a backup first. It never touches DLL fil
 ## Stutter
 
 - **Shader compilation**: Unreal games often stop for a moment to compile a shader the first time something appears. These settings move that work into loading. **SCSKiller**, a separate free app by BlueHeisenberg, goes further and compiles shaders into your driver's cache before you play. Run it again after a game or driver update.
-- **Shader preparation while loading** needs Unreal Engine 5.1 or newer.
+- **Shader preloading** needs Unreal Engine 5.1 or newer.
 - **Background loading thread** is always on in Unreal Engine 5, so it's only listed for older games.
-- **Memory clean-up timing** also skips the forced clean-up after each streamed area.
-- **Graphics memory swapping**: the engine normally moves graphics memory on and off the card while you play. With this off, a game that runs out of graphics memory can crash.
-- **Bring in new areas in smaller steps** is part of Least stutter.
-- **Camera and animation stutter** (Star Wars Jedi: Survivor) turns on the game's hidden interpolated rendering. It only works inside the running game, so turn on the in-game check or use UUU. It raises frame rates by up to a fifth, but makes stutter worse on cards with less than 12 GB.
+- **Memory clean-up** also skips the forced clean-up after each streamed area.
+- **VRAM swapping**: the engine normally moves graphics memory on and off the card while you play. With this off, a game that runs out of graphics memory can crash.
+- **Gradual area loading** is part of Least stutter.
+- **Camera jitter fix** (Star Wars Jedi: Survivor) turns on the game's hidden interpolated rendering. It only works inside the running game, so turn on the in-game check or use UUU. It raises frame rates by up to a fifth, but makes stutter worse on cards with less than 12 GB.
 
 ### Unity
 
 Surreal writes `boot.config` in the game's `<Game>_Data` folder. Graphics mode and the display options are start-up options, so they only apply when you press Play in Surreal. Advanced shows them to copy into Steam's launch options. Epic Games, EA app and Xbox app games can't take them from Surreal; for Epic and EA, Surreal shows where to add them. After the game runs, Verify reads the game's log to show which graphics mode and processor cores it used.
 
-- **Use more processor cores for drawing** turns on Unity's graphics jobs. Some games crash or hold their frame rate down with it.
+- **Multicore drawing** turns on Unity's graphics jobs. Some games crash or hold their frame rate down with it.
 - **Graphics mode**: DirectX 11 is often the smoothest in Unity games. A game that doesn't include the one you pick starts with its usual one.
 
 ### Frostbite and Dead Space
 
 Surreal writes console lines to `user.cfg` next to the game. Newer Frostbite games can ignore that file. The proof test under Verify shows whether yours reads it.
 
-- **Frames prepared ahead** is how many frames the processor gets ready before the graphics card shows them. Dead Space players set 3 in NVIDIA's settings to even out stutter, so presets use 3 for that game.
+- **Render-ahead frames** is how many frames the processor gets ready before the graphics card shows them. Dead Space players set 3 in NVIDIA's settings to even out stutter, so presets use 3 for that game.
 - **Memory packing** is the Ishimura Patch's main fix. It packs small graphics memory requests together. It can crash on cards with 8 to 12 GB, so presets turn it off there.
 - **Below refresh** caps the frame rate 3 under your screen's refresh rate, which keeps G-Sync and FreeSync working.
-- **Show frame-time graph** also tells you whether the game reads Surreal's file: if it appears, it does.
+- **Frame-time graph** also tells you whether the game reads Surreal's file: if it appears, it does.
 
 ## Clarity
 
-Turning depth of field off also removes it from cutscenes. If distant characters look choppy, set Animation at a distance to Full rate.
+Turning depth of field off also removes it from cutscenes. If distant characters look choppy, set Distant animation to Full rate.
 
 ## Quality
 
 - **Shadow detail, Lower** saves graphics memory. Least stutter uses it on cards with less than 8 GB.
 - **View distance, Nearer** gives the processor less to do. Least stutter uses it with up to 4 cores.
-- **Grass and trees far away** is made for Dead Island 2. It's used instead of View distance and Model detail, and leaves fire, gas and other effects alone.
-- **Above the game's highest preset** replaces the game's own menu settings for the same things.
+- **Distant plant detail** is made for Dead Island 2. It's used instead of View distance and Distant model detail, and leaves fire, gas and other effects alone.
+- **Cinematic quality** replaces the game's own menu settings for the same things.
 
 ## Upscaler
 
@@ -103,14 +105,14 @@ Surreal turns on lighting the game already contains. A game built without ray tr
 
 - **Ray-traced lighting** switches Lumen from its software approximation to hardware ray tracing. It's often faster on RTX and RX 7000 cards.
 - **DLSS Ray Reconstruction** is offered when the game ships it but leaves it off. Choose DLSS as the upscaler: with another one, reflections and shadows get grainy.
-- **Add modern lighting to this game** works best when the game has ray tracing built in. Without it, the result depends on how the game was made.
+- **Modern lighting** works best when the game has ray tracing built in. Without it, the result depends on how the game was made.
 - "Not checked in this game yet" goes away after one start with the in-game check on.
 
 ## HDR
 
 Turn on Windows HDR before the game starts. A game or mod that starts without it stays in SDR until the next start. If the game has its own HDR setting, turn that on too, in the game. Surreal doesn't change it.
 
-**Turn on for this game** switches Windows HDR on when you press Play in Surreal and waits for the screen before starting the game. It goes off again about 10 seconds after the game closes, so a game that restarts itself keeps it, unless it was on before. If you start the game from Steam or another launcher, Surreal can't switch it in time. If you close Surreal while playing, HDR goes off the next time you open it. The experimental label is there because screens differ: if yours doesn't switch, `Data\Logs\surreal.log` says what Windows answered.
+**HDR while playing** switches Windows HDR on when you press Play in Surreal and waits for the screen before starting the game. It goes off again about 10 seconds after the game closes, so a game that restarts itself keeps it, unless it was on before. If you start the game from Steam or another launcher, Surreal can't switch it in time. If you close Surreal while playing, HDR goes off the next time you open it. The experimental label is there because screens differ: if yours doesn't switch, `Data\Logs\surreal.log` says what Windows answered.
 
 **Colors dull after HDR?** If "Automatically manage color for apps" is on in Windows' display settings, Windows can stop using it when HDR goes off, while still showing it as on. Surreal switches it off and on again after it turns HDR off. If HDR went off some other way, press **Fix colors**. Needs Windows 11 24H2 or later.
 
@@ -121,19 +123,19 @@ RenoDX is a free mod that adds or improves HDR. Its page for each game says whet
 These are your own choices: they never change the preset, and they stay when you switch presets.
 
 - **Intro videos** skips the logos at startup. Dead Island 2 ignores the usual setting, so there Surreal renames the logo, intro and title videos in `DeadIsland\Content\Movies` and `DeadIsland\Content\DI2\Movies`. The legal and autosave screens aren't videos and still need a key press. Game's own, Restore and uninstalling Surreal name them back. If the game doesn't start afterwards, choose Game's own and Apply.
-- **Ultrawide field of view** shows more at the sides on ultrawide screens. On other screens it changes nothing.
+- **Ultrawide view** shows more at the sides on ultrawide screens. On other screens it changes nothing.
 
 ## Input lag
 
 - **Frame-rate cap, Uncapped** removes the engine's cap and smoothing. Some games tie physics or animation to it. **Below refresh** caps at 3 under your screen's refresh rate.
 - **Fullscreen mode** (Unity): exclusive fullscreen gives the game the screen to itself. Unity games remember the last mode, so to go back choose Game's own here and change it in the game's display menu.
-- **Open on screen** (Unity): the numbers usually follow Windows' display order (Settings > System > Display > Identify).
+- **Launch monitor** (Unity): the numbers usually follow Windows' display order (Settings > System > Display > Identify).
 - **Triple buffering** (Frostbite) adds a frame of input lag with V-Sync on. With V-Sync off it changes nothing.
 
 ## Verify
 
 - **In-game check** loads UE4SS and Surreal's small mod into the game. They set every value at the highest priority, read it back and set it again if the game changes it. They also learn which lighting the game shipped with. It's never used in games with anti-cheat, because loading anything into those can get you banned. If a game update adds anti-cheat, Surreal tells you and takes the check out at the next Apply or Play. Surreal downloads UE4SS (MIT license) once from GitHub and checks it against the official file.
-- **Lock the settings file** makes it read-only, so a game that rewrites its settings when it closes can't drop Surreal's lines.
+- **Lock settings file** makes it read-only, so a game that rewrites its settings when it closes can't drop Surreal's lines.
 - **Second settings layer** ranks above the settings file.
 - **Proof test** starts the game once at 25% resolution. If it looks very blurry, the game reads Surreal's settings. For Frostbite games it shows the game's own frame-rate counter instead.
 - **Stutter check** measures one minute of play. Start the game, press Measure one minute, allow the Windows question, switch to the game within 10 seconds and play where it usually stutters. A chime plays when it's done. It only measures while the game is in front. It uses PresentMon, Intel's free tool (MIT license), downloaded once from GitHub (about 1 MB) and checked against the official file. Play the same route with Off and then with your settings to compare. A stutter is a frame that takes at least 2.5 times as long as the ones around it. A freeze takes over 33 ms, long enough to see. Windows asks for permission each time, because reading frame timing needs administrator rights.
@@ -177,7 +179,7 @@ In Unity games each line is `key=value` for `boot.config`, for example `job-work
 
 ## Settings
 
-Settings > Appearance > **Text size** slider (five stops: 70%, 85%, 100%, 125% and 150%, with 100% in the middle) sets the size of everything in Surreal. Surreal always opens maximized, on the screen you left it on, and everything grows with the screen. When it isn't maximized, the text size also sets the window's size. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Reset window size** takes the window out of maximized and back to its usual size.
+Settings > **Text size** slider (five stops: 70%, 85%, 100%, 125% and 150%, with 100% in the middle) sets the size of everything in Surreal. Surreal always opens maximized, on the screen you left it on, and everything grows with the screen. When it isn't maximized, the text size also sets the window's size. Dragging the window wider or narrower, or the grip in its bottom-right corner, makes everything larger or smaller until Surreal closes; height only shows more or less. **Window size > Reset** takes the window out of maximized and back to its usual size.
 
 **Settings backup**: everything Surreal keeps is in the `Data` folder next to it. The one exception is optional: on first run Surreal asks whether to keep a backup of your settings in `%APPDATA%\Surreal Settings` (or in a `Surreal Settings` folder it makes inside a folder you choose). That copy survives deleting the Surreal folder, and a new copy of Surreal can restore it. If an earlier backup is already there, Surreal moves it into a `Previous` folder instead of writing over it. You can change this later here.
 

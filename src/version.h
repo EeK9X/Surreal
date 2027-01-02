@@ -2,7 +2,7 @@
 // and the packaging script (tools/package.sh).
 #pragma once
 #define SURREAL_VER_MAJOR 1
-#define SURREAL_VER_MINOR 12
+#define SURREAL_VER_MINOR 13
 #define SURREAL_VER_PATCH 0
 #define SURREAL_VER_STR2(a, b, c) #a "." #b "." #c
 #define SURREAL_VER_STR(a, b, c) SURREAL_VER_STR2(a, b, c)

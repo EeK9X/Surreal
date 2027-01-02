@@ -42,6 +42,7 @@ for t in "tests/run_tests.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_safety.py $W $WINEPREFIX build/Surreal.exe $T/Surreal-9.9.9.exe $T/presentmon.exe" \
          "tests/test_files.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_games.py $W $WINEPREFIX build/Surreal.exe" \
+         "tests/test_layout.py $W $WINEPREFIX build/Surreal.exe" \
          "tests/test_ui.py $W $WINEPREFIX build/Surreal.exe $T/ui_window.exe $V $T/ui_uninstall.exe $T/ui_drive.exe" \
          "tests/test_update.py $W $WINEPREFIX build/Surreal.exe $T/Surreal-9.9.9.exe $T/tar.exe $T/broken.exe $T/ui_drive.exe"; do
   echo "== $t" | cut -d' ' -f1-2

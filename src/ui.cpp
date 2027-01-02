@@ -104,7 +104,7 @@ void Ui::begin() {
     hot = top_hit(mx, my);
     cursor_hand = 0;
     for (auto& h : last_hits) if (h.id == hot && h.layer >= overlay_layer) { cursor_hand = h.hand; break; }
-    hits.clear(); tips.clear();
+    hits.clear(); tips.clear(); marks.clear();
     tx = ty = 0;
     clips.clear();
     layer = 0;
@@ -196,6 +196,10 @@ float Ui::text(const R& r, const wstr& s, FontId f, Col c, Align a, bool wrap) {
     DWRITE_TEXT_METRICS m = {};
     l->GetMetrics(&m);
     if (!wrap) l->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (marking) {   // where the letters are; "cut": they don't fit and end in an ellipsis
+        DWRITE_TEXT_METRICS d = {}; l->GetMetrics(&d);
+        mark(!wrap && text_w(s, f) > r.w + 0.5f ? "cut" : "text", R(r.x + d.left, r.y + d.top, d.width, d.height), s, (int)d.lineCount);
+    }
     rt->DrawTextLayout(D2D1::Point2F(r.x, r.y), l, brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     l->Release();
     return m.height;

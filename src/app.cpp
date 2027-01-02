@@ -17,7 +17,7 @@ AppState A;
 static const wchar_t* CLASS = L"SurrealMain";
 static ID2D1HwndRenderTarget* g_rt = nullptr;
 static HFONT g_font_ui = nullptr, g_font_mono = nullptr;
-static HBRUSH g_br_surf = nullptr, g_br_surf2 = nullptr;
+static HBRUSH g_br_surf2 = nullptr;
 static bool g_setting_text = false;
 static wstr g_launched_id;
 static bool g_launched_running = false;
@@ -39,9 +39,17 @@ static void post_ui(std::function<void()> f) {
 // ---------------------------------------------------------------- state
 Game* G() { return A.sel >= 0 && A.sel < (int)A.games.size() ? &A.games[A.sel] : nullptr; }
 static int applied_pick(const Tweak& t) { auto it = A.applied_picks.find(t.id); return it == A.applied_picks.end() ? 0 : it->second; }
+bool needs_rt_lighting(const Tweak& t) { return (t.needs & N_HWRT_LUMEN) != 0; }   // does nothing without Ray-traced lighting, listed right above it
+// Settings that do nothing in this game, or with the choices made now, aren't drawn or counted.
+bool row_shown(const Tweak& t) {
+    Game* g = G();
+    if (!g) return false;
+    Availability a = tweak_available(t, *g, A.caps);
+    return a.shown && !a.never && (!needs_rt_lighting(t) || hw_lumen_active(A.s, *g, A.caps));
+}
 bool tweak_changed(const Tweak& t) {
     Game* g = G();
-    if (!g || !tweak_available(t, *g, A.caps).shown) return false;
+    if (!g || !row_shown(t)) return false;
     return effective_choice(t, A.s, *g, A.caps) != applied_pick(t);
 }
 int pending_count() {
@@ -1196,7 +1204,7 @@ void open_settings_backup_choice(bool first_run) {
                 else show_dialog(L"Nothing to restore", e, { L"OK" }, 0, nullptr);
             }
         });
-    A.dlg->ghost = 0; A.dlg->link = 1;
+    A.dlg->link = 1;
 }
 static void first_run_flow() {
     wstr def = default_backup();
@@ -1221,9 +1229,8 @@ void apply_theme_pref() {
     bool dark = A.theme_pref == L"light" ? false : A.theme_pref == L"system" ? !windows_light() : true;
     set_theme(dark);
     td_set_style(dark, A.text_size / 100.f);
-    if (g_br_surf) DeleteObject(g_br_surf);
     if (g_br_surf2) DeleteObject(g_br_surf2);
-    g_br_surf = CreateSolidBrush(cref(T.surf)); g_br_surf2 = CreateSolidBrush(cref(T.surf2));
+    g_br_surf2 = CreateSolidBrush(cref(T.surf2));
     if (A.hwnd) {
         BOOL d = dark; DwmSetWindowAttribute(A.hwnd, 20, &d, sizeof(d));
         COLORREF cap = cref(T.side), txt = cref(T.text);
@@ -1528,9 +1535,9 @@ static void paint() {
     HRESULT hr = g_rt->EndDraw();
     if (hr == (HRESULT)D2DERR_RECREATE_TARGET) { g_rt->Release(); g_rt = nullptr; bitmaps_reset(); invalidate(); }
     // Boxes sit 8 px left of where the text starts: their own 8 px inner margin brings it back in line.
-    place_edit(A.ed_search, A.r_search.w > 0 ? R(A.r_search.x + 28, A.r_search.y + 9, A.r_search.w - 30, 20) : R());
+    place_edit(A.ed_search, A.r_search.w > 0 ? R(A.r_search.x + 28, A.r_search.y + 6, A.r_search.w - 30, 20) : R());
     place_edit(A.ed_custom, A.r_custom.w > 0 ? R(A.r_custom.x - 8, A.r_custom.y, A.r_custom.w + 16, A.r_custom.h) : R());
-    place_edit(A.ed_args, A.r_args.w > 0 ? R(A.r_args.x - 6, A.r_args.y + 1, A.r_args.w + 12, 18) : R());
+    place_edit(A.ed_args, A.r_args.w > 0 ? R(A.r_args.x - 6, A.r_args.y - 1, A.r_args.w + 12, 18) : R());
     if (!ui.deferred.empty()) PostMessageW(A.hwnd, WM_APP_DEFER, 0, 0);
 }
 static void make_fonts() {
@@ -1682,10 +1689,9 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) invalidate();
         return 0;
     case WM_CTLCOLOREDIT: {
-        HDC dc = (HDC)wp; HWND e = (HWND)lp;
-        bool s2 = e != A.ed_search;
-        SetTextColor(dc, cref(T.text)); SetBkColor(dc, cref(s2 ? T.surf2 : T.surf));
-        return (LRESULT)(s2 ? g_br_surf2 : g_br_surf);
+        HDC dc = (HDC)wp;
+        SetTextColor(dc, cref(T.text)); SetBkColor(dc, cref(T.surf2));
+        return (LRESULT)g_br_surf2;
     }
     case WM_TIMER:
         if (wp == TM_TICK) tick();
@@ -1727,11 +1733,8 @@ static int find_game(const wstr& key) {
     return -1;
 }
 static wstr tri_s(int t) { return t == T_YES ? L"yes" : t == T_NO ? L"no" : L"unknown"; }
-static int shot(const wstr& path, int game, int tab, int w, int h, float scale, bool settings, const wstr& dialog, float scroll) {
-    A.shot = true;
-    if (game >= 0) select_game(game); else A.sel = -1;
-    A.tab = tab; A.settings_open = settings;
-    if (tab == TAB_UPSCALER && game >= 0 && !A.dlssx.empty()) A.dlssx_now = dlssx_look(A.dlssx, *G());
+// A dialog or pop-up by name, for the pictures and the layout test.
+static void open_dialog(const wstr& dialog) {
     if (dialog == L"firstrun") open_settings_backup_choice(true);
     else if (dialog == L"confirm") restore_game_flow();
     else if (dialog == L"switch") { A.mys.matches = true; mysetup_switch_flow(0); }   // as if the files were edited after the game was selected
@@ -1740,8 +1743,16 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     else if (dialog == L"presets") A.presets_open = true;
     else if (dialog == L"tabmenu") A.tab_menu = { STRIP_TABS, 1, 420, 190 };
     else if (dialog == L"cfg") cfg_steps_dialog();
+    else if (dialog == L"question") show_dialog(L"How did the game look?", L"With the proof test on, the game should have looked very blurry (25% resolution).", { L"Ask me later", L"It looked normal", L"It looked blurry" }, 2, nullptr);
     else if (dialog == L"credits") A.credits_open = true;
     else if (dialog == L"toast") show_toast(L"Applied 27 settings. They take effect next time the game starts.");
+}
+static int shot(const wstr& path, int game, int tab, int w, int h, float scale, bool settings, const wstr& dialog, float scroll) {
+    A.shot = true;
+    if (game >= 0) select_game(game); else A.sel = -1;
+    A.tab = tab; A.settings_open = settings;
+    if (tab == TAB_UPSCALER && game >= 0 && !A.dlssx.empty()) A.dlssx_now = dlssx_look(A.dlssx, *G());
+    open_dialog(dialog);
     IWICBitmap* bmp = nullptr;
     UINT pw = (UINT)(w * scale), ph = (UINT)(h * scale);
     if (FAILED(g_wic->CreateBitmap(pw, ph, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return 2;
@@ -1766,6 +1777,42 @@ static int shot(const wstr& path, int game, int tab, int w, int h, float scale, 
     out(fmt(L"settingsbtn %.1f %.1f", A.r_settings_btn.cx(), A.r_settings_btn.cy()));
     if (settings) out(fmt(L"kofi %d %d %d %d of %d", (int)A.r_kofi.x, (int)A.r_kofi.y, (int)A.r_kofi.w, (int)A.r_kofi.h, (int)ui.W));
     return ok ? 0 : 4;
+}
+// --layout: where everything is on every tab, in Settings and in the dialogs, for tests/test_layout.py. One game, or all of them.
+static int layout(int game, int size) {   // size: one of SIZES, or -1 for all
+    struct Size { int w, h; float zoom; };
+    // Maximized at 70%, 100% and 150% text (150% is the narrowest), and a window of its own at 70%, where small text is raised.
+    static const Size SIZES[] = { { 1886, 1060, 1 }, { 1320, 742, 1 }, { 1056, 594, 1 }, { 1320, 860, 0.7f } };
+    A.shot = true; ui.marking = true;
+    IWICBitmap* bmp = nullptr; ID2D1RenderTarget* rt = nullptr;
+    if (FAILED(g_wic->CreateBitmap(8, 8, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return 2;
+    if (FAILED(g_d2d->CreateWicBitmapRenderTarget(bmp, D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &rt))) return 3;
+    ui.rt = rt;
+    for (auto& z : SIZES) {
+        if (size >= 0 && &z != SIZES + size) continue;
+        fonts_create(z.zoom < 0.9f ? z.zoom : 0);
+        ui.W = (float)z.w; ui.H = (float)z.h;
+        auto page = [&](const wstr& name) {
+            A.body_scroll = 0;
+            for (int pass = 0; pass < 3; ++pass) { rt->BeginDraw(); draw_app(); rt->EndDraw(); ui.deferred.clear(); }
+            out(fmt(L"page %s|%d|%d|%.1f", name.c_str(), z.w, z.h, z.zoom));
+            for (auto& m : ui.marks) out(widen(m.kind) + fmt(L"|%d|%d|%.1f|%.1f|%.1f|%.1f|%d|", m.layer, m.page, m.r.x, m.r.y, m.r.w, m.r.h, m.lines) + replace_all(m.text, L"\n", L" / "));
+            A.dlg.reset(); A.presets_open = A.credits_open = false; A.toast.clear();
+        };
+        for (int i = 0; i < (int)A.games.size(); ++i) {
+            if (game >= 0 && i != game) continue;
+            if (A.sel != i) select_game(i);
+            if (!A.dlssx.empty()) A.dlssx_now = dlssx_look(A.dlssx, *G());
+            A.settings_open = false;
+            for (int t = TAB_OVERVIEW; t <= TAB_IMPROVE; ++t) if (tab_shown(t)) { A.tab = t; page(A.games[i].name + fmt(L" tab %d", t)); }
+        }
+        A.tab = TAB_TOOLS;
+        for (const wchar_t* d : { L"firstrun", L"confirm", L"progress", L"presets", L"cfg", L"toast", L"switch", L"question" }) { open_dialog(d); page(wstr(L"dialog ") + d); }
+        A.settings_open = true;
+        page(L"Settings");
+        open_dialog(L"credits"); page(L"Settings credits");
+    }
+    return 0;
 }
 static int cli(int argc, wchar_t** argv) {
     auto arg = [&](const wchar_t* name, const wchar_t* def = L"") -> wstr { for (int i = 1; i + 1 < argc; ++i) if (!wcscmp(argv[i], name)) return argv[i + 1]; return def; };
@@ -2035,6 +2082,13 @@ static int cli(int argc, wchar_t** argv) {
         if (!uuu_game_settings(A.games[i], f, n, e)) { out(L"error " + e); return 1; }
         out(fmt(L"found %d ", n) + f);
         return 0;
+    }
+    if (flag(L"--layout")) {
+        int gi = flag(L"--game") ? game_arg(L"--game") : -1;
+        if (flag(L"--game") && gi < 0) return 1;
+        if (gi >= 0 && !arg(L"--profile").empty()) prep(gi);
+        A.show_tech = flag(L"--tech");
+        return layout(gi, iswdigit(arg(L"--layout")[0]) ? _wtoi(arg(L"--layout").c_str()) : -1);
     }
     if (!arg(L"--shot").empty()) {
         wstr sz = arg(L"--size", L"1280x820");
