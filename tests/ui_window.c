@@ -240,7 +240,7 @@ int wmain(int argc, wchar_t** argv) {
         write_size(dir, msize[k]);
         pi = start(dir); h = wait_window();
         HWND box = h ? FindWindowExW(h, NULL, L"Edit", NULL) : NULL;
-        if (box) { GetClientRect(box, &cr); sw[k] = cr.right; }
+        for (int i = 0; box && i < 100; ++i) { GetClientRect(box, &cr); sw[k] = cr.right; if (sw[k] > 10) break; Sleep(100); }   /* 10 until the first frame places it */
         if (k == 2 && argc >= 7 && h) {   /* clicking the slider keeps the window maximized */
             float u = sw[1] ? (float)sw[2] / sw[1] : 1.25f;
             GetClientRect(h, &cr); u *= fminf(cr.right / 1320.f, cr.bottom / 640.f);
